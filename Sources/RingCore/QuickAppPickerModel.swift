@@ -40,13 +40,32 @@ public enum QuickAppFilter {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
 
-        let fileName = candidate.url.lastPathComponent
-        let fileNameWithoutExtension = candidate.url.deletingPathExtension().lastPathComponent
+        let fileName = Self.lastPathComponent(of: candidate.path)
+        let fileNameWithoutExtension = Self.deletingPathExtension(of: fileName)
 
         return candidate.name.localizedCaseInsensitiveContains(trimmed)
             || fileName.localizedCaseInsensitiveContains(trimmed)
             || fileNameWithoutExtension.localizedCaseInsensitiveContains(trimmed)
             || (candidate.bundleIdentifier?.localizedCaseInsensitiveContains(trimmed) ?? false)
+    }
+
+    private static func lastPathComponent(of path: String) -> Substring {
+        var trimmed = path[...]
+        while trimmed.count > 1 && trimmed.last == "/" {
+            trimmed = trimmed.dropLast()
+        }
+        if let slash = trimmed.lastIndex(of: "/") {
+            let next = trimmed.index(after: slash)
+            return next < trimmed.endIndex ? trimmed[next...] : trimmed
+        }
+        return trimmed
+    }
+
+    private static func deletingPathExtension(of fileName: Substring) -> Substring {
+        if let dot = fileName.lastIndex(of: "."), dot > fileName.startIndex {
+            return fileName[..<dot]
+        }
+        return fileName
     }
 
     /// Filters and preserves ranking (running apps first, then installed apps).

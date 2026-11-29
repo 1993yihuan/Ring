@@ -183,14 +183,25 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
         guard let windowList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]] else {
+        ) else {
             return false
         }
-        return windowList.contains { info in
-            guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid else { return false }
-            let layer = (info[kCGWindowLayer as String] as? Int) ?? -1
-            return layer == 0
+        let ownerKey = Unmanaged.passUnretained(kCGWindowOwnerPID).toOpaque()
+        let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
+        let count = CFArrayGetCount(windowList)
+        for index in 0..<count {
+            guard let rawDict = CFArrayGetValueAtIndex(windowList, index) else { continue }
+            let dict = unsafeBitCast(rawDict, to: CFDictionary.self)
+            guard let rawOwner = CFDictionaryGetValue(dict, ownerKey) else { continue }
+            let ownerPID = (unsafeBitCast(rawOwner, to: CFNumber.self) as NSNumber).int32Value
+            guard ownerPID == pid else { continue }
+            guard let rawLayer = CFDictionaryGetValue(dict, layerKey) else { continue }
+            let layer = (unsafeBitCast(rawLayer, to: CFNumber.self) as NSNumber).intValue
+            if layer == 0 {
+                return true
+            }
         }
+        return false
     }
 
     private static func activateDirectly(_ app: NSRunningApplication) -> Bool {

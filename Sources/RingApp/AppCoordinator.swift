@@ -582,7 +582,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         view.onCancelRelease = { [weak self] in self?.overlayCancelReleased() }
         view.onAbortedPress = { [weak self] in self?.cancelRing() }
         view.onPointerExit = { [weak self] in self?.pointerExitedOverlay() }
-        overlay.contentView = view
+        if overlay.contentView !== view {
+            overlay.contentView = view
+        }
         overlay.setFrame(screenFrame, display: false)
         overlayView = view
         overlay.orderFrontRegardless()
@@ -624,7 +626,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             cancelRing()
             return
         }
-        let filled = session.slots.map(\.isFilled)
+        let filled = session.filledSlots
         switch RingPointer.holdSelection(point, geometry: geometry, filled: filled).action {
         case .launch(let index):
             selectSlot(index)
@@ -692,7 +694,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     private func currentDecision(at point: CGPoint) -> RingPointerDecision? {
         guard let geometry = ringView?.geometry else { return nil }
-        let filled = session.slots.map(\.isFilled)
+        let filled = session.filledSlots
         switch inputMode {
         case .holdToLaunch:
             // The gesture follows the pointer across displays, so its screen is irrelevant:

@@ -87,3 +87,64 @@ public struct PollingOptionState: Sendable {
         return []
     }
 }
+
+
+/// Adaptive sampling cadence for `OptionPollingMonitor` so idle states avoid unnecessary
+/// 120Hz main-runloop wakeups while keeping full 120Hz responsiveness once any key or ring
+/// gesture begins.
+public enum PollingRateMode: Equatable, Sendable {
+    /// Custom combination mode with no active hold session and no ring open: no timer needed.
+    case paused
+    /// Double-tap armed and idle: 60Hz with slight coalescing tolerance.
+    case idle
+    /// Active key gesture, ring visible with pointer tracking, or combination probe: full 120Hz.
+    case active
+
+    public var interval: TimeInterval? {
+        switch self {
+        case .paused: return nil
+        case .idle: return 1.0 / 60.0
+        case .active: return 1.0 / 120.0
+        }
+    }
+
+    public var tolerance: TimeInterval {
+        switch self {
+        case .paused: return 0
+        case .idle: return 0.002
+        case .active: return 0
+        }
+    }
+}
+
+/// Pure cadence selector for `OptionPollingMonitor`.
+public struct OptionPollingSchedule: Sendable {
+    /// Covers `maxHoldDuration` (0.4s) + `maxGapBetweenTaps` (0.35s) once a tap begins.
+    public static let activeTailDuration: TimeInterval = 0.6
+
+    public private(set) var highRateUntil: TimeInterval = 0
+
+    public init() {}
+
+    public mutating func reset() {
+        highRateUntil = 0
+    }
+
+    public mutating func noteActivity(at now: TimeInterval) {
+        let target = now + Self.activeTailDuration
+        if target > highRateUntil {
+            highRateUntil = target
+        }
+    }
+
+    public func mode(hasTapKey: Bool,
+                     hasCombinationProbe: Bool,
+                     forwardsPointerMoves: Bool,
+                     anyKeyDown: Bool,
+                     now: TimeInterval) -> PollingRateMode {
+        if hasCombinationProbe || forwardsPointerMoves || anyKeyDown || now < highRateUntil {
+            return .active
+        }
+        return hasTapKey ? .idle : .paused
+    }
+}

@@ -300,64 +300,67 @@ struct QuickAppPickerView: View {
                         .foregroundStyle(Color.black.opacity(0.45))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if filteredCandidates.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "questionmark.app.dashed")
-                        .font(.system(size: 28))
-                        .foregroundStyle(Color.black.opacity(0.30))
-                    Text(searchText.isEmpty ? "未找到可用应用" : "未找到匹配“\(searchText)”的应用")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Color.black.opacity(0.45))
-                    Button("使用访达浏览自选 .app…") {
-                        removeMonitor()
-                        onBrowseCustomApp()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .font(.system(size: 11.5))
-                    .padding(.top, 4)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical, showsIndicators: true) {
-                        LazyVGrid(columns: columns, spacing: 8) {
-                            ForEach(Array(filteredCandidates.enumerated()), id: \.element.id) { index, candidate in
-                                Button {
-                                    removeMonitor()
-                                    onSelectAction(.app(candidate.toAppReference()))
-                                } label: {
-                                    candidateGridItem(candidate: candidate, isSelected: index == selectedIndex)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
-                                .onHover { inside in
-                                    if inside {
-                                        hoveredCandidateID = candidate.id
-                                    } else if hoveredCandidateID == candidate.id {
-                                        hoveredCandidateID = nil
+                let candidates = filteredCandidates
+                if candidates.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "questionmark.app.dashed")
+                            .font(.system(size: 28))
+                            .foregroundStyle(Color.black.opacity(0.30))
+                        Text(searchText.isEmpty ? "未找到可用应用" : "未找到匹配“\(searchText)”的应用")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.black.opacity(0.45))
+                        Button("使用访达浏览自选 .app…") {
+                            removeMonitor()
+                            onBrowseCustomApp()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .font(.system(size: 11.5))
+                        .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: true) {
+                            LazyVGrid(columns: columns, spacing: 8) {
+                                ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
+                                    Button {
+                                        removeMonitor()
+                                        onSelectAction(.app(candidate.toAppReference()))
+                                    } label: {
+                                        candidateGridItem(candidate: candidate, isSelected: index == selectedIndex)
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
+                                    .onHover { inside in
+                                        if inside {
+                                            hoveredCandidateID = candidate.id
+                                        } else if hoveredCandidateID == candidate.id {
+                                            hoveredCandidateID = nil
+                                        }
+                                    }
+                                    .id(candidate.id)
                                 }
-                                .id(candidate.id)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                        }
+                        .onChange(of: selectedIndex) { newIndex in
+                            if candidates.indices.contains(newIndex) {
+                                proxy.scrollTo(candidates[newIndex].id, anchor: .center)
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
                     }
-                    .onChange(of: selectedIndex) { newIndex in
-                        if filteredCandidates.indices.contains(newIndex) {
-                            proxy.scrollTo(filteredCandidates[newIndex].id, anchor: .center)
-                        }
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.0), Color.white.opacity(0.92)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 14)
+                        .allowsHitTesting(false)
                     }
-                }
-                .overlay(alignment: .bottom) {
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.0), Color.white.opacity(0.92)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 14)
-                    .allowsHitTesting(false)
                 }
             }
         }
@@ -1028,8 +1031,14 @@ struct QuickAppPickerView: View {
     }
 
     private func loadInstalledBrowsers() {
-        if installedBrowsers.isEmpty {
-            installedBrowsers = Launcher.installedBrowsers()
+        guard installedBrowsers.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let browsers = Launcher.installedBrowsers()
+            DispatchQueue.main.async {
+                if self.installedBrowsers.isEmpty {
+                    self.installedBrowsers = browsers
+                }
+            }
         }
     }
 

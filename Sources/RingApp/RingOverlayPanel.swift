@@ -100,7 +100,9 @@ final class RingOverlayView: NSView {
     override func mouseMoved(with event: NSEvent) {
         onMove?(screenPoint(event))
         // The whole current screen starts an app while the ring is up.
-        NSCursor.pointingHand.set()
+        if NSCursor.current !== NSCursor.pointingHand {
+            NSCursor.pointingHand.set()
+        }
     }
 
     override func mouseExited(with event: NSEvent) {

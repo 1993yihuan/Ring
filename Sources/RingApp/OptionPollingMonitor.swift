@@ -12,7 +12,15 @@ final class OptionPollingMonitor {
     private(set) var health: Health = .stopped
     var onHealthChange: ((Health) -> Void)?
     var diagnosticFile: URL?
-    var forwardsPointerMoves = false
+    var forwardsPointerMoves = false {
+        didSet {
+            guard forwardsPointerMoves != oldValue else { return }
+            if forwardsPointerMoves {
+                schedule.noteActivity(at: ProcessInfo.processInfo.systemUptime)
+            }
+            syncTimerCadence(anyKeyDown: false, now: ProcessInfo.processInfo.systemUptime)
+        }
+    }
     var onEvent: ((InputEvent, CGPoint) -> Void)?
     var onMouseDown: ((CGPoint?) -> Void)?
     var onPointerMove: ((CGPoint) -> Void)?
@@ -23,21 +31,27 @@ final class OptionPollingMonitor {
         didSet {
             guard combinationProbe != oldValue else { return }
             reportedCombination = false
+            syncTimerCadence(anyKeyDown: false, now: ProcessInfo.processInfo.systemUptime)
         }
     }
     /// One hardware sample of that combination: true while the modifier and the key are both down.
     var onCombinationSample: ((Bool) -> Void)?
     /// What the double tap watches. `nil` while a registered combination is the trigger: the
-    /// mouse monitor and the tick keep running, but no modifier event is made from samples.
+    /// timer pauses while idle and wakes at 120Hz only while `combinationProbe` or pointer moves run.
     public var tapKey: TapKey? = .option {
         didSet {
             guard tapKey != oldValue else { return }
             // A new target starts from a fresh baseline, so a key already held cannot count.
             pollState.reset()
+            schedule.reset()
+            syncTimerCadence(anyKeyDown: false, now: ProcessInfo.processInfo.systemUptime)
         }
     }
     private var timer: Timer?
     private var mouseMonitor: Any?
+    private var isStarted = false
+    private var rateMode: PollingRateMode?
+    private var schedule = OptionPollingSchedule()
     private var pollState = PollingOptionState()
     private var lastPointer: CGPoint?
     private var lastTickTime: TimeInterval = 0
@@ -45,7 +59,7 @@ final class OptionPollingMonitor {
     private var reportedSide = false
     private var reportedCombination = false
 
-    var isRunning: Bool { timer != nil && mouseMonitor != nil && health == .running }
+    var isRunning: Bool { isStarted && mouseMonitor != nil && health == .running }
 
     func start() -> Bool {
         stop()
@@ -68,15 +82,19 @@ final class OptionPollingMonitor {
             return false
         }
         mouseMonitor = mouse
-        let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in self?.poll() }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        isStarted = true
+        schedule.reset()
+        rateMode = nil
+        syncTimerCadence(anyKeyDown: false, now: lastTickTime)
         setHealth(.running)
         record("polling started")
         return true
     }
 
     func stop() {
+        isStarted = false
+        rateMode = nil
+        schedule.reset()
         timer?.invalidate()
         timer = nil
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
@@ -84,6 +102,24 @@ final class OptionPollingMonitor {
         pollState.reset()
         lastPointer = nil
         setHealth(.stopped)
+    }
+
+    private func syncTimerCadence(anyKeyDown: Bool, now: TimeInterval) {
+        guard isStarted else { return }
+        let nextMode = schedule.mode(hasTapKey: tapKey != nil,
+                                     hasCombinationProbe: combinationProbe != nil,
+                                     forwardsPointerMoves: forwardsPointerMoves,
+                                     anyKeyDown: anyKeyDown,
+                                     now: now)
+        guard nextMode != rateMode else { return }
+        rateMode = nextMode
+        timer?.invalidate()
+        timer = nil
+        guard let interval = nextMode.interval else { return }
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.poll() }
+        newTimer.tolerance = nextMode.tolerance
+        RunLoop.main.add(newTimer, forMode: .common)
+        self.timer = newTimer
     }
 
     private func setHealth(_ next: Health) {
@@ -128,8 +164,11 @@ final class OptionPollingMonitor {
     }
 
     private func poll() {
+        let now = ProcessInfo.processInfo.systemUptime
         var events: [InputEvent] = []
+        var anyKeyDown = false
         if let snapshot = sample() {
+            anyKeyDown = snapshot.anyDown
             if snapshot.isAmbiguous && !reportedAmbiguous {
                 reportedAmbiguous = true
                 record("modifier side unavailable or flags disagree; suppressed")
@@ -139,6 +178,9 @@ final class OptionPollingMonitor {
                 record("modifier side observed (no key contents collected)")
             }
             events = pollState.consume(snapshot)
+            if anyKeyDown || !events.isEmpty {
+                schedule.noteActivity(at: now)
+            }
         }
         if let probe = combinationProbe {
             // The keyboard is only read while a hold session is open: the same passive state
@@ -161,11 +203,11 @@ final class OptionPollingMonitor {
             if forwardMoves && pointer != lastPointer { onPointerMove?(pointer) }
             lastPointer = pointer
         }
-        let now = ProcessInfo.processInfo.systemUptime
         if now - lastTickTime >= 0.1 {
             lastTickTime = now
             onTick?(now)
         }
+        syncTimerCadence(anyKeyDown: anyKeyDown, now: now)
     }
 }
 
@@ -173,6 +215,8 @@ extension OptionPollingMonitor: TapKeySink {
     /// A sleep, a new binding or a session change starts over: the next sample is a baseline.
     public func resetSamplingBaseline() {
         pollState.reset()
+        schedule.reset()
+        syncTimerCadence(anyKeyDown: false, now: ProcessInfo.processInfo.systemUptime)
     }
 
     /// The probe needs a running timer; without it no sample could ever arrive.

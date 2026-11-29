@@ -38,6 +38,125 @@ private enum RingPalette {
     static let emptyWellPlus = NSColor(srgbRed: 0x8A / 255, green: 0x85 / 255, blue: 0x80 / 255, alpha: 1)
 }
 
+/// Small view covering only the centre hole + shadow margin so hover text updates never
+/// clear or re-upload the entire ring panel backing store.
+private final class RingCenterView: NSView {
+    private var unit: CGFloat = 0
+    private var textWidth: CGFloat = 0
+    private var isDarkAppearance: Bool = false
+
+    private var titleLargeFont: NSFont?
+    private var titleSmallFont: NSFont?
+    private var actionFont: NSFont?
+    private var cachedShadow: NSShadow?
+    private let paragraphStyle: NSMutableParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byTruncatingTail
+        return style
+    }()
+
+    var text: RingCenterText? {
+        didSet {
+            guard oldValue != text else { return }
+            needsDisplay = true
+        }
+    }
+
+    override var isFlipped: Bool { false }
+
+    func configure(unit: CGFloat, textWidth: CGFloat, isDark: Bool) {
+        let styleChanged = self.unit != unit || self.isDarkAppearance != isDark
+        self.unit = unit
+        self.textWidth = textWidth
+        self.isDarkAppearance = isDark
+        guard styleChanged else { return }
+
+        titleLargeFont = nil
+        titleSmallFont = nil
+        actionFont = nil
+        cachedShadow = nil
+
+        if text != nil {
+            needsDisplay = true
+        }
+    }
+
+    private func ensureStyles() {
+        guard titleLargeFont == nil, unit > 0 else { return }
+        titleLargeFont = NSFont.systemFont(ofSize: RingPresentation.labelSize * unit, weight: .medium)
+        titleSmallFont = NSFont.systemFont(ofSize: (RingPresentation.labelSize - 2.5) * unit, weight: .medium)
+        actionFont = NSFont.systemFont(ofSize: 11.5 * unit, weight: .regular)
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(isDarkAppearance ? 0.55 : 0.28)
+        shadow.shadowBlurRadius = 2.5 * unit
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5 * unit)
+        cachedShadow = shadow
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.setFill()
+        dirtyRect.fill()
+        guard let text, unit > 0 else { return }
+        guard text.title != nil || text.action != nil else { return }
+        ensureStyles()
+
+        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+        let width = textWidth
+        var inkBottom = centre.y
+        if let title = text.title,
+           let large = titleLargeFont,
+           let small = titleSmallFont {
+            let font = title.size(withAttributes: [.font: large]).width <= width ? large : small
+            let ink = inkBounds(title, font: font)
+            drawCentred(title,
+                        font: font,
+                        color: isDarkAppearance ? RingPalette.labelDark : RingPalette.label,
+                        in: lineRect(ink: ink, font: font,
+                                     inkCentreY: centre.y,
+                                     centreX: centre.x, width: width))
+            inkBottom = centre.y - ink.height / 2
+        }
+        if let action = text.action, let font = actionFont {
+            let ink = inkBounds(action, font: font)
+            drawCentred(action,
+                        font: font,
+                        color: isDarkAppearance ? RingPalette.actionDark : RingPalette.action,
+                        in: lineRect(ink: ink, font: font,
+                                     inkCentreY: inkBottom - 2 * unit - ink.height / 2,
+                                     centreX: centre.x, width: width))
+        }
+    }
+
+    private func inkBounds(_ text: String, font: NSFont) -> CGRect {
+        let attributed = NSAttributedString(string: text, attributes: [.font: font])
+        return CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(attributed), .useGlyphPathBounds)
+    }
+
+    private func lineRect(ink: CGRect,
+                          font: NSFont,
+                          inkCentreY: CGFloat,
+                          centreX: CGFloat,
+                          width: CGFloat) -> NSRect {
+        let baseline = inkCentreY - ink.midY
+        return NSRect(x: centreX - width / 2,
+                      y: baseline + font.descender,
+                      width: width,
+                      height: font.ascender - font.descender)
+    }
+
+    private func drawCentred(_ text: String, font: NSFont, color: NSColor, in rect: NSRect) {
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: paragraphStyle
+        ]
+        if let cachedShadow {
+            attrs[.shadow] = cachedShadow
+        }
+        (text as NSString).draw(in: rect, withAttributes: attrs)
+    }
+}
 
 /// The ring's contents above the material: the app icons and the centre copy. Icons are
 /// layer contents so a hover can grow one without redrawing the others. Nothing animates,
@@ -73,14 +192,14 @@ final class RingView: NSView {
     var mode: RingInputMode = .angularClick {
         didSet {
             guard oldValue != mode else { return }
-            needsDisplay = true
+            syncCenterText()
         }
     }
 
     var showCenterLabel: Bool = true {
         didSet {
             guard oldValue != showCenterLabel else { return }
-            needsDisplay = true
+            syncCenterText()
         }
     }
 
@@ -95,18 +214,24 @@ final class RingView: NSView {
             // same slot reads "click cancels" inside the ring's gap and "click launches" on
             // the icon.
             if oldValue?.slot != decision?.slot {
-                updateHover()
+                updateHover(from: oldValue?.slot, to: decision?.slot)
             }
-            needsDisplay = true
+            syncCenterText()
         }
     }
 
     private var items: [Item] = []
+    private var itemNames: [String] = []
+    private var itemFilled: [Bool] = []
+    private var itemHoverTitles: [String?] = []
     /// Layer holding one sublayer per slot, so a hover can grow a single icon without
     /// redrawing the view.
     private let iconHost = CALayer()
+    private let centerView = RingCenterView(frame: .zero)
     private var iconLayers: [CALayer] = []
+    private var resolvedContents: [(idle: CGImage?, hover: CGImage?, hasHoverIcon: Bool)] = []
     private var emptyWell: NSImage?
+    private var emptyWellCGImage: CGImage?
     private var emptyWellSize = CGSize.zero
 
     private var hoveredIndex: Int? { decision?.slot }
@@ -130,6 +255,7 @@ final class RingView: NSView {
         layer?.isGeometryFlipped = false
         layer?.addSublayer(iconHost)
         CATransaction.commit()
+        addSubview(centerView)
     }
 
     override func layout() {
@@ -140,7 +266,7 @@ final class RingView: NSView {
         CATransaction.setDisableActions(true)
         iconHost.frame = bounds
         CATransaction.commit()
-        if geometry != nil { needsDisplay = true }
+        layoutCenterView()
     }
 
     /// A ring that opens on a non-Retina display must not reuse Retina icon bitmaps (and
@@ -157,16 +283,17 @@ final class RingView: NSView {
         }
         CATransaction.commit()
         emptyWell = nil
+        emptyWellCGImage = nil
         emptyWellSize = .zero
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        layoutCenterView()
         rebuildIcons()
         // The rebuild resets every container to its idle rect, so the hover growth of the
         // slot under the pointer has to be put back or a mode switch would shrink it.
-        updateHover()
+        applyAllHoverStates()
     }
 
     // MARK: - Presentation
@@ -181,6 +308,9 @@ final class RingView: NSView {
                  decision: RingPointerDecision?) {
         self.geometry = geometry
         self.items = items
+        self.itemNames = items.map(\.name)
+        self.itemFilled = items.map(\.isFilled)
+        self.itemHoverTitles = items.map(\.hoverTitle)
         self.mode = mode
         self.showCenterLabel = showCenterLabel
         self.decision = decision
@@ -189,111 +319,41 @@ final class RingView: NSView {
         CATransaction.setDisableActions(true)
         iconHost.frame = bounds
         CATransaction.commit()
-        updateHover()
-        needsDisplay = true
+        layoutCenterView()
+        applyAllHoverStates()
+        syncCenterText()
     }
 
     // MARK: - Drawn centre
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.clear.setFill()
-        dirtyRect.fill()
-        guard let geometry else { return }
-        drawCentre(geometry: geometry)
-    }
-
-    /// A chosen app leaves the middle of the hole empty: no icon, no name, no verb. Only an
-    /// empty slot still has copy, hanging where it always did; no selection says nothing. No
-    /// plate behind it: the hole stays see-through.
-    private func drawCentre(geometry: RingGeometry) {
-        guard let decision else { return }
-        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
-        let unit = RingPresentation.unit(plateRect: geometry.plateRect)
-        let text = RingCenter.text(for: decision,
-                                   names: items.map(\.name),
-                                   filled: items.map(\.isFilled),
-                                   mode: mode,
-                                   showCenterLabel: showCenterLabel,
-                                   hoverNames: items.map(\.hoverTitle))
-        let width = max(2 * RingPresentation.holeRadius * unit - 8 * unit, 60 * unit)
-        var inkBottom = centre.y
-        if let title = text.title {
-            let font = titleFont(fitting: title, width: width, unit: unit)
-            let ink = inkBounds(title, font: font)
-            drawCentred(title,
-                        font: font,
-                        color: isDark ? RingPalette.labelDark : RingPalette.label,
-                        in: lineRect(ink: ink, font: font,
-                                     inkCentreY: centre.y,
-                                     centreX: centre.x, width: width),
-                        unit: unit)
-            inkBottom = centre.y - ink.height / 2
-        }
-        if let action = text.action {
-            let font = NSFont.systemFont(ofSize: 11.5 * unit, weight: .regular)
-            let ink = inkBounds(action, font: font)
-            drawCentred(action,
-                        font: font,
-                        color: isDark ? RingPalette.actionDark : RingPalette.action,
-                        in: lineRect(ink: ink, font: font,
-                                     inkCentreY: inkBottom - 2 * unit - ink.height / 2,
-                                     centreX: centre.x, width: width),
-                        unit: unit)
-        }
-    }
-
-    /// Glyph ink of one line, relative to its baseline. Only the ink says where the type
-    /// really sits, and the ink is what has to land on the hole's middle.
-    private func inkBounds(_ text: String, font: NSFont) -> CGRect {
-        let attributed = NSAttributedString(string: text, attributes: [.font: font])
-        return CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(attributed), .useGlyphPathBounds)
-    }
-
-    /// The rect that draws `ink` centred on `inkCentreY`. `NSString.draw(in:)` puts the
-    /// line box's top at the rect's top, so a rect centred on the middle still draws its
-    /// glyphs high by half the box's spare height; the rect is derived from the ink instead.
-    private func lineRect(ink: CGRect,
-                          font: NSFont,
-                          inkCentreY: CGFloat,
-                          centreX: CGFloat,
-                          width: CGFloat) -> NSRect {
-        let baseline = inkCentreY - ink.midY
-        // The drawn first baseline sits one ascent below the rect's top.
-        return NSRect(x: centreX - width / 2,
-                      y: baseline + font.descender,
-                      width: width,
-                      height: font.ascender - font.descender)
-    }
 
     private var isDark: Bool {
         effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
 
-    /// The website's centre label is 4.2% of the ring across, in medium weight. A long app
-    /// name gets a smaller size before it is cut, because a truncated name the user cannot
-    /// identify is worse than a slightly smaller one.
-    private func titleFont(fitting title: String, width: CGFloat, unit: CGFloat) -> NSFont {
-        let large = NSFont.systemFont(ofSize: RingPresentation.labelSize * unit, weight: .medium)
-        let small = NSFont.systemFont(ofSize: (RingPresentation.labelSize - 2.5) * unit, weight: .medium)
-        if title.size(withAttributes: [.font: large]).width <= width { return large }
-        return small
+    private func layoutCenterView() {
+        guard let geometry else { return }
+        let unit = RingPresentation.unit(plateRect: geometry.plateRect)
+        let width = max(2 * RingPresentation.holeRadius * unit - 8 * unit, 60 * unit)
+        let pad = 4 * unit
+        let frame = geometry.cancelFrame.insetBy(dx: -pad, dy: -pad)
+        if centerView.frame != frame {
+            centerView.frame = frame
+        }
+        centerView.configure(unit: unit, textWidth: width, isDark: isDark)
     }
 
-    /// No plate sits behind the copy, so the type carries a soft shadow: it has to stay
-    /// readable over whatever the hole shows through.
-    private func drawCentred(_ text: String, font: NSFont, color: NSColor, in rect: NSRect, unit: CGFloat) {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        style.lineBreakMode = .byTruncatingTail
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.55 : 0.28)
-        // In canvas units as well: the copy shrinks with the ring, so must its shadow.
-        shadow.shadowBlurRadius = 2.5 * unit
-        shadow.shadowOffset = NSSize(width: 0, height: -0.5 * unit)
-        (text as NSString).draw(in: rect, withAttributes: [.font: font,
-                                                          .foregroundColor: color,
-                                                          .paragraphStyle: style,
-                                                          .shadow: shadow])
+    private func syncCenterText() {
+        guard let decision else {
+            centerView.text = nil
+            return
+        }
+        let text = RingCenter.text(for: decision,
+                                   names: itemNames,
+                                   filled: itemFilled,
+                                   mode: mode,
+                                   showCenterLabel: showCenterLabel,
+                                   hoverNames: itemHoverTitles)
+        centerView.text = (text.title == nil && text.action == nil) ? nil : text
     }
 
     // MARK: - Icons
@@ -323,8 +383,13 @@ final class RingView: NSView {
             iconHost.addSublayer(container)
             iconLayers.append(container)
         }
+        resolvedContents.removeAll(keepingCapacity: true)
+        resolvedContents.reserveCapacity(iconLayers.count)
         for (index, container) in iconLayers.enumerated() {
-            guard geometry.iconFrames.indices.contains(index) else { continue }
+            guard geometry.iconFrames.indices.contains(index) else {
+                resolvedContents.append((nil, nil, false))
+                continue
+            }
             let item = index < items.count ? items[index] : Item(name: "", icon: nil, isFilled: false)
             // Always the idle rect, and written as bounds + position rather than frame: a
             // layer's frame is read through its transform, so setting frame while a hover
@@ -344,53 +409,95 @@ final class RingView: NSView {
                 // while the icon shrinks.
                 image.shadowRadius = 1.2 * unit
                 image.shadowOffset = CGSize(width: 0, height: -1 * unit)
-                image.contents = content(for: item,
-                                         isHovered: index == hoveredIndex && item.isFilled,
-                                         size: image.frame.size)
+                let idleCG = cgImage(for: item, isHovered: false, size: image.frame.size)
+                resolvedContents.append((idleCG, nil, item.hoverIcon != nil))
+                let isCurrentlyHovered = (index == hoveredIndex && item.isFilled)
+                image.contents = isCurrentlyHovered ? (resolvedHoverCG(at: index) ?? idleCG) : idleCG
+            } else {
+                resolvedContents.append((nil, nil, false))
             }
+        }
+        CATransaction.commit()
+    }
+
+    private func applyAllHoverStates() {
+        let hovered = hoveredIndex.flatMap { index in
+            geometry?.iconFrames.indices.contains(index) == true ? index : nil
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for index in iconLayers.indices {
+            applyHoverState(at: index, hovered: hovered)
         }
         CATransaction.commit()
     }
 
     /// Hover is a single frame's worth of change: the icon grows under the pointer and the
     /// material's wash moves to that slot. There is no transition to wait for.
-    private func updateHover() {
-        let hovered = hoveredIndex.flatMap { index in
+    private func updateHover(from oldSlot: Int?, to newSlot: Int?) {
+        let hovered = newSlot.flatMap { index in
             geometry?.iconFrames.indices.contains(index) == true ? index : nil
         }
+        let previous = oldSlot.flatMap { index in
+            geometry?.iconFrames.indices.contains(index) == true ? index : nil
+        }
+        guard hovered != previous else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (index, container) in iconLayers.enumerated() {
-            // Only a filled slot grows. An empty slot draws the website's plus well, which is
-            // not a `.slot` there and does not react to hover — and it is already wider than
-            // an icon, so growing it would paint outside the clickable frame.
-            let item = items.indices.contains(index) ? items[index] : nil
-            let isFilled = item?.isFilled == true
-            let grows = index == hovered && isFilled
-            let scale = grows ? RingPresentation.hoverScale : 1
-            container.transform = CATransform3DMakeScale(scale, scale, 1)
-            if let item, item.hoverIcon != nil, let image = container.sublayers?.first {
-                image.contents = content(for: item, isHovered: grows, size: image.frame.size)
-            }
+        if let previous {
+            applyHoverState(at: previous, hovered: hovered)
+        }
+        if let hovered {
+            applyHoverState(at: hovered, hovered: hovered)
         }
         CATransaction.commit()
     }
 
+    private func applyHoverState(at index: Int, hovered: Int?) {
+        guard iconLayers.indices.contains(index) else { return }
+        let container = iconLayers[index]
+        let item = items.indices.contains(index) ? items[index] : nil
+        let isFilled = item?.isFilled == true
+        let grows = index == hovered && isFilled
+        let scale = grows ? RingPresentation.hoverScale : 1
+        container.transform = CATransform3DMakeScale(scale, scale, 1)
+        if resolvedContents.indices.contains(index),
+           resolvedContents[index].hasHoverIcon,
+           let image = container.sublayers?.first {
+            image.contents = grows ? (resolvedHoverCG(at: index) ?? resolvedContents[index].idle) : resolvedContents[index].idle
+        }
+    }
+
+    private func resolvedHoverCG(at index: Int) -> CGImage? {
+        guard resolvedContents.indices.contains(index) else { return nil }
+        if let cached = resolvedContents[index].hover {
+            return cached
+        }
+        guard items.indices.contains(index), let hoverImg = items[index].hoverIcon else {
+            return nil
+        }
+        var hoverRect = CGRect(origin: .zero, size: hoverImg.size)
+        let cg = hoverImg.cgImage(forProposedRect: &hoverRect, context: nil, hints: nil)
+        resolvedContents[index].hover = cg
+        return cg
+    }
+
     /// The icon's pixels. An empty slot shows the website's plus well, drawn once into an
     /// image so a layer can carry it.
-    private func content(for item: Item, isHovered: Bool, size: CGSize) -> CGImage? {
+    private func cgImage(for item: Item, isHovered: Bool, size: CGSize) -> CGImage? {
         if let icon = (isHovered ? item.hoverIcon : nil) ?? item.icon {
             var rect = CGRect(origin: .zero, size: icon.size)
             return icon.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         }
         guard size.width > 0, size.height > 0 else { return nil }
         if emptyWell == nil || emptyWellSize != size {
-            emptyWell = makeEmptyWell(size: size)
+            let built = makeEmptyWell(size: size)
+            emptyWell = built
             emptyWellSize = size
+            var rect = CGRect(origin: .zero, size: built.size)
+            emptyWellCGImage = built.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         }
-        guard let image = emptyWell else { return nil }
-        var rect = CGRect(origin: .zero, size: image.size)
-        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        return emptyWellCGImage
     }
 
     /// `<circle r="35.2" fill="#E7E2DA">` with its two hairlines and a `#8A8580` plus.

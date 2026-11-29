@@ -40,6 +40,9 @@ final class RingMaterialView: NSView {
     private var geometry: RingGeometry?
     private var grainPixels = CGSize.zero
     private var grainScale: CGFloat = 0
+    private var preparedSize = CGSize.zero
+    private var preparedSlotCount: Int = 0
+    private var preparedScale: CGFloat = 0
     private var lastSelectedSlot: Int?
     private var currentHighlightAngle: Double = 0
     private static let highlightFadeKey = "ring.highlight.opacity"
@@ -140,6 +143,15 @@ final class RingMaterialView: NSView {
     /// ring is fully visible before the window is ordered front.
     func prepare(geometry: RingGeometry) {
         self.geometry = geometry
+        let count = geometry.iconFrames.count
+        let scale = window?.backingScaleFactor ?? 2
+        if preparedSize == bounds.size,
+           preparedSlotCount == count,
+           preparedScale == scale,
+           bounds.size != .zero {
+            layoutWash(animate: false)
+            return
+        }
         let plate = geometry.plateRect
         let unit = RingPresentation.unit(plateRect: plate)
         let centre = CGPoint(x: plate.midX, y: plate.midY)
@@ -150,8 +162,6 @@ final class RingMaterialView: NSView {
                                  lineCap: .butt,
                                  lineJoin: .miter,
                                  miterLimit: 10)
-        let scale = window?.backingScaleFactor ?? 2
-
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for layer in allLayers {
@@ -173,7 +183,6 @@ final class RingMaterialView: NSView {
         wash.anchorPoint = anchor
         wash.position = centre
 
-        let count = geometry.iconFrames.count
         let inset = RingPresentation.selectionInset * unit
         wash.path = RingPresentation.selectionSectorPath(
             centre: centre,
@@ -211,6 +220,9 @@ final class RingMaterialView: NSView {
             edge.lineWidth = width * unit
         }
         CATransaction.commit()
+        preparedSize = bounds.size
+        preparedSlotCount = count
+        preparedScale = scale
 
         layoutWash(animate: false)
     }

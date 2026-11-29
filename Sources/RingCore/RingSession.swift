@@ -25,6 +25,7 @@ public enum SlotClickOutcome: Sendable, Equatable {
 
 public final class RingSession {
     public private(set) var config: LauncherConfiguration
+    public private(set) var filledSlots: [Bool]
     public private(set) var phase: RingPhase = .hidden
     public private(set) var lastError: String?
     public private(set) var triggerCount = 0
@@ -32,7 +33,9 @@ public final class RingSession {
     public private(set) var launchGeneration: UInt64 = 0
 
     public init(config: LauncherConfiguration = .empty()) {
-        self.config = config.normalized()
+        let normalized = config.normalized()
+        self.config = normalized
+        self.filledSlots = normalized.visibleSlots.map(\.isFilled)
     }
 
     public var isVisible: Bool {
@@ -53,6 +56,7 @@ public final class RingSession {
             phase = .hidden
         }
         config = normalized
+        filledSlots = normalized.visibleSlots.map(\.isFilled)
     }
 
     @discardableResult
@@ -119,6 +123,7 @@ public final class RingSession {
     public func setAction(_ action: SlotAction?, at index: Int) {
         guard index >= 0, index < config.visibleSlotCount, config.slots.indices.contains(index) else { return }
         config.slots[index].action = action
+        filledSlots[index] = (action != nil)
     }
 }
 

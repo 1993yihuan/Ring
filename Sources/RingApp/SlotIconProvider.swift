@@ -1,12 +1,38 @@
 import AppKit
+import Darwin
 import Foundation
 import RingCore
 import UniformTypeIdentifiers
 
 /// Unified icon resolver for all slot action types and picker candidates.
 /// Never performs network requests; web icons are read synchronously from `<dataDir>/favicon-cache/`.
+/// Maintains bounded in-memory caches validated against filesystem inode/mtime stamps so deleted,
+/// replaced, or updated apps/files/favicons invalidate immediately without stale icons.
 final class SlotIconProvider {
+    private struct FileStamp: Equatable {
+        let inode: UInt64
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let infoPlistMtimeSec: Int
+        let infoPlistMtimeNsec: Int
+    }
+
+    private final class CachedFileIcon {
+        let stamp: FileStamp
+        let image: NSImage
+
+        init(stamp: FileStamp, image: NSImage) {
+            self.stamp = stamp
+            self.image = image
+        }
+    }
+
     let dataDirectory: URL
+
+    private let cacheLock = NSLock()
+    private let pathIconCache = NSCache<NSString, CachedFileIcon>()
+    private let faviconCache = NSCache<NSString, CachedFileIcon>()
+    private let generatedIconCache = NSCache<NSString, NSImage>()
 
     var faviconCacheDirectory: URL {
         dataDirectory.appendingPathComponent("favicon-cache", isDirectory: true)
@@ -14,6 +40,17 @@ final class SlotIconProvider {
 
     init(dataDirectory: URL) {
         self.dataDirectory = dataDirectory
+        pathIconCache.countLimit = 256
+        faviconCache.countLimit = 128
+        generatedIconCache.countLimit = 128
+    }
+
+    func invalidateCache() {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        pathIconCache.removeAllObjects()
+        faviconCache.removeAllObjects()
+        generatedIconCache.removeAllObjects()
     }
 
     func icon(for action: SlotAction, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
@@ -30,28 +67,41 @@ final class SlotIconProvider {
     }
 
     func icon(for candidate: QuickAppCandidate, size: CGSize = CGSize(width: 44, height: 44)) -> NSImage {
-        if FileManager.default.fileExists(atPath: candidate.path) {
-            return NSWorkspace.shared.icon(forFile: candidate.path)
+        if let image = workspaceIconIfPresent(atPath: candidate.path, checkBundleInfoPlist: true) {
+            return image
         }
         return fallbackIcon(name: candidate.name, size: size)
     }
 
     func icon(forApp app: AppReference, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        if FileManager.default.fileExists(atPath: app.path) {
-            return NSWorkspace.shared.icon(forFile: app.path)
+        if let image = workspaceIconIfPresent(atPath: app.path, checkBundleInfoPlist: true) {
+            return image
         }
         if let bundleID = app.bundleIdentifier,
-           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+           let image = workspaceIconIfPresent(atPath: url.path, checkBundleInfoPlist: true) {
+            return image
         }
         return fallbackIcon(name: app.displayName, size: size)
     }
 
     func icon(forFile file: FileReference) -> NSImage {
-        if FileManager.default.fileExists(atPath: file.path) {
-            return NSWorkspace.shared.icon(forFile: file.path)
+        if let image = workspaceIconIfPresent(atPath: file.path, checkBundleInfoPlist: false) {
+            return image
         }
-        return NSWorkspace.shared.icon(for: file.isDirectory ? .folder : .data)
+        let key = (file.isDirectory ? "uttype:folder" : "uttype:data") as NSString
+        cacheLock.lock()
+        if let cached = generatedIconCache.object(forKey: key) {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let image = NSWorkspace.shared.icon(for: file.isDirectory ? .folder : .data)
+        cacheLock.lock()
+        generatedIconCache.setObject(image, forKey: key)
+        cacheLock.unlock()
+        return image
     }
 
     func icon(forWebURL web: WebURLReference, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
@@ -60,8 +110,9 @@ final class SlotIconProvider {
         }
         if !WebURLValidator.isWebPageURL(web.urlString),
            let url = WebURLValidator.normalizedURL(from: web.urlString),
-           let handlerURL = NSWorkspace.shared.urlForApplication(toOpen: url) {
-            return NSWorkspace.shared.icon(forFile: handlerURL.path)
+           let handlerURL = NSWorkspace.shared.urlForApplication(toOpen: url),
+           let image = workspaceIconIfPresent(atPath: handlerURL.path, checkBundleInfoPlist: true) {
+            return image
         }
         return fallbackIcon(name: web.displayName, size: size)
     }
@@ -74,16 +125,46 @@ final class SlotIconProvider {
             return nil
         }
         let fileURL = faviconCacheDirectory.appendingPathComponent(fileName, isDirectory: false)
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let image = NSImage(contentsOf: fileURL),
-              image.isValid else {
+        let key = fileName as NSString
+        guard let stamp = Self.fileStamp(atPath: fileURL.path, checkBundleInfoPlist: false) else {
+            cacheLock.lock()
+            faviconCache.removeObject(forKey: key)
+            cacheLock.unlock()
             return nil
         }
+
+        cacheLock.lock()
+        if let cached = faviconCache.object(forKey: key), cached.stamp == stamp {
+            cacheLock.unlock()
+            return cached.image
+        }
+        cacheLock.unlock()
+
+        guard let image = NSImage(contentsOf: fileURL),
+              image.isValid else {
+            cacheLock.lock()
+            faviconCache.removeObject(forKey: key)
+            cacheLock.unlock()
+            return nil
+        }
+
+        cacheLock.lock()
+        faviconCache.setObject(CachedFileIcon(stamp: stamp, image: image), forKey: key)
+        cacheLock.unlock()
         return image
     }
 
     func lockScreenIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        badgeSymbolIcon(
+        let side = max(min(size.width, size.height), 16)
+        let key = "badge:lock:\(Int(side.rounded()))" as NSString
+        cacheLock.lock()
+        if let cached = generatedIconCache.object(forKey: key) {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let image = badgeSymbolIcon(
             symbolName: "lock.fill",
             accessibilityDescription: "锁定屏幕",
             topColor: NSColor(srgbRed: 0.23, green: 0.28, blue: 0.36, alpha: 1.0),
@@ -92,10 +173,23 @@ final class SlotIconProvider {
             pointSizeRatio: 0.42,
             size: size
         )
+        cacheLock.lock()
+        generatedIconCache.setObject(image, forKey: key)
+        cacheLock.unlock()
+        return image
     }
 
     func returnToPreviousAppIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        badgeSymbolIcon(
+        let side = max(min(size.width, size.height), 16)
+        let key = "badge:return:\(Int(side.rounded()))" as NSString
+        cacheLock.lock()
+        if let cached = generatedIconCache.object(forKey: key) {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let image = badgeSymbolIcon(
             symbolName: "arrow.uturn.backward",
             accessibilityDescription: "返回上一个应用",
             topColor: NSColor(srgbRed: 0.18, green: 0.54, blue: 0.98, alpha: 1.0),
@@ -103,6 +197,54 @@ final class SlotIconProvider {
             borderAlpha: 0.22,
             pointSizeRatio: 0.40,
             size: size
+        )
+        cacheLock.lock()
+        generatedIconCache.setObject(image, forKey: key)
+        cacheLock.unlock()
+        return image
+    }
+
+    private func workspaceIconIfPresent(atPath path: String, checkBundleInfoPlist: Bool) -> NSImage? {
+        let key = path as NSString
+        guard let stamp = Self.fileStamp(atPath: path, checkBundleInfoPlist: checkBundleInfoPlist) else {
+            cacheLock.lock()
+            pathIconCache.removeObject(forKey: key)
+            cacheLock.unlock()
+            return nil
+        }
+
+        cacheLock.lock()
+        if let cached = pathIconCache.object(forKey: key), cached.stamp == stamp {
+            cacheLock.unlock()
+            return cached.image
+        }
+        cacheLock.unlock()
+
+        let image = NSWorkspace.shared.icon(forFile: path)
+        cacheLock.lock()
+        pathIconCache.setObject(CachedFileIcon(stamp: stamp, image: image), forKey: key)
+        cacheLock.unlock()
+        return image
+    }
+
+    private static func fileStamp(atPath path: String, checkBundleInfoPlist: Bool) -> FileStamp? {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        var plistSec = 0
+        var plistNsec = 0
+        if checkBundleInfoPlist {
+            var plistStat = stat()
+            if stat(path + "/Contents/Info.plist", &plistStat) == 0 {
+                plistSec = plistStat.st_mtimespec.tv_sec
+                plistNsec = plistStat.st_mtimespec.tv_nsec
+            }
+        }
+        return FileStamp(
+            inode: UInt64(st.st_ino),
+            mtimeSec: st.st_mtimespec.tv_sec,
+            mtimeNsec: st.st_mtimespec.tv_nsec,
+            infoPlistMtimeSec: plistSec,
+            infoPlistMtimeNsec: plistNsec
         )
     }
 
@@ -149,14 +291,22 @@ final class SlotIconProvider {
 
     func fallbackIcon(name: String, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
-        let targetSize = NSSize(width: side, height: side)
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = cleanName.isEmpty ? "?" : String(cleanName.prefix(1)).uppercased()
+        let hueIndex = cleanName.utf8.reduce(0) { ($0 * 31 + Int($1)) % 100 }
+        let key = "fallback:\(Int(side.rounded())):\(label):\(hueIndex)" as NSString
 
-        return NSImage(size: targetSize, flipped: false) { rect in
+        cacheLock.lock()
+        if let cached = generatedIconCache.object(forKey: key) {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let targetSize = NSSize(width: side, height: side)
+        let image = NSImage(size: targetSize, flipped: false) { rect in
             let cornerRadius = side * 0.22
             let path = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
-            let hueIndex = cleanName.utf8.reduce(0) { ($0 * 31 + Int($1)) % 100 }
             let hue = CGFloat(hueIndex) / 100.0
             let bg = NSColor(hue: hue, saturation: 0.58, brightness: 0.85, alpha: 1.0)
             bg.setFill()
@@ -175,5 +325,10 @@ final class SlotIconProvider {
             attributed.draw(in: strRect)
             return true
         }
+
+        cacheLock.lock()
+        generatedIconCache.setObject(image, forKey: key)
+        cacheLock.unlock()
+        return image
     }
 }
