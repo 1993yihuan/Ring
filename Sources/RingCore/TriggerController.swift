@@ -258,10 +258,15 @@ public final class TriggerController: ObservableObject {
         finishSession()
     }
 
-    /// The ring was closed without a launch (Esc, a click, a lost ring).
-    public func hotKeyCancelled() {
+    /// The ring was closed without a launch or consumed mid-hold by a mouse click (Esc, a click, a
+    /// lost ring). When `awaitingRelease` is true, arms the held-key gate so still-held combination
+    /// keys cannot re-trigger via auto-repeat or release until proven up.
+    public func hotKeyCancelled(awaitingRelease: Bool = false) {
         guard session.isOpen else { return }
         session.cancel()
+        if awaitingRelease, sink.canSampleKeys, case .combination = activeBinding {
+            heldGate.arm()
+        }
         onSessionChange?()
     }
 

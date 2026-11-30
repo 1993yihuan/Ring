@@ -105,4 +105,86 @@ final class DockAndMenuBarTests: XCTestCase {
         XCTAssertEqual(windowMenu.item(withTitle: "关闭窗口")?.keyEquivalent, "w")
         XCTAssertEqual(windowMenu.item(withTitle: "最小化")?.keyEquivalent, "m")
     }
+
+    func testShowMenuBarIconDefaultsCompatibilityPersistenceAndReordering() throws {
+        XCTAssertTrue(LauncherConfiguration.defaultShowMenuBarIcon)
+        XCTAssertTrue(LauncherConfiguration.empty().showMenuBarIcon)
+
+        let legacyJSON = """
+        {
+          "version": 1,
+          "slots": [
+            { "id": "11111111-1111-1111-1111-111111111111" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let decodedLegacy = try LauncherConfiguration.decoded(from: legacyJSON)
+        XCTAssertTrue(decodedLegacy.showMenuBarIcon)
+
+        let appA = AppReference(bundleIdentifier: "com.apple.Safari", displayName: "Safari", path: "/Applications/Safari.app")
+        let appB = AppReference(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal", path: "/System/Applications/Utilities/Terminal.app")
+        var hidden = LauncherConfiguration.empty()
+        hidden.showMenuBarIcon = false
+        hidden.slots[0].action = .app(appA)
+        hidden.slots[1].action = .app(appB)
+
+        let roundTripped = try LauncherConfiguration.decoded(from: try hidden.encoded())
+        XCTAssertFalse(roundTripped.showMenuBarIcon)
+        XCTAssertFalse(SlotReordering.moveSlot(in: hidden, from: 0, to: 1).showMenuBarIcon)
+        XCTAssertFalse(RingPreviewSlotSwap.swap(in: hidden, source: 0, destination: 1).showMenuBarIcon)
+
+        let scratchDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ring-menubar-config-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratchDir) }
+        let store = SlotStore(directory: scratchDir)
+        try store.save(hidden)
+        XCTAssertFalse(try store.load().showMenuBarIcon)
+    }
+
+    func testStatusItemVisibilityHotToggleTransitionsAreIdempotentWithoutDuplicates() {
+        struct State: Equatable {
+            var hasItem: Bool
+            var buildCount: Int
+            var removeCount: Int
+            var monitorCount: Int
+        }
+        var state = State(hasItem: false, buildCount: 0, removeCount: 0, monitorCount: 0)
+
+        func apply(_ show: Bool) {
+            switch StatusItemVisibilityPolicy.action(show: show, hasStatusItem: state.hasItem) {
+            case .build:
+                XCTAssertFalse(state.hasItem)
+                state.hasItem = true
+                state.buildCount += 1
+                if state.monitorCount == 0 { state.monitorCount = 1 }
+            case .ensureVisible:
+                XCTAssertTrue(state.hasItem)
+                XCTAssertEqual(state.monitorCount, 1)
+            case .remove:
+                XCTAssertTrue(state.hasItem)
+                state.hasItem = false
+                state.monitorCount = 0
+                state.removeCount += 1
+            case .noop:
+                XCTAssertFalse(state.hasItem)
+                XCTAssertEqual(state.monitorCount, 0)
+            }
+        }
+
+        // Open -> Open -> Close -> Close -> Open -> Close -> Open
+        apply(true)
+        XCTAssertEqual(state, State(hasItem: true, buildCount: 1, removeCount: 0, monitorCount: 1))
+        apply(true)
+        XCTAssertEqual(state, State(hasItem: true, buildCount: 1, removeCount: 0, monitorCount: 1))
+        apply(false)
+        XCTAssertEqual(state, State(hasItem: false, buildCount: 1, removeCount: 1, monitorCount: 0))
+        apply(false)
+        XCTAssertEqual(state, State(hasItem: false, buildCount: 1, removeCount: 1, monitorCount: 0))
+        apply(true)
+        XCTAssertEqual(state, State(hasItem: true, buildCount: 2, removeCount: 1, monitorCount: 1))
+        apply(false)
+        XCTAssertEqual(state, State(hasItem: false, buildCount: 2, removeCount: 2, monitorCount: 0))
+        apply(true)
+        XCTAssertEqual(state, State(hasItem: true, buildCount: 3, removeCount: 2, monitorCount: 1))
+    }
 }

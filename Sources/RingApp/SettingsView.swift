@@ -2014,6 +2014,7 @@ final class SettingsModel: ObservableObject {
     @Published var hapticFeedbackEnabled: Bool
     @Published var showCenterLabelOnHover: Bool
     @Published var returnToPreviousAppEnabled: Bool
+    @Published var showMenuBarIcon: Bool
     @Published var lastError: String?
     @Published var activePickerTarget: PickerTarget?
 
@@ -2032,6 +2033,7 @@ final class SettingsModel: ObservableObject {
         self.hapticFeedbackEnabled = self.config.hapticFeedbackEnabled
         self.showCenterLabelOnHover = self.config.showCenterLabelOnHover
         self.returnToPreviousAppEnabled = self.config.returnToPreviousAppEnabled
+        self.showMenuBarIcon = self.config.showMenuBarIcon
         self.store = store
         self.iconProvider = SlotIconProvider(dataDirectory: store.directory)
         self.metadataFetcher = WebMetadataFetcher(dataDirectory: store.directory)
@@ -2132,6 +2134,12 @@ final class SettingsModel: ObservableObject {
         commit()
     }
 
+    func setShowMenuBarIcon(_ enabled: Bool) {
+        guard enabled != showMenuBarIcon else { return }
+        showMenuBarIcon = enabled
+        commit()
+    }
+
     func save() {
         commit()
     }
@@ -2156,6 +2164,7 @@ final class SettingsModel: ObservableObject {
         updated.hapticFeedbackEnabled = hapticFeedbackEnabled
         updated.showCenterLabelOnHover = showCenterLabelOnHover
         updated.returnToPreviousAppEnabled = returnToPreviousAppEnabled
+        updated.showMenuBarIcon = showMenuBarIcon
         do {
             let normalized = updated.normalized()
             try store.save(normalized)
@@ -2164,6 +2173,7 @@ final class SettingsModel: ObservableObject {
             hapticFeedbackEnabled = normalized.hapticFeedbackEnabled
             showCenterLabelOnHover = normalized.showCenterLabelOnHover
             returnToPreviousAppEnabled = normalized.returnToPreviousAppEnabled
+            showMenuBarIcon = normalized.showMenuBarIcon
             entranceDurationMilliseconds = normalized.entranceDurationMilliseconds
             entranceDurationText = String(normalized.entranceDurationMilliseconds)
             lastError = nil
@@ -2176,6 +2186,7 @@ final class SettingsModel: ObservableObject {
             hapticFeedbackEnabled = config.hapticFeedbackEnabled
             showCenterLabelOnHover = config.showCenterLabelOnHover
             returnToPreviousAppEnabled = config.returnToPreviousAppEnabled
+            showMenuBarIcon = config.showMenuBarIcon
             lastError = "未保存：\(error.localizedDescription)"
         }
     }

@@ -126,7 +126,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
         }
 
-        buildStatusItem()
+        syncStatusItemVisibility(show: session.config.showMenuBarIcon)
         installMonitor()
         if let frontmost = NSWorkspace.shared.frontmostApplication.map(RunningAppIdentity.init(runningApplication:)) {
             previousAppTracker.recordActivation(frontmost)
@@ -201,8 +201,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         foregroundGuardRefreshTimer = nil
         monitor.stop()
         trigger?.stopListening()
-        if let statusRightClickMonitor { NSEvent.removeMonitor(statusRightClickMonitor) }
-        statusRightClickMonitor = nil
+        removeStatusItem()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
     }
@@ -597,10 +596,11 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         let view = overlayView ?? RingOverlayView()
         view.reset()
         view.onMove = { [weak self] point in self?.pointerMoved(to: point, from: .overlay) }
-        view.onPress = { [weak self] in self?.overlayPressed() }
+        view.onLeftPress = { [weak self] point in self?.overlayLeftPressed(at: point) }
+        view.onCancelPress = { [weak self] in self?.overlayCancelPressed() }
         view.onRelease = { [weak self] point in self?.overlayReleased(at: point) }
         view.onCancelRelease = { [weak self] in self?.overlayCancelReleased() }
-        view.onAbortedPress = { [weak self] in self?.cancelRing() }
+        view.onAbortedPress = { [weak self] in self?.overlayAbortedPress() }
         view.onPointerExit = { [weak self] in self?.pointerExitedOverlay() }
         if overlay.contentView !== view {
             overlay.contentView = view
@@ -655,21 +655,38 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A press while the gesture is holding ends the gesture immediately. The overlay is
-    /// kept until that press's release has been consumed, so the release cannot land on the
-    /// app behind it; the ring itself is already gone.
-    func overlayPressed() {
+    /// A left press while the gesture is holding consumes the hold immediately: clicking a
+    /// configured slot launches (or switches) at once; clicking anywhere else cancels. The
+    /// overlay stays until the matching release has been consumed so the release cannot click
+    /// through to windows behind it.
+    func overlayLeftPressed(at point: CGPoint) {
         guard inputMode == .holdToLaunch, session.isVisible else { return }
-        keepingOverlayForRelease = true
-        trigger?.hotKeyCancelled()
+        recognizer.reset()
+        trigger?.hotKeyCancelled(awaitingRelease: true)
+        syncCombinationProbe()
+        guard let geometry = ringView?.geometry else {
+            session.cancel()
+            hidePanel(keepOverlayForRelease: true)
+            return
+        }
+        switch RingPointer.holdClickSelection(point, geometry: geometry, filled: session.filledSlots).action {
+        case .launch(let index):
+            selectSlot(index, keepOverlayForRelease: true)
+        case .cancel, .otherScreen:
+            session.cancel()
+            hidePanel(keepOverlayForRelease: true)
+        }
+    }
+
+    /// Right or other mouse press while holding always cancels without launching, keeping the
+    /// overlay until that button's release is consumed.
+    func overlayCancelPressed() {
+        guard inputMode == .holdToLaunch, session.isVisible else { return }
+        recognizer.reset()
+        trigger?.hotKeyCancelled(awaitingRelease: true)
         syncCombinationProbe()
         session.cancel()
-        activeReturnTargets = []
-        monitor.forwardsPointerMoves = false
-        beginExit()
-        show(decision: nil)
-        activeScreenFrame = nil
-        recognizer.reset()
+        hidePanel(keepOverlayForRelease: true)
     }
 
     private func overlayReleased(at point: CGPoint) {
@@ -681,6 +698,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     private func overlayCancelReleased() {
+        if keepingOverlayForRelease {
+            finishKeptOverlay()
+            return
+        }
+        cancelRing()
+    }
+
+    private func overlayAbortedPress() {
         if keepingOverlayForRelease {
             finishKeptOverlay()
             return
@@ -758,7 +783,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func selectSlot(_ index: Int) {
+    private func selectSlot(_ index: Int, keepOverlayForRelease: Bool = false) {
         let returnTarget = activeReturnTargets.indices.contains(index) ? activeReturnTargets[index] : nil
         switch session.click(slot: index) {
         case .launch(let request):
@@ -771,7 +796,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                                             launcher.isTargetStillInitializing(target)
                                         })
             syncForegroundGuardRefreshTimer()
-            hidePanel()
+            hidePanel(keepOverlayForRelease: keepOverlayForRelease)
             let completeLaunch: (LaunchTargetIdentity?, String?) -> Void = { [weak self] resolvedTarget, error in
                 guard let self else { return }
                 let timestamp = self.now()
@@ -811,7 +836,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             }
             launcher.launch(request.action, completion: completeLaunch)
         case .emptySlot, .busy, .ignored:
-            hidePanel()
+            hidePanel(keepOverlayForRelease: keepOverlayForRelease)
         }
     }
 
@@ -868,18 +893,22 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         syncCombinationProbe()
     }
 
-    private func hidePanel() {
-        // The overlay goes at once so no click is caught; the plate fades out on its own.
-        overlay.orderOut(nil)
+    private func hidePanel(keepOverlayForRelease: Bool = false) {
+        if !keepOverlayForRelease {
+            // The overlay goes at once so no click is caught; the plate fades out on its own.
+            overlay.orderOut(nil)
+        }
         beginExit()
         show(decision: nil)
         activeScreenFrame = nil
         activeReturnTargets = []
-        keepingOverlayForRelease = false
+        keepingOverlayForRelease = keepOverlayForRelease
         // Global pointer tracking exists only to follow the gesture across displays.
         monitor.forwardsPointerMoves = false
-        // No ring is on screen any more: the next open states its own mode.
-        inputMode = .angularClick
+        if !keepOverlayForRelease {
+            // No ring is on screen any more: the next open states its own mode.
+            inputMode = .angularClick
+        }
     }
 
     private func presentErrorAlert(_ message: String) {
@@ -893,7 +922,37 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     // MARK: - Status item
 
+    func syncStatusItemVisibility(show: Bool) {
+        switch StatusItemVisibilityPolicy.action(show: show, hasStatusItem: statusItem != nil) {
+        case .build:
+            buildStatusItem()
+        case .ensureVisible:
+            statusItem?.isVisible = true
+            installStatusRightClickMonitor()
+            refreshMonitorStatus()
+        case .remove:
+            removeStatusItem()
+        case .noop:
+            if statusRightClickMonitor != nil {
+                removeStatusItem()
+            }
+        }
+    }
+
+    func removeStatusItem() {
+        if let statusRightClickMonitor {
+            NSEvent.removeMonitor(statusRightClickMonitor)
+        }
+        statusRightClickMonitor = nil
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+        }
+        statusItem = nil
+        statusMenu = nil
+    }
+
     private func buildStatusItem() {
+        removeStatusItem()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.isVisible = true
         if let button = item.button {
@@ -1011,6 +1070,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         let countChanged = config.visibleSlotCount != session.visibleSlotCount
         session.update(config: config)
         ringView?.showCenterLabel = config.showCenterLabelOnHover
+        syncStatusItemVisibility(show: config.showMenuBarIcon)
         // A visible ring was drawn for the old count: close it instead of pairing
         // that geometry with the new slot list. The next open uses the new value.
         if countChanged { cancelRing() }

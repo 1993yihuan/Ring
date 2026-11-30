@@ -1845,6 +1845,54 @@ final class HoldToLaunchTests: XCTestCase {
             }
         }
     }
+
+    func testHoldClickSelectionLaunchesConfiguredSlotAndCancelsEverywhereElse() {
+        let filled = [true, false, true, false, true, false, true, false]
+        for count in LauncherConfiguration.visibleSlotRange {
+            let ring = try! XCTUnwrap(RingLayout.geometry(slotCount: count,
+                                                          mouse: CGPoint(x: 700, y: 500),
+                                                          screens: [screen],
+                                                          visibleFrames: [visible]))
+            let activeFilled = Array(filled.prefix(count))
+
+            for (index, frame) in ring.iconFrames.enumerated() {
+                let iconCentre = world(CGPoint(x: frame.midX, y: frame.midY), in: ring)
+                let decision = RingPointer.holdClickSelection(iconCentre, geometry: ring, filled: activeFilled)
+                if activeFilled[index] {
+                    XCTAssertEqual(decision, RingPointerDecision(slot: index, action: .launch(index)))
+                } else {
+                    XCTAssertEqual(decision, RingPointerDecision(slot: nil, action: .cancel))
+                }
+
+                let radius = frame.width / 2
+                let justInside = world(CGPoint(x: frame.midX + radius - 1e-3, y: frame.midY), in: ring)
+                let expectedEdge: RingPointerDecision = activeFilled[index]
+                    ? RingPointerDecision(slot: index, action: .launch(index))
+                    : RingPointerDecision(slot: nil, action: .cancel)
+                XCTAssertEqual(RingPointer.holdClickSelection(justInside, geometry: ring, filled: activeFilled), expectedEdge)
+
+                let corner = world(CGPoint(x: frame.maxX, y: frame.maxY), in: ring)
+                XCTAssertEqual(RingPointer.holdClickSelection(corner, geometry: ring, filled: activeFilled),
+                               RingPointerDecision(slot: nil, action: .cancel))
+            }
+
+            let centre = RingPointer.ringCenter(of: ring)
+            XCTAssertEqual(RingPointer.holdClickSelection(centre, geometry: ring, filled: activeFilled),
+                           RingPointerDecision(slot: nil, action: .cancel))
+
+            let gap = inRingBlank(ring)
+            XCTAssertEqual(RingPointer.holdClickSelection(gap, geometry: ring, filled: activeFilled),
+                           RingPointerDecision(slot: nil, action: .cancel))
+
+            // Outside drawn ring: holdSelection launches by angle, holdClickSelection must cancel.
+            let outsideTop = CGPoint(x: centre.x, y: centre.y + ring.plateRect.width / 2 + 40)
+            XCTAssertFalse(RingPointer.isInsideDrawnRing(outsideTop, geometry: ring))
+            XCTAssertEqual(RingPointer.holdSelection(outsideTop, geometry: ring, filled: activeFilled).action,
+                           .launch(0))
+            XCTAssertEqual(RingPointer.holdClickSelection(outsideTop, geometry: ring, filled: activeFilled),
+                           RingPointerDecision(slot: nil, action: .cancel))
+        }
+    }
 }
 /// Which input surface may drive the highlight: one per mode, and only while a ring is up.
 final class RingPointerRoutingTests: XCTestCase {

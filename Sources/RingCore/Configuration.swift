@@ -213,6 +213,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public static let defaultHapticFeedbackEnabled = true
     public static let defaultShowCenterLabelOnHover = true
     public static let defaultReturnToPreviousAppEnabled = true
+    public static let defaultShowMenuBarIcon = true
 
     public var version: Int
     public var slots: [Slot]
@@ -227,6 +228,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public var showCenterLabelOnHover: Bool
     /// Whether selecting an app slot that is already frontmost returns to the previous app.
     public var returnToPreviousAppEnabled: Bool
+    /// Whether the Ring icon is displayed in the macOS menu bar.
+    public var showMenuBarIcon: Bool
 
     public init(version: Int = LauncherConfiguration.schemaVersion,
                 slots: [Slot],
@@ -234,7 +237,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                 entranceDurationMilliseconds: Int = LauncherConfiguration.defaultEntranceDurationMilliseconds,
                 hapticFeedbackEnabled: Bool = LauncherConfiguration.defaultHapticFeedbackEnabled,
                 showCenterLabelOnHover: Bool = LauncherConfiguration.defaultShowCenterLabelOnHover,
-                returnToPreviousAppEnabled: Bool = LauncherConfiguration.defaultReturnToPreviousAppEnabled) {
+                returnToPreviousAppEnabled: Bool = LauncherConfiguration.defaultReturnToPreviousAppEnabled,
+                showMenuBarIcon: Bool = LauncherConfiguration.defaultShowMenuBarIcon) {
         self.version = version
         self.slots = slots
         self.visibleSlotCount = visibleSlotCount
@@ -242,6 +246,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         self.hapticFeedbackEnabled = hapticFeedbackEnabled
         self.showCenterLabelOnHover = showCenterLabelOnHover
         self.returnToPreviousAppEnabled = returnToPreviousAppEnabled
+        self.showMenuBarIcon = showMenuBarIcon
     }
 
     public static func empty(capacity: Int = LauncherConfiguration.slotCapacity,
@@ -251,7 +256,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                               entranceDurationMilliseconds: LauncherConfiguration.defaultEntranceDurationMilliseconds,
                               hapticFeedbackEnabled: LauncherConfiguration.defaultHapticFeedbackEnabled,
                               showCenterLabelOnHover: LauncherConfiguration.defaultShowCenterLabelOnHover,
-                              returnToPreviousAppEnabled: LauncherConfiguration.defaultReturnToPreviousAppEnabled)
+                              returnToPreviousAppEnabled: LauncherConfiguration.defaultReturnToPreviousAppEnabled,
+                              showMenuBarIcon: LauncherConfiguration.defaultShowMenuBarIcon)
     }
 
     /// The milliseconds a user's text really means, or nil when it is not a whole number
@@ -290,7 +296,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                                      entranceDurationMilliseconds: entrance,
                                      hapticFeedbackEnabled: hapticFeedbackEnabled,
                                      showCenterLabelOnHover: showCenterLabelOnHover,
-                                     returnToPreviousAppEnabled: returnToPreviousAppEnabled)
+                                     returnToPreviousAppEnabled: returnToPreviousAppEnabled,
+                                     showMenuBarIcon: showMenuBarIcon)
     }
 
     public func validate() throws {
@@ -346,6 +353,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         case hapticFeedbackEnabled
         case showCenterLabelOnHover
         case returnToPreviousAppEnabled
+        case showMenuBarIcon
     }
 
     public init(from decoder: Decoder) throws {
@@ -364,6 +372,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
             ?? LauncherConfiguration.defaultShowCenterLabelOnHover
         returnToPreviousAppEnabled = try container.decodeIfPresent(Bool.self, forKey: .returnToPreviousAppEnabled)
             ?? LauncherConfiguration.defaultReturnToPreviousAppEnabled
+        showMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon)
+            ?? LauncherConfiguration.defaultShowMenuBarIcon
     }
 
     public func encoded() throws -> Data {

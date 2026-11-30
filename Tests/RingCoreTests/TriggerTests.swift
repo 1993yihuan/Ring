@@ -834,4 +834,54 @@ final class TriggerControllerTests: XCTestCase {
         XCTAssertNotNil(controller.notice)
         XCTAssertEqual(controller.binding, .combination(commandK))
     }
+
+    /// Clicking while holding a custom combination consumes the hold immediately: auto-repeat and
+    /// releasing the keys afterwards cannot reopen or trigger onFinish, and a fresh press after
+    /// release opens normally again.
+    func testClickConsumptionDuringCombinationHoldBlocksAutoRepeatAndReleaseRetrigger() {
+        let (controller, _, _) = makeController(directory: testScratchDirectory())
+        var finishes = 0
+        controller.onFinish = { finishes += 1 }
+        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(controller.hotKeyPressed())
+
+        controller.hotKeyCancelled(awaitingRelease: true)
+
+        XCTAssertEqual(controller.combinationProbe, commandK)
+        XCTAssertFalse(controller.hotKeyPressed(), "按住未松开期间重复 pressed 不得再次唤环")
+        XCTAssertFalse(controller.hotKeySample(held: true))
+        XCTAssertEqual(finishes, 0)
+
+        // Release via sample ends the wait without calling onFinish.
+        XCTAssertFalse(controller.hotKeySample(held: false))
+        controller.hotKeyReleased()
+        XCTAssertNil(controller.combinationProbe)
+        XCTAssertEqual(finishes, 0)
+
+        // Releasing directly via system event also clears the gate safely.
+        XCTAssertTrue(controller.hotKeyPressed())
+        controller.hotKeyCancelled(awaitingRelease: true)
+        XCTAssertFalse(controller.hotKeyPressed())
+        controller.hotKeyReleased()
+        XCTAssertNil(controller.combinationProbe)
+        XCTAssertEqual(finishes, 0)
+        XCTAssertTrue(controller.hotKeyPressed())
+    }
+
+    /// Consuming a double-tap hold via reset prevents key release (or an immediate single tap)
+    /// from re-triggering, while a complete new double tap opens normally.
+    func testDoubleTapConsumptionPreventsReleaseAndSingleTapRetrigger() {
+        var recognizer = OptionDoubleTapRecognizer()
+        XCTAssertEqual(recognizer.handle(.optionDown(.left), at: 1.00), .none)
+        XCTAssertEqual(recognizer.handle(.optionUp(.left), at: 1.10), .none)
+        XCTAssertEqual(recognizer.handle(.optionDown(.left), at: 1.20), .triggered(.left))
+
+        // Simulated click consumption while key is still held down.
+        recognizer.reset()
+
+        XCTAssertEqual(recognizer.handle(.optionUp(.left), at: 1.40), .none)
+        XCTAssertEqual(recognizer.handle(.optionDown(.left), at: 1.45), .none)
+        XCTAssertEqual(recognizer.handle(.optionUp(.left), at: 1.50), .none)
+        XCTAssertEqual(recognizer.handle(.optionDown(.left), at: 1.58), .triggered(.left))
+    }
 }

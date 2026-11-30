@@ -194,6 +194,7 @@ public enum RingPreviewSlotSwap {
                                      entranceDurationMilliseconds: normalized.entranceDurationMilliseconds,
                                      hapticFeedbackEnabled: normalized.hapticFeedbackEnabled,
                                      showCenterLabelOnHover: normalized.showCenterLabelOnHover,
-                                     returnToPreviousAppEnabled: normalized.returnToPreviousAppEnabled)
+                                     returnToPreviousAppEnabled: normalized.returnToPreviousAppEnabled,
+                                     showMenuBarIcon: normalized.showMenuBarIcon)
     }
 }

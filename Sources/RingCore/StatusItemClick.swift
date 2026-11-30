@@ -8,3 +8,22 @@ public enum StatusItemRightClick {
         windowMatches && buttonBounds.contains(point)
     }
 }
+
+/// Pure reconciliation decision for hot-toggling macOS status item visibility cleanly.
+public enum StatusItemVisibilityAction: Equatable, Sendable {
+    case build
+    case ensureVisible
+    case remove
+    case noop
+}
+
+public enum StatusItemVisibilityPolicy {
+    public static func action(show: Bool, hasStatusItem: Bool) -> StatusItemVisibilityAction {
+        switch (show, hasStatusItem) {
+        case (true, false): return .build
+        case (true, true): return .ensureVisible
+        case (false, true): return .remove
+        case (false, false): return .noop
+        }
+    }
+}

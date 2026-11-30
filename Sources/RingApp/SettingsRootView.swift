@@ -303,18 +303,45 @@ struct GeneralSettingsPage: View {
                                 Text("运行模式")
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("Ring 同时在 Dock 栏与菜单栏常驻运行，关闭设置窗口后仍在后台待命。")
+                                Text("Dock 栏常驻运行，菜单栏图标可按需开启或隐藏；关闭设置窗口后继续在后台待命。")
                                     .font(.system(size: 12))
                                     .foregroundColor(Color.black.opacity(0.50))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
-                            Text("常规常驻")
+                            Text("Dock 常驻")
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundColor(Color.black.opacity(0.65))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(Color.black.opacity(0.05)))
+                        }
+
+                        Rectangle()
+                            .fill(Color.black.opacity(0.06))
+                            .frame(height: 1)
+
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("在菜单栏显示图标")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(HTMLSpecs.textColor)
+                                Text("在顶部菜单栏显示 Ring 图标；关闭后仍可通过 Dock 图标打开设置")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(Color.black.opacity(0.50))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 16)
+                            Toggle(isOn: Binding(
+                                get: { model.showMenuBarIcon },
+                                set: { model.setShowMenuBarIcon($0) }
+                            )) {
+                                Text("在菜单栏显示图标")
+                            }
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .tint(HTMLSpecs.accentBlue)
+                            .accessibilityLabel("在菜单栏显示图标")
                         }
 
                         Rectangle()

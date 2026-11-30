@@ -105,16 +105,7 @@ public enum RingPointer {
                                      geometry: RingGeometry,
                                      filled: [Bool]) -> RingPointerDecision {
         guard !filled.isEmpty else { return RingPointerDecision(slot: nil, action: .cancel) }
-        // Stable circular hit inside each drawn square frame: the frame's centre and width
-        // are fixed, so hover and release agree and the hover scaling never moves the
-        // target. The circle is the frame's inscribed circle — slightly larger than the
-        // drawn tile, which keeps a click margin — and the square's corners are blank.
-        let local = geometry.pointInPanel(point)
-        for (index, frame) in geometry.iconFrames.enumerated() where filled.indices.contains(index) {
-            let dx = local.x - frame.midX
-            let dy = local.y - frame.midY
-            let radius = frame.width / 2
-            guard dx * dx + dy * dy <= radius * radius else { continue }
+        if let index = inscribedSlotIndex(at: geometry.pointInPanel(point), geometry: geometry, filled: filled) {
             return RingPointerDecision(slot: index, action: filled[index] ? .launch(index) : .cancel)
         }
         guard !isInsideDrawnRing(point, geometry: geometry) else {
@@ -125,6 +116,36 @@ public enum RingPointer {
         let slot = RingPointer.slot(at: point, center: ringCenter(of: geometry), slotCount: filled.count)
         guard filled.indices.contains(slot) else { return RingPointerDecision(slot: nil, action: .cancel) }
         return RingPointerDecision(slot: slot, action: filled[slot] ? .launch(slot) : .cancel)
+    }
+
+    /// Click selection while the hold gesture is open: only a configured slot's inscribed circle
+    /// launches immediately. Empty slots, the ring centre, in-ring gaps, and points outside the
+    /// drawn circle always cancel instead of launching by outer angle.
+    public static func holdClickSelection(_ point: CGPoint,
+                                          geometry: RingGeometry,
+                                          filled: [Bool]) -> RingPointerDecision {
+        guard !filled.isEmpty,
+              let index = inscribedSlotIndex(at: geometry.pointInPanel(point), geometry: geometry, filled: filled),
+              filled[index] else {
+            return RingPointerDecision(slot: nil, action: .cancel)
+        }
+        return RingPointerDecision(slot: index, action: .launch(index))
+    }
+
+    // Stable circular hit inside each drawn square frame: the frame's centre and width
+    // are fixed, so hover, click and release agree and hover scaling never moves the target.
+    private static func inscribedSlotIndex(at localPoint: CGPoint,
+                                           geometry: RingGeometry,
+                                           filled: [Bool]) -> Int? {
+        for (index, frame) in geometry.iconFrames.enumerated() where filled.indices.contains(index) {
+            let dx = localPoint.x - frame.midX
+            let dy = localPoint.y - frame.midY
+            let radius = frame.width / 2
+            if dx * dx + dy * dy <= radius * radius {
+                return index
+            }
+        }
+        return nil
     }
 
     /// The single boundary definition for "is this point part of the ring we drew".
