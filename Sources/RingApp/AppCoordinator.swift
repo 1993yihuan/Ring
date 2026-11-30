@@ -446,13 +446,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         // display, the menu entry stays on its own screen.
         monitor.forwardsPointerMoves = (mode == .holdToLaunch)
         activeScreenFrame = current.frame
-        presentPanel(geometry: current.geometry)
+        presentPanel(geometry: current.geometry, initialMouse: current.mouse)
         presentOverlay(on: current.frame)
     }
 
     /// The screen under the pointer at open time decides both where the ring is drawn and
     /// which screen may launch: another screen never starts anything.
-    private func currentGeometry() -> (frame: CGRect, geometry: RingGeometry)? {
+    private func currentGeometry() -> (frame: CGRect, geometry: RingGeometry, mouse: CGPoint)? {
         let screens = NSScreen.screens
         let mouse = NSEvent.mouseLocation
         let frames = screens.map(\.frame)
@@ -461,10 +461,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                                                  mouse: mouse,
                                                  screens: frames,
                                                  visibleFrames: screens.map(\.visibleFrame)) else { return nil }
-        return (screens[index].frame, geometry)
+        return (screens[index].frame, geometry, mouse)
     }
 
-    func presentPanel(geometry: RingGeometry) {
+    func presentPanel(geometry: RingGeometry, initialMouse: CGPoint? = nil) {
         let view = ringView ?? RingView(frame: .zero)
         let resolver = iconProvider ?? SlotIconProvider(
             dataDirectory: dataDirectory ?? FileManager.default.homeDirectoryForCurrentUser
@@ -502,14 +502,27 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         // This one entry point serves the Option gesture, the menu item and a quick reopen
         // alike. The icons are complete before the window is ordered front; the plate starts
         // at the entrance's first frame, and only the plate itself then moves.
+        let initialDecision = initialMouse.flatMap {
+            RingPointer.decision(at: $0,
+                                 mode: inputMode,
+                                 activeScreenFrame: activeScreenFrame,
+                                 geometry: geometry,
+                                 filled: session.filledSlots)
+        }
         hapticTracker.reset()
-        materialView.selectedSlot = nil
+        if let initialDecision {
+            _ = hapticTracker.handlePointerUpdate(decision: initialDecision,
+                                                  slots: session.slots,
+                                                  isRingVisible: true,
+                                                  isEnabled: false)
+        }
+        materialView.selectedSlot = initialDecision?.slot
         materialView.prepare(geometry: geometry)
         view.present(geometry: geometry,
                      items: items,
                      mode: inputMode,
                      showCenterLabel: session.config.showCenterLabelOnHover,
-                     decision: nil)
+                     decision: initialDecision)
         let opening = launch.opening()
         if case .playEntrance(let generation) = opening {
             if let container = panelContainer.layer { RingLaunchLayerDriver.resetLayer(container) }
@@ -740,16 +753,11 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     private func currentDecision(at point: CGPoint) -> RingPointerDecision? {
         guard let geometry = ringView?.geometry else { return nil }
-        let filled = session.filledSlots
-        switch inputMode {
-        case .holdToLaunch:
-            // The gesture follows the pointer across displays, so its screen is irrelevant:
-            // only the drawn circle, the icons and the angle matter.
-            return RingPointer.holdSelection(point, geometry: geometry, filled: filled)
-        case .angularClick:
-            guard let screenFrame = activeScreenFrame else { return nil }
-            return RingPointer.decide(point, activeScreenFrame: screenFrame, geometry: geometry, filled: filled)
-        }
+        return RingPointer.decision(at: point,
+                                    mode: inputMode,
+                                    activeScreenFrame: activeScreenFrame,
+                                    geometry: geometry,
+                                    filled: session.filledSlots)
     }
 
     private func clearHighlight() {

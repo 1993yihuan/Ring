@@ -129,7 +129,7 @@ final class RingHapticFeedbackStateTests: XCTestCase {
                                                 isEnabled: true))
         XCTAssertEqual(state.highlightedConfiguredSlot, 0)
 
-        // 2. Same slot movement (including angularClick in-ring gap where action == .cancel) -> no trigger
+        // 2. Same slot movement (including unlaunchable decision on the same slot) -> no trigger
         XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 0, action: .cancel),
                                                  slots: slots,
                                                  isRingVisible: true,
@@ -209,14 +209,67 @@ final class RingHapticFeedbackStateTests: XCTestCase {
 
         XCTAssertEqual(iconDecision.slot, 0)
         XCTAssertEqual(gapDecision.slot, 0)
-        XCTAssertEqual(gapDecision.action, .cancel)
+        XCTAssertEqual(gapDecision.action, .launch(0))
         XCTAssertEqual(outerDecision.slot, 0)
+        XCTAssertEqual(outerDecision.action, .launch(0))
 
         var state = RingHapticFeedbackState()
         XCTAssertTrue(state.handlePointerUpdate(decision: iconDecision, slots: slots, isRingVisible: true, isEnabled: true))
         XCTAssertFalse(state.handlePointerUpdate(decision: gapDecision, slots: slots, isRingVisible: true, isEnabled: true))
         XCTAssertFalse(state.handlePointerUpdate(decision: iconDecision, slots: slots, isRingVisible: true, isEnabled: true))
         XCTAssertFalse(state.handlePointerUpdate(decision: outerDecision, slots: slots, isRingVisible: true, isEnabled: true))
+    }
+
+    func testSeamlessTrajectoryAndSilentInitialSyncTriggerHapticsCorrectly() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let mouse = CGPoint(x: 4, y: 450) // Edge-clamped on left: initial mouse sits in slot 3 (left, 270°) for 4 slots
+        let geometry = RingLayout.geometry(slotCount: 4,
+                                           mouse: mouse,
+                                           screens: [screen],
+                                           visibleFrames: [screen])!
+        var slots = makeSlots()
+        slots[1].action = .app(AppReference(bundleIdentifier: "com.example.1", displayName: "One", path: "/Applications/One.app"))
+        let filled = slots.map(\.isFilled)
+
+        let initialDecision = RingPointer.decision(at: mouse,
+                                                   mode: .holdToLaunch,
+                                                   activeScreenFrame: screen,
+                                                   geometry: geometry,
+                                                   filled: filled)!
+        XCTAssertEqual(initialDecision, RingPointerDecision(slot: 3, action: .launch(3)))
+
+        var state = RingHapticFeedbackState()
+        // Sync initial slot silently on open (isEnabled: false) -> no opening pulse
+        XCTAssertFalse(state.handlePointerUpdate(decision: initialDecision,
+                                                 slots: slots,
+                                                 isRingVisible: true,
+                                                 isEnabled: false))
+        XCTAssertEqual(state.highlightedConfiguredSlot, 3)
+
+        // Staying inside slot 3 after open does not pulse
+        let slot3Center = CGPoint(x: geometry.panelFrame.minX + geometry.iconFrames[3].midX,
+                                  y: geometry.panelFrame.minY + geometry.iconFrames[3].midY)
+        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointer.holdSelection(slot3Center, geometry: geometry, filled: filled),
+                                                 slots: slots,
+                                                 isRingVisible: true,
+                                                 isEnabled: true))
+
+        // Crossing gap from slot 3 (270°) to slot 0 (0°) pulses once on crossing the 315° boundary
+        let center = RingPointer.ringCenter(of: geometry)
+        let bandMidRadius = RingPresentation.iconRadius * RingPresentation.unit(plateRect: geometry.plateRect)
+        var pulses = 0
+        for deg in stride(from: 270.0, through: 360.0, by: 5.0) {
+            let rad = deg * Double.pi / 180.0
+            let pt = CGPoint(x: center.x + bandMidRadius * CGFloat(sin(rad)),
+                             y: center.y + bandMidRadius * CGFloat(cos(rad)))
+            let d = RingPointer.holdSelection(pt, geometry: geometry, filled: filled)
+            XCTAssertNotNil(d.slot)
+            if state.handlePointerUpdate(decision: d, slots: slots, isRingVisible: true, isEnabled: true) {
+                pulses += 1
+            }
+        }
+        XCTAssertEqual(pulses, 1)
+        XCTAssertEqual(state.highlightedConfiguredSlot, 0)
     }
 
     func testDisabledSwitchTracksHighlightAndDoesNotRetroactivelyTriggerOnEnable() {

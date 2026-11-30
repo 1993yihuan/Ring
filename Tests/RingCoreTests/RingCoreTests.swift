@@ -949,30 +949,28 @@ final class RingPointerTests: XCTestCase {
         XCTAssertEqual(decision.action, .cancel)
     }
 
-    /// The lead's ruling: a gap inside the drawn circle keeps the original cancel, but the
-    /// highlight stays continuous so the centre can still name the direction.
-    func testInsideRingGapKeepsTheAngleHighlightButCancels() {
+    /// Outside the circular centre dead zone, an in-ring gap selects and launches by angle
+    /// just like points outside the plate.
+    func testInsideRingGapLaunchesConfiguredSlotAndMatchesOutside() {
         let ring = geometry()
-        // 22.5° 正好是槽 1 与槽 2 的交界，图标之间是空白。
+        // 22.5° 正好是槽 1 与槽 2 的交界，图标之间是空白，但位于环心死区之外。
         let gap = insidePlate(22.5, of: ring)
         XCTAssertEqual(RingLayout.hitTest(ring, screenPoint: gap), .empty, "必须是环内空白，不是图标")
         let decision = RingPointer.decide(gap, activeScreenFrame: screen, geometry: ring, filled: allFilled)
         XCTAssertEqual(decision.slot, 1)
-        XCTAssertEqual(decision.action, .cancel)
-        XCTAssertFalse(decision.launches)
+        XCTAssertEqual(decision.action, .launch(1))
+        XCTAssertTrue(decision.launches)
     }
 
-    /// Crossing the drawn circle edge keeps the same direction, but only outside does the
-    /// click launch — the text under the centre must follow the action, not the highlight.
+    /// Crossing the drawn circle edge keeps the exact same slot and launch action seamlessly.
     func testOutsideThePlateLaunchesByAngleAndKeepsTheSameDirection() {
         let ring = geometry()
         let outside = outsidePlate(22.5, of: ring)
         let inside = insidePlate(22.5, of: ring)
         let outsideDecision = RingPointer.decide(outside, activeScreenFrame: screen, geometry: ring, filled: allFilled)
         let insideDecision = RingPointer.decide(inside, activeScreenFrame: screen, geometry: ring, filled: allFilled)
-        XCTAssertEqual(outsideDecision.slot, insideDecision.slot, "跨越圆边高亮方向应连续")
+        XCTAssertEqual(outsideDecision, insideDecision, "跨越圆边选中方向与行为应完全一致")
         XCTAssertEqual(outsideDecision.action, .launch(1))
-        XCTAssertEqual(insideDecision.action, .cancel)
     }
 
     /// The plate is drawn as a circle, so the corners of its bounding square are outside the
@@ -1018,8 +1016,7 @@ final class RingPointerTests: XCTestCase {
         guard case .launch = decision.action else { return XCTFail("透明角落应启动，实际 \(decision.action)") }
     }
 
-    /// An icon's corners can sit a few degrees past the sector boundary, so inside the
-    /// ring the drawn icon must win: clicking any part of an icon launches that icon.
+    /// Outside the circular centre dead zone, every point of an icon selects that icon.
     func testEveryPointOfAnIconSelectsThatIcon() {
         let ring = geometry()
         for (index, frame) in ring.iconFrames.enumerated() {
@@ -1030,24 +1027,39 @@ final class RingPointerTests: XCTestCase {
             for local in points {
                 let screenPoint = CGPoint(x: ring.panelFrame.minX + local.x, y: ring.panelFrame.minY + local.y)
                 let decision = RingPointer.decide(screenPoint, activeScreenFrame: screen, geometry: ring, filled: allFilled)
-                XCTAssertEqual(decision.slot, index, "槽位 \(index) 的点选了别的槽：\(local)")
-                XCTAssertEqual(decision.action, .launch(index), "图标上应启动该图标：\(local)")
+                if RingPointer.isInsideCenterDeadZone(screenPoint, geometry: ring) {
+                    XCTAssertEqual(decision, RingPointerDecision(slot: nil, action: .cancel))
+                } else {
+                    XCTAssertEqual(decision.slot, index, "槽位 \(index) 的点选了别的槽：\(local)")
+                    XCTAssertEqual(decision.action, .launch(index), "图标上应启动该图标：\(local)")
+                }
             }
         }
     }
 
-    /// With the website's proportions an icon frame stays inside its own sector at every
-    /// slot count, so the angle can never claim a point that lies on an icon. The icon-first
-    /// rule still has to hold where a frame does reach past the boundary, so it is proven
-    /// below on the top frame widened past it.
-    func testIconFramesStayInsideTheirSectorAndStillWinWhenTheyDoNot() {
-        let centre = RingPointer.ringCenter(of: geometry())
+    /// With the website's proportions every icon's centre and inscribed circle stay strictly
+    /// inside its own sector and outside the circular centre dead zone at every slot count (3–8),
+    /// so angular selection always matches the icon under the pointer.
+    func testIconFramesStayInsideTheirSectorAndOutsideCenterDeadZone() {
         for count in LauncherConfiguration.visibleSlotRange {
             let ring = try! XCTUnwrap(RingLayout.geometry(slotCount: count,
                                                           mouse: CGPoint(x: 700, y: 500),
                                                           screens: [screen],
                                                           visibleFrames: [visible]))
             for (index, frame) in ring.iconFrames.enumerated() {
+                let radius = frame.width / 2
+                for degrees in stride(from: 0.0, to: 360.0, by: 45.0) {
+                    let rad = degrees * Double.pi / 180.0
+                    let screenPoint = CGPoint(x: ring.panelFrame.minX + frame.midX + cos(rad) * radius * 0.99,
+                                              y: ring.panelFrame.minY + frame.midY + sin(rad) * radius * 0.99)
+                    XCTAssertFalse(RingPointer.isInsideCenterDeadZone(screenPoint, geometry: ring),
+                                   "N=\(count) 图标 \(index) 内切圆不应落入环心死区")
+                    XCTAssertEqual(RingPointer.slot(at: screenPoint,
+                                                    center: RingPointer.ringCenter(of: ring),
+                                                    slotCount: count),
+                                   index,
+                                   "N=\(count) 图标 \(index) 内切圆越过了自己的扇区")
+                }
                 let inner = frame.insetBy(dx: 0.5, dy: 0.5)
                 let corners = [CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.minY),
                                CGPoint(x: inner.minX, y: inner.maxY), CGPoint(x: inner.maxX, y: inner.maxY)]
@@ -1062,24 +1074,10 @@ final class RingPointerTests: XCTestCase {
                 }
             }
         }
-
-        var wider = geometry()
-        let top = wider.iconFrames[0]
-        wider.iconFrames[0] = top.insetBy(dx: -top.width * 0.6, dy: -top.height * 0.6)
-        let straddling = CGPoint(x: wider.panelFrame.minX + wider.iconFrames[0].maxX - 1,
-                                 y: wider.panelFrame.minY + wider.iconFrames[0].midY)
-        XCTAssertNotEqual(RingPointer.slot(at: straddling, center: centre, slotCount: 8), 0,
-                          "取点必须先落在图标自己的扇区之外")
-        let decision = RingPointer.decide(straddling,
-                                          activeScreenFrame: screen,
-                                          geometry: wider,
-                                          filled: allFilled)
-        XCTAssertEqual(decision.action, .launch(0), "跨扇区的图标必须仍启动该图标")
     }
 
-    /// The verifier's acceptance shape: one decision, then the copy it produces. An
-    /// in-ring gap names the app but says "点击取消"; the same angle outside says
-    /// "点击启动"; the centre says nothing but the Esc hint.
+    /// One decision drives the centre copy across outside, in-ring gap, centre dead zone,
+    /// and empty slot.
     func testDecisionDrivesTheCentreCopy() {
         let names = ["微信", "OpenBot", "", "", "", "", "", ""]
         var filled = allFilled
@@ -1094,8 +1092,10 @@ final class RingPointerTests: XCTestCase {
         XCTAssertEqual(outsideShown.title, "OpenBot", "开启开关时中心显示槽位名称")
 
         let gap = RingPointer.decide(insidePlate(22.5, of: ring), activeScreenFrame: screen, geometry: ring, filled: filled)
-        XCTAssertEqual(gap.slot, 1, "间隙仍要按角度高亮")
-        XCTAssertEqual(gap.action, .cancel, "间隙点击仍是取消")
+        XCTAssertEqual(gap.slot, 1, "间隙按角度高亮")
+        XCTAssertEqual(gap.action, .launch(1), "环内间隙统一按角度启动")
+        let gapShown = RingCenter.text(for: gap, names: names, filled: filled, showCenterLabel: true)
+        XCTAssertEqual(gapShown.title, "OpenBot", "开启开关时环内间隙中心同样显示槽位名称")
         let gapText = RingCenter.text(for: gap, names: names, filled: filled, showCenterLabel: false)
         XCTAssertNil(gapText.title, "关闭开关时中心同样留空")
         XCTAssertNil(gapText.action)
@@ -1514,22 +1514,22 @@ final class SlotCountTests: XCTestCase {
         }
     }
 
-    func testThreeSlotRingKeepsTheGapAndCentreRules() {
+    func testThreeSlotRingKeepsTheSeamlessSectorAndCentreRules() {
         let ring = geometry(count: 3)
         let centre = RingPointer.ringCenter(of: ring)
         let filled = [true, true, true]
         let step = 360.0 / 3
-        // 扇区边界（图标之间）仍在圆内：高亮方向、点击取消。
+        // 扇区边界（图标之间）在环心死区外：按角度无缝选中槽 1 并可启动。
         let gap = CGPoint(x: centre.x + sin((step / 2) * .pi / 180) * (ring.plateRect.width / 2 - 2),
                           y: centre.y + cos((step / 2) * .pi / 180) * (ring.plateRect.width / 2 - 2))
         let gapDecision = RingPointer.decide(gap, activeScreenFrame: screen, geometry: ring, filled: filled)
         XCTAssertEqual(gapDecision.slot, 1)
-        XCTAssertEqual(gapDecision.action, .cancel)
-        // 环外同方向启动。
+        XCTAssertEqual(gapDecision.action, .launch(1))
+        // 环外同方向一致启动。
         let outside = CGPoint(x: centre.x + sin((step / 2) * .pi / 180) * (ring.plateRect.width / 2 + 60),
                               y: centre.y + cos((step / 2) * .pi / 180) * (ring.plateRect.width / 2 + 60))
         XCTAssertEqual(RingPointer.decide(outside, activeScreenFrame: screen, geometry: ring, filled: filled).action, .launch(1))
-        // 中心仍取消且无方向。
+        // 中心死区仍取消且无方向。
         let centreDecision = RingPointer.decide(centre, activeScreenFrame: screen, geometry: ring, filled: filled)
         XCTAssertNil(centreDecision.slot)
         XCTAssertEqual(centreDecision.action, .cancel)
@@ -1558,11 +1558,11 @@ final class HoldToLaunchTests: XCTestCase {
         RingPointer.holdSelection(point, geometry: ring, filled: filled ?? allFilled)
     }
 
-    /// A point inside the drawn circle that is not on any icon (22.5° 是图标之间的交界).
+    /// A point inside the drawn circle that is not on any icon (25° is inside slot 1's gap).
     private func inRingBlank(_ ring: RingGeometry) -> CGPoint {
         let centre = RingPointer.ringCenter(of: ring)
         let radius = ring.plateRect.width / 2 - 4
-        let radians = 22.5 * Double.pi / 180
+        let radians = 25.0 * Double.pi / 180
         return CGPoint(x: centre.x + sin(radians) * radius, y: centre.y + cos(radians) * radius)
     }
 
@@ -1576,9 +1576,9 @@ final class HoldToLaunchTests: XCTestCase {
         }
     }
 
-    /// The hit is the stable circle inscribed in each frame: its centre and width do not
-    /// change with the hover scaling, so the target cannot move under the pointer.
-    func testPointsInsideTheIconCircleSelectTheirIcon() {
+    /// Outside the centre dead zone, both points inside the icon circle and points just outside
+    /// it on the ring band select that slot seamlessly.
+    func testPointsInsideTheIconCircleAndBandSelectTheirIcon() {
         let ring = geometry()
         for (index, frame) in ring.iconFrames.enumerated() {
             let radius = frame.width / 2
@@ -1589,43 +1589,33 @@ final class HoldToLaunchTests: XCTestCase {
                 XCTAssertEqual(hold(world(local, in: ring), ring: ring).action, .launch(index),
                                "槽位 \(index) 圆内 \(degrees)° 应选中自己")
             }
-            // 圆边界是半径判定：内外用 ±1e-3 明确区分（正好落在边界上的点由坐标舍入决定，
-            // 不假装能判相等）。
             let justInside = CGPoint(x: frame.midX + radius - 1e-3, y: frame.midY)
             let justOutside = CGPoint(x: frame.midX + radius + 1e-3, y: frame.midY)
             XCTAssertEqual(hold(world(justInside, in: ring), ring: ring).action, .launch(index))
-            XCTAssertNil(hold(world(justOutside, in: ring), ring: ring).slot)
+            XCTAssertEqual(hold(world(justOutside, in: ring), ring: ring).action, .launch(index))
         }
     }
 
-    /// The square frame's corners are not part of the stable circle: they are blank space,
-    /// so a release there cancels instead of guessing between neighbours.
-    /// A frame corner is never part of the icon circle. Whether it then cancels or selects by
-    /// angle depends only on the drawn circle: inside it is blank, outside it is the angular
-    /// rule — the square corners of the panel are not a boundary of their own.
-    func testFrameCornersFollowTheDrawnCircle() {
+    /// Icon frame corners outside the circular centre dead zone select their own slot cleanly;
+    /// corners whose padded box protrudes into the 42 pt centre hole follow the dead zone.
+    func testFrameCornersFollowAngularSelectionOutsideCenterDeadZone() {
         let ring = geometry()
         for (index, frame) in ring.iconFrames.enumerated() {
             for local in [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
                           CGPoint(x: frame.minX, y: frame.maxY), CGPoint(x: frame.maxX, y: frame.maxY)] {
                 let point = world(local, in: ring)
                 let decision = hold(point, ring: ring)
-                if RingPointer.isInsideDrawnRing(point, geometry: ring) {
-                    XCTAssertNil(decision.slot, "槽位 \(index) 的方角在环内应空白：\(local)")
-                    XCTAssertEqual(decision.action, .cancel)
+                if RingPointer.isInsideCenterDeadZone(point, geometry: ring) {
+                    XCTAssertEqual(decision, RingPointerDecision(slot: nil, action: .cancel))
                 } else {
-                    XCTAssertEqual(decision.slot,
-                                   RingPointer.slot(at: point, center: RingPointer.ringCenter(of: ring), slotCount: 8),
-                                   "环外的方角按角度选槽：\(local)")
+                    XCTAssertEqual(decision.slot, index, "槽位 \(index) 的方角应选中自身扇区：\(local)")
+                    XCTAssertEqual(decision.action, .launch(index))
                 }
             }
         }
     }
 
-    /// With the website's proportions no two hit frames share a point at any slot count:
-    /// no click can be ambiguous, so the corner rule is a safety net rather than a case the
-    /// user meets. The blank-corner rule itself is checked on the corners inside the ring
-    /// (see `testFrameCornersFollowTheDrawnCircle` above).
+    /// With the website's proportions no two hit frames share a point at any slot count.
     func testNoTwoHitFramesOverlapAtAnyCount() {
         for count in LauncherConfiguration.visibleSlotRange {
             let ring = try! XCTUnwrap(RingLayout.geometry(slotCount: count,
@@ -1641,19 +1631,15 @@ final class HoldToLaunchTests: XCTestCase {
         }
     }
 
-    /// Inside the ring but not on an icon: nothing is selected, so a release cancels.
-    func testBlankInsideTheRingSelectsNothing() {
+    /// Inside the ring band between icons (outside the centre dead zone): selects the sector seamlessly.
+    func testGapBetweenIconsInsideTheRingSelectsByAngle() {
         let ring = geometry()
-        // 22.5° 是槽 1 与槽 2 的交界，靠近圆边处图标之间是空白。
-        let centre = RingPointer.ringCenter(of: ring)
-        let radius = ring.plateRect.width / 2 - 4
-        let radians = 22.5 * Double.pi / 180
-        let point = CGPoint(x: centre.x + sin(radians) * radius,
-                            y: centre.y + cos(radians) * radius)
-        XCTAssertEqual(RingLayout.hitTest(ring, screenPoint: point), .empty, "取点必须在环内空白")
+        let point = inRingBlank(ring)
+        XCTAssertEqual(RingLayout.hitTest(ring, screenPoint: point), .empty, "取点在图标之间空隙")
+        XCTAssertFalse(RingPointer.isInsideCenterDeadZone(point, geometry: ring))
         let decision = hold(point, ring: ring)
-        XCTAssertNil(decision.slot)
-        XCTAssertEqual(decision.action, .cancel)
+        XCTAssertEqual(decision.slot, 1)
+        XCTAssertEqual(decision.action, .launch(1))
     }
 
     func testCentreSelectsNothing() {
@@ -1684,22 +1670,16 @@ final class HoldToLaunchTests: XCTestCase {
         }
     }
 
-    /// The circle edge belongs to the inside: a point exactly on it is "in the ring" and
-    /// cancels like the rest of the blank interior; just outside it launches by angle.
-    func testCircleEdgeIsInsideAndJustOutsideIsAngular() {
+    /// Crossing the outer circle edge transitions seamlessly with no blank gap.
+    func testCircleEdgeTransitionsSeamlesslyToOutside() {
         let ring = geometry()
         let centre = RingPointer.ringCenter(of: ring)
         let radius = ring.plateRect.width / 2
-        // 边界用 ±1e-3 明确区分两侧：正好落在圆上的点由 panel→local 的坐标舍入决定，
-        // 不假装能判相等（纯半径判定本身由 testCircleBoundaryIsInclusiveAtTheEdge 覆盖）。
         let justInside = CGPoint(x: centre.x + radius - 1e-3, y: centre.y)
         let justOutside = CGPoint(x: centre.x + radius + 1e-3, y: centre.y)
-        XCTAssertNil(hold(justInside, ring: ring).slot, "圆内属于环内")
-        XCTAssertEqual(hold(justInside, ring: ring).action, .cancel)
-        guard case .launch(let slot) = hold(justOutside, ring: ring).action else {
-            return XCTFail("圆外应可启动")
-        }
-        XCTAssertEqual(slot, RingPointer.slot(at: justOutside, center: centre, slotCount: 8))
+        let expected = RingPointer.slot(at: justOutside, center: centre, slotCount: 8)
+        XCTAssertEqual(hold(justInside, ring: ring), RingPointerDecision(slot: expected, action: .launch(expected)))
+        XCTAssertEqual(hold(justOutside, ring: ring), RingPointerDecision(slot: expected, action: .launch(expected)))
     }
 
     /// Sector boundaries outside the ring follow the same half-open rule as everywhere else.
@@ -1748,17 +1728,20 @@ final class HoldToLaunchTests: XCTestCase {
         XCTAssertEqual(decision.action, .cancel)
     }
 
-    /// The release is judged on its own point, never on the last hover: an icon followed by
-    /// the ring's blank interior cancels, while leaving the circle selects by angle.
+    /// The release is judged on its own point: in-ring gaps outside the centre dead zone
+    /// select by angle, the centre dead zone cancels, and outside selects by angle.
     func testReleaseFollowsTheLastPoint() {
         let ring = geometry()
         let icon = ring.iconFrames[3]
         let hovered = hold(world(CGPoint(x: icon.midX, y: icon.midY), in: ring), ring: ring)
         XCTAssertEqual(hovered.action, .launch(3))
 
-        let insideBlank = hold(inRingBlank(ring), ring: ring)
-        XCTAssertNil(insideBlank.slot, "环内空白不选中")
-        XCTAssertEqual(insideBlank.action, .cancel)
+        let gapDecision = hold(inRingBlank(ring), ring: ring)
+        XCTAssertEqual(gapDecision, RingPointerDecision(slot: 1, action: .launch(1)))
+
+        let centreDeadZone = hold(RingPointer.ringCenter(of: ring), ring: ring)
+        XCTAssertNil(centreDeadZone.slot, "环心死区不选中")
+        XCTAssertEqual(centreDeadZone.action, .cancel)
 
         let outside = CGPoint(x: 15, y: 960)
         let outsideDecision = hold(outside, ring: ring)
@@ -1768,16 +1751,15 @@ final class HoldToLaunchTests: XCTestCase {
         guard case .launch = outsideDecision.action else { return XCTFail("环外应按最后位置启动") }
     }
 
-    /// Before the first move (and after the highlight is cleared) there is no decision
-    /// yet, and the centre says nothing: the ring's own disappearance is the cancel.
+    /// In the centre dead zone there is no selection, and the centre says nothing.
     func testNoSelectionSaysNothing() {
         let ring = geometry()
-        let blank = hold(inRingBlank(ring), ring: ring)
-        XCTAssertNil(blank.slot, "环内空白不应选中任何槽")
+        let deadZone = hold(RingPointer.ringCenter(of: ring), ring: ring)
+        XCTAssertNil(deadZone.slot, "环心死区不应选中任何槽")
         for mode in [RingInputMode.angularClick, .holdToLaunch] {
-            let blankText = RingCenter.text(for: blank, names: names, filled: allFilled, mode: mode)
-            XCTAssertNil(blankText.title, "\(mode) 未选中时不应有名字")
-            XCTAssertNil(blankText.action, "\(mode) 未选中时不应有动作文案")
+            let deadZoneText = RingCenter.text(for: deadZone, names: names, filled: allFilled, mode: mode)
+            XCTAssertNil(deadZoneText.title, "\(mode) 未选中时不应有名字")
+            XCTAssertNil(deadZoneText.action, "\(mode) 未选中时不应有动作文案")
         }
     }
 
@@ -1802,10 +1784,10 @@ final class HoldToLaunchTests: XCTestCase {
         XCTAssertEqual(emptyText.title, "空位")
         XCTAssertNil(emptyText.action, "空位只说明这里没有槽位内容，不该再挂取消文案")
 
-        let blank = hold(inRingBlank(ring), ring: ring)
-        let blankText = RingCenter.text(for: blank, names: names, filled: allFilled, mode: .holdToLaunch)
-        XCTAssertNil(blankText.title)
-        XCTAssertNil(blankText.action)
+        let deadZone = hold(RingPointer.ringCenter(of: ring), ring: ring)
+        let deadZoneText = RingCenter.text(for: deadZone, names: names, filled: allFilled, mode: .holdToLaunch)
+        XCTAssertNil(deadZoneText.title)
+        XCTAssertNil(deadZoneText.action)
     }
 
     func testAngularModeBehaviorWithCenterLabelToggle() {
@@ -1837,10 +1819,11 @@ final class HoldToLaunchTests: XCTestCase {
                                .launch(index), "N=\(count) 槽 \(index) 圆心命中")
                 let corner = world(CGPoint(x: frame.maxX, y: frame.maxY), in: ring)
                 let cornerDecision = RingPointer.holdSelection(corner, geometry: ring, filled: filled)
-                if RingPointer.isInsideDrawnRing(corner, geometry: ring) {
-                    XCTAssertNil(cornerDecision.slot, "N=\(count) 槽 \(index) 方角在环内应空白")
+                if RingPointer.isInsideCenterDeadZone(corner, geometry: ring) {
+                    XCTAssertEqual(cornerDecision, RingPointerDecision(slot: nil, action: .cancel))
                 } else {
-                    XCTAssertNotNil(cornerDecision.slot, "N=\(count) 槽 \(index) 方角在环外按角度选槽")
+                    XCTAssertEqual(cornerDecision, RingPointerDecision(slot: index, action: .launch(index)),
+                                   "N=\(count) 槽 \(index) 方角在死区外应按角度选中自己")
                 }
             }
         }
@@ -1871,18 +1854,21 @@ final class HoldToLaunchTests: XCTestCase {
                 XCTAssertEqual(RingPointer.holdClickSelection(justInside, geometry: ring, filled: activeFilled),
                                RingPointer.holdSelection(justInside, geometry: ring, filled: activeFilled))
 
-                // Frame corner follows drawn circle: inside ring cancels, outside ring launches configured sector or cancels empty sector.
                 let corner = world(CGPoint(x: frame.maxX, y: frame.maxY), in: ring)
                 XCTAssertEqual(RingPointer.holdClickSelection(corner, geometry: ring, filled: activeFilled),
                                RingPointer.holdSelection(corner, geometry: ring, filled: activeFilled))
             }
 
-            // Ring centre dead zone & in-ring gap cancel.
+            // Ring centre dead zone cancels; in-ring gap selects sector 1 (empty) and cancels.
             XCTAssertEqual(RingPointer.holdClickSelection(centre, geometry: ring, filled: activeFilled),
                            RingPointerDecision(slot: nil, action: .cancel))
             let gap = inRingBlank(ring)
+            let expectedGapSlot = RingPointer.slot(at: gap, center: centre, slotCount: count)
             XCTAssertEqual(RingPointer.holdClickSelection(gap, geometry: ring, filled: activeFilled),
-                           RingPointerDecision(slot: nil, action: .cancel))
+                           RingPointerDecision(slot: expectedGapSlot,
+                                               action: activeFilled[expectedGapSlot] ? .launch(expectedGapSlot) : .cancel))
+            XCTAssertEqual(RingPointer.holdClickSelection(gap, geometry: ring, filled: activeFilled),
+                           RingPointer.holdSelection(gap, geometry: ring, filled: activeFilled))
 
             // Outside drawn ring: matches slot sector (launches configured slot 0, cancels empty slot 1).
             let outerRadius = ring.plateRect.width / 2 + 80
@@ -1897,6 +1883,297 @@ final class HoldToLaunchTests: XCTestCase {
                                RingPointerDecision(slot: sector, action: activeFilled[sector] ? .launch(sector) : .cancel))
             }
         }
+    }
+
+    /// 3–8 slots across inner band edge, icon circle, outer band edge (±1e-3), outer area,
+    /// and cross-display negative coordinates: 360° dense sampling and all sector boundaries
+    /// never return nil and match `slotIndex`.
+    func testSeamless360CoverageAcrossAllSlotCountsAndRadii() {
+        for count in LauncherConfiguration.visibleSlotRange {
+            let ring = try! XCTUnwrap(RingLayout.geometry(slotCount: count,
+                                                          mouse: CGPoint(x: 700, y: 500),
+                                                          screens: [screen],
+                                                          visibleFrames: [visible]))
+            let centre = RingPointer.ringCenter(of: ring)
+            let unit = RingPresentation.unit(plateRect: ring.plateRect)
+            let innerRadius = RingPresentation.innerRadius(plateRect: ring.plateRect)
+            let iconRadius = RingPresentation.iconRadius * unit
+            let outerRadius = ring.plateRect.width / 2
+            let filled = Array(repeating: true, count: count)
+
+            let radii: [CGFloat] = [
+                innerRadius + 1e-3,
+                iconRadius,
+                outerRadius - 1e-3,
+                outerRadius + 1e-3,
+                outerRadius + 80,
+                2500
+            ]
+
+            for radius in radii {
+                for deg in stride(from: 0.0, to: 360.0, by: 1.0) {
+                    let rad = deg * Double.pi / 180.0
+                    let pt = CGPoint(x: centre.x + radius * CGFloat(sin(rad)),
+                                     y: centre.y + radius * CGFloat(cos(rad)))
+                    let expected = RingPointer.slot(at: pt, center: centre, slotCount: count)
+                    let holdDecision = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
+                    XCTAssertNotNil(holdDecision.slot, "N=\(count) r=\(radius) deg=\(deg) 不应为 nil")
+                    XCTAssertEqual(holdDecision, RingPointerDecision(slot: expected, action: .launch(expected)))
+                    XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), holdDecision)
+                    if RingLayout.frameContains(screen, pt) {
+                        XCTAssertEqual(RingPointer.decide(pt, activeScreenFrame: screen, geometry: ring, filled: filled),
+                                       holdDecision)
+                    } else {
+                        XCTAssertEqual(RingPointer.decide(pt, activeScreenFrame: screen, geometry: ring, filled: filled),
+                                       RingPointerDecision(slot: nil, action: .otherScreen))
+                    }
+                }
+
+                let step = 360.0 / Double(count)
+                for index in 0..<count {
+                    let boundary = (Double(index) + 0.5) * step
+                    for delta in [-1e-3, 1e-3] {
+                        let deg = boundary + delta
+                        let rad = deg * Double.pi / 180.0
+                        let pt = CGPoint(x: centre.x + radius * CGFloat(sin(rad)),
+                                         y: centre.y + radius * CGFloat(cos(rad)))
+                        let expected = RingPointer.slotIndex(degrees: deg, slotCount: count)
+                        let decision = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
+                        XCTAssertEqual(decision, RingPointerDecision(slot: expected, action: .launch(expected)),
+                                       "N=\(count) r=\(radius) boundary=\(boundary) delta=\(delta)")
+                        XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), decision)
+                    }
+                }
+            }
+
+            // Cross-display negative coordinates
+            let crossDisplayPoints = [
+                CGPoint(x: -1200, y: 800),
+                CGPoint(x: -500, y: -400),
+                CGPoint(x: 2400, y: -600)
+            ]
+            for pt in crossDisplayPoints {
+                let expected = RingPointer.slot(at: pt, center: centre, slotCount: count)
+                let decision = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
+                XCTAssertEqual(decision, RingPointerDecision(slot: expected, action: .launch(expected)))
+                XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), decision)
+            }
+        }
+    }
+
+    /// Circular centre dead zone matches `innerRadius` radially (including 0°/45°/90°),
+    /// so diagonal points like 45° at r=50 pt (inside old square cancelFrame) belong to the ring.
+    func testCircularCenterDeadZoneBoundariesAndDiagonalExclusion() {
+        let ring = geometry()
+        let centre = RingPointer.ringCenter(of: ring)
+        let innerRadius = RingPresentation.innerRadius(plateRect: ring.plateRect)
+
+        for deg in [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0] {
+            let rad = deg * Double.pi / 180.0
+            let inside = CGPoint(x: centre.x + (innerRadius - 1e-3) * CGFloat(sin(rad)),
+                                 y: centre.y + (innerRadius - 1e-3) * CGFloat(cos(rad)))
+            let outside = CGPoint(x: centre.x + (innerRadius + 1e-3) * CGFloat(sin(rad)),
+                                  y: centre.y + (innerRadius + 1e-3) * CGFloat(cos(rad)))
+
+            XCTAssertTrue(RingPointer.isInsideCenterDeadZone(inside, geometry: ring), "\(deg)° 内侧应在死区")
+            XCTAssertEqual(hold(inside, ring: ring), RingPointerDecision(slot: nil, action: .cancel))
+            XCTAssertEqual(RingPointer.holdClickSelection(inside, geometry: ring, filled: allFilled),
+                           RingPointerDecision(slot: nil, action: .cancel))
+            XCTAssertEqual(RingPointer.decide(inside, activeScreenFrame: screen, geometry: ring, filled: allFilled),
+                           RingPointerDecision(slot: nil, action: .cancel))
+
+            XCTAssertFalse(RingPointer.isInsideCenterDeadZone(outside, geometry: ring), "\(deg)° 外侧应离开死区")
+            let expected = RingPointer.slot(at: outside, center: centre, slotCount: 8)
+            XCTAssertEqual(hold(outside, ring: ring), RingPointerDecision(slot: expected, action: .launch(expected)))
+            XCTAssertEqual(RingPointer.holdClickSelection(outside, geometry: ring, filled: allFilled),
+                           RingPointerDecision(slot: expected, action: .launch(expected)))
+            XCTAssertEqual(RingPointer.decide(outside, activeScreenFrame: screen, geometry: ring, filled: allFilled),
+                           RingPointerDecision(slot: expected, action: .launch(expected)))
+        }
+
+        // 45° direction at r = 50 pt: inside old square cancelFrame (50*cos45° ≈ 35.36 <= 42),
+        // but outside circular innerRadius (42 pt) -> selects slot 1, not cancelled.
+        let diagRad = 45.0 * Double.pi / 180.0
+        let diagonalPoint = CGPoint(x: centre.x + 50 * CGFloat(sin(diagRad)),
+                                    y: centre.y + 50 * CGFloat(cos(diagRad)))
+        XCTAssertTrue(ring.cancelFrame.contains(ring.pointInPanel(diagonalPoint)), "旧方形取消框仍覆盖该角点")
+        XCTAssertFalse(RingPointer.isInsideCenterDeadZone(diagonalPoint, geometry: ring))
+        XCTAssertEqual(hold(diagonalPoint, ring: ring), RingPointerDecision(slot: 1, action: .launch(1)))
+
+        // Also check 4-slot layout at 40° / r = 50 pt where old RingLayout.hitTest returned .cancel
+        let ring4 = try! XCTUnwrap(RingLayout.geometry(slotCount: 4,
+                                                       mouse: CGPoint(x: 700, y: 500),
+                                                       screens: [screen],
+                                                       visibleFrames: [visible]))
+        let centre4 = RingPointer.ringCenter(of: ring4)
+        let diag40 = 40.0 * Double.pi / 180.0
+        let pt4 = CGPoint(x: centre4.x + 50 * CGFloat(sin(diag40)),
+                          y: centre4.y + 50 * CGFloat(cos(diag40)))
+        XCTAssertEqual(RingLayout.hitTest(ring4, screenPoint: pt4), .cancel)
+        XCTAssertFalse(RingPointer.isInsideCenterDeadZone(pt4, geometry: ring4))
+        XCTAssertEqual(RingPointer.holdSelection(pt4, geometry: ring4, filled: [true, true, true, true]),
+                       RingPointerDecision(slot: 0, action: .launch(0)))
+    }
+
+    /// Continuous paths across icon->gap->icon, icon->outer edge->outside, and outer chord
+    /// have zero nil gaps and trigger haptics strictly once per slot transition.
+    func testContinuousSwitchingTrajectoriesHaveNoNilAndTriggerHapticsOnce() {
+        for count in [4, 6, 8] {
+            let ring = try! XCTUnwrap(RingLayout.geometry(slotCount: count,
+                                                          mouse: CGPoint(x: 700, y: 500),
+                                                          screens: [screen],
+                                                          visibleFrames: [visible]))
+            let centre = RingPointer.ringCenter(of: ring)
+            let unit = RingPresentation.unit(plateRect: ring.plateRect)
+            let iconRadius = RingPresentation.iconRadius * unit
+            let outerRadius = ring.plateRect.width / 2
+            let filled = Array(repeating: true, count: count)
+            let slots = (0..<count).map { i in
+                Slot(action: .app(AppReference(bundleIdentifier: "com.example.\(i)",
+                                               displayName: "App\(i)",
+                                               path: "/Applications/App\(i).app")))
+            }
+
+            let stepDeg = 360.0 / Double(count)
+            // 1. Icon 0 -> gap -> Icon 1
+            let pIcon0 = CGPoint(x: centre.x, y: centre.y + iconRadius)
+            let pIcon1 = CGPoint(x: centre.x + iconRadius * CGFloat(sin(stepDeg * Double.pi / 180.0)),
+                                 y: centre.y + iconRadius * CGFloat(cos(stepDeg * Double.pi / 180.0)))
+            // 2. Icon 1 -> outer edge -> outside
+            let pOut1 = CGPoint(x: centre.x + (outerRadius + 30) * CGFloat(sin(stepDeg * Double.pi / 180.0)),
+                                y: centre.y + (outerRadius + 30) * CGFloat(cos(stepDeg * Double.pi / 180.0)))
+            // 3. Outer 1 -> straight chord -> Outer 2 (for N>=4, chord midpoint stays well outside innerRadius)
+            let twoStepRad = (2 * stepDeg) * Double.pi / 180.0
+            let pOut2 = CGPoint(x: centre.x + (outerRadius + 30) * CGFloat(sin(twoStepRad)),
+                                y: centre.y + (outerRadius + 30) * CGFloat(cos(twoStepRad)))
+
+            var hapticState = RingHapticFeedbackState()
+            var pulses = 0
+
+            func sampleSegment(from startPt: CGPoint, to endPt: CGPoint, steps: Int = 20) {
+                for s in 0...steps {
+                    let t = CGFloat(s) / CGFloat(steps)
+                    let pt = CGPoint(x: startPt.x + (endPt.x - startPt.x) * t,
+                                     y: startPt.y + (endPt.y - startPt.y) * t)
+                    let d = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
+                    XCTAssertNotNil(d.slot, "N=\(count) 轨迹出现 nil 断层：\(pt)")
+                    XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), d)
+                    if hapticState.handlePointerUpdate(decision: d, slots: slots, isRingVisible: true, isEnabled: true) {
+                        pulses += 1
+                    }
+                }
+            }
+
+            // Arc through icon 0 -> gap -> icon 1
+            for s in 0...20 {
+                let deg = stepDeg * Double(s) / 20.0
+                let rad = deg * Double.pi / 180.0
+                let pt = CGPoint(x: centre.x + iconRadius * CGFloat(sin(rad)),
+                                 y: centre.y + iconRadius * CGFloat(cos(rad)))
+                let d = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
+                XCTAssertNotNil(d.slot)
+                XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), d)
+                if hapticState.handlePointerUpdate(decision: d, slots: slots, isRingVisible: true, isEnabled: true) {
+                    pulses += 1
+                }
+            }
+            XCTAssertEqual(pulses, 2, "N=\(count) 从 0 到 1 应仅入槽 0 和跨入槽 1 各震动 1 次")
+
+            // Radial out across outerRadius ± 1e-3 in slot 1 -> no extra pulse
+            sampleSegment(from: pIcon1, to: pOut1)
+            XCTAssertEqual(pulses, 2, "N=\(count) 穿出环外缘不应额外震动")
+
+            // Chord from outer 1 -> outer 2 -> exactly 1 more pulse (total 3)
+            sampleSegment(from: pOut1, to: pOut2)
+            XCTAssertEqual(pulses, 3, "N=\(count) 环外直线切弦跨槽 1->2 应仅触发 1 次震动")
+            _ = pIcon0
+        }
+    }
+
+    /// Empty slot keeps its sector highlight with `(slot: index, action: .cancel)` across
+    /// icon, in-ring gap, and outside the ring, and never triggers haptics.
+    func testEmptySlotInGapAndOutsideCancelsWithoutHaptic() {
+        let ring = geometry()
+        let centre = RingPointer.ringCenter(of: ring)
+        let unit = RingPresentation.unit(plateRect: ring.plateRect)
+        let iconRadius = RingPresentation.iconRadius * unit
+        let outerRadius = ring.plateRect.width / 2
+        var filled = allFilled
+        filled[1] = false
+
+        var slots = (0..<8).map { i in
+            Slot(action: filled[i]
+                 ? .app(AppReference(bundleIdentifier: "com.example.\(i)",
+                                     displayName: "App\(i)",
+                                     path: "/Applications/App\(i).app"))
+                 : nil)
+        }
+        slots[1].action = nil
+
+        var haptic = RingHapticFeedbackState()
+        for (deg, radius) in [(45.0, iconRadius), (25.0, iconRadius), (65.0, outerRadius - 2), (45.0, outerRadius + 60)] {
+            let rad = deg * Double.pi / 180.0
+            let pt = CGPoint(x: centre.x + radius * CGFloat(sin(rad)),
+                             y: centre.y + radius * CGFloat(cos(rad)))
+            let expected = RingPointerDecision(slot: 1, action: .cancel)
+            XCTAssertEqual(hold(pt, ring: ring, filled: filled), expected)
+            XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), expected)
+            XCTAssertEqual(RingPointer.decide(pt, activeScreenFrame: screen, geometry: ring, filled: filled), expected)
+            XCTAssertFalse(haptic.handlePointerUpdate(decision: expected, slots: slots, isRingVisible: true, isEnabled: true))
+            XCTAssertNil(haptic.highlightedConfiguredSlot)
+        }
+    }
+
+    /// Initial decision at ring open time matches immediate release: nil/.cancel when centred,
+    /// and matches `holdSelection` when clamped near a screen edge pushes the cursor outside `innerRadius`.
+    func testInitialOpeningDecisionMatchesReleaseForCenteredAndEdgeClampedOpenings() {
+        let filled = [true, true, false, true, true, true, true, true]
+
+        let centeredMouse = CGPoint(x: 700, y: 500)
+        let centeredRing = try! XCTUnwrap(RingLayout.geometry(slotCount: 8,
+                                                              mouse: centeredMouse,
+                                                              screens: [screen],
+                                                              visibleFrames: [visible]))
+        for mode in [RingInputMode.holdToLaunch, .angularClick] {
+            let initial = RingPointer.decision(at: centeredMouse,
+                                               mode: mode,
+                                               activeScreenFrame: screen,
+                                               geometry: centeredRing,
+                                               filled: filled)
+            XCTAssertEqual(initial, RingPointerDecision(slot: nil, action: .cancel))
+        }
+
+        // Clamped near left edge -> panel shifts right so initial mouse sits to the left of centre (slot 6)
+        let edgeMouse = CGPoint(x: 4, y: 500)
+        let edgeRing = try! XCTUnwrap(RingLayout.geometry(slotCount: 8,
+                                                          mouse: edgeMouse,
+                                                          screens: [screen],
+                                                          visibleFrames: [visible]))
+        XCTAssertFalse(RingPointer.isInsideCenterDeadZone(edgeMouse, geometry: edgeRing))
+        let expectedRelease = RingPointer.holdSelection(edgeMouse, geometry: edgeRing, filled: filled)
+        XCTAssertEqual(expectedRelease, RingPointerDecision(slot: 6, action: .launch(6)))
+        for mode in [RingInputMode.holdToLaunch, .angularClick] {
+            let initial = RingPointer.decision(at: edgeMouse,
+                                               mode: mode,
+                                               activeScreenFrame: screen,
+                                               geometry: edgeRing,
+                                               filled: filled)
+            XCTAssertEqual(initial, expectedRelease)
+        }
+
+        // Clamped near right edge where slot 2 is empty -> initial decision highlights slot 2 and cancels
+        let rightEdgeMouse = CGPoint(x: visible.maxX - 4, y: 500)
+        let rightEdgeRing = try! XCTUnwrap(RingLayout.geometry(slotCount: 8,
+                                                               mouse: rightEdgeMouse,
+                                                               screens: [screen],
+                                                               visibleFrames: [visible]))
+        let rightInitial = RingPointer.decision(at: rightEdgeMouse,
+                                                mode: .holdToLaunch,
+                                                activeScreenFrame: screen,
+                                                geometry: rightEdgeRing,
+                                                filled: filled)
+        XCTAssertEqual(rightInitial, RingPointerDecision(slot: 2, action: .cancel))
+        XCTAssertEqual(rightInitial, RingPointer.holdSelection(rightEdgeMouse, geometry: rightEdgeRing, filled: filled))
     }
 }
 /// Which input surface may drive the highlight: one per mode, and only while a ring is up.

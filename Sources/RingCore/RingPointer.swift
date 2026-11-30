@@ -1,22 +1,22 @@
 import CoreGraphics
 import Foundation
 
-/// What a left click would do at a point while the ring is up.
+/// What a left click or release would do at a point while the ring is up.
 public enum RingPointerAction: Sendable, Equatable {
     /// Start the app in that slot.
     case launch(Int)
-    /// Dismiss the ring; never starts anything (centre zone, in-ring gap, empty slot).
+    /// Dismiss the ring; never starts anything (centre dead zone or empty slot).
     case cancel
     /// Not on the ring's screen: the click belongs to the global listener, not to us.
     case otherScreen
 }
 
 /// One decision carries both facts the UI needs: the highlighted direction and what a
-/// click there really does. They are not the same question — a gap inside the true circle
-/// highlights its direction but still cancels — so the centre text cannot promise a
-/// launch that would not happen.
+/// click or release there really does. Outside the circular centre dead zone, every
+/// angle maps continuously to a slot: configured slots launch, empty slots highlight as
+/// "空位" and cancel.
 public struct RingPointerDecision: Sendable, Equatable {
-    /// Highlighted slot, or nil in the centre stable zone and off the ring's screen.
+    /// Highlighted slot, or nil in the centre dead zone and off the ring's screen.
     public var slot: Int?
     public var action: RingPointerAction
 
@@ -92,25 +92,30 @@ public enum RingPointer {
         slotIndex(degrees: degrees(from: center, to: point), slotCount: slotCount)
     }
 
-    /// The gesture's selection, in this order:
+    /// Circular centre dead zone matching the visual hole (`RingPresentation.innerRadius`).
+    /// Checked before any angle calculation to avoid `atan2(0, 0)` and keep icons untouched.
+    public static func isInsideCenterDeadZone(_ point: CGPoint, geometry: RingGeometry) -> Bool {
+        let local = geometry.pointInPanel(point)
+        let plate = geometry.plateRect
+        let dx = local.x - plate.midX
+        let dy = local.y - plate.midY
+        let innerRadius = RingPresentation.innerRadius(plateRect: plate)
+        return dx * dx + dy * dy <= innerRadius * innerRadius
+    }
+
+    /// Two-stage stateless selection across 360° outside the circular centre dead zone:
     ///
-    /// 1. On an icon's stable circle (the existing frame's centre and width): that slot.
-    /// 2. Inside the drawn circle but not on an icon (centre, gaps between icons, the square
-    ///    corners of the ring panel that fall inside the circle): nothing is selected, so a
-    ///    release cancels and the centre cannot name a direction.
-    /// 3. Outside the drawn circle: the angle around the ring centre decides, at any
-    ///    distance and on any display — the gesture is not clipped to one screen. The menu
-    ///    entry keeps its own screen-limited rule.
+    /// 1. Inside the circular centre dead zone (`isInsideCenterDeadZone`): nothing is selected
+    ///    and release/click cancels.
+    /// 2. Everywhere outside the centre dead zone (on the band, on icons, in gaps between
+    ///    icons, outside the ring, or on another display): the angle around the ring centre
+    ///    assigns one of the `N` sectors continuously; configured slots launch, empty slots
+    ///    keep their sector highlight and cancel.
     public static func holdSelection(_ point: CGPoint,
                                      geometry: RingGeometry,
                                      filled: [Bool]) -> RingPointerDecision {
-        guard !filled.isEmpty else { return RingPointerDecision(slot: nil, action: .cancel) }
-        if let index = inscribedSlotIndex(at: geometry.pointInPanel(point), geometry: geometry, filled: filled) {
-            return RingPointerDecision(slot: index, action: filled[index] ? .launch(index) : .cancel)
-        }
-        guard !isInsideDrawnRing(point, geometry: geometry) else {
-            // Centre, the blank ring interior and the panel's square corners that sit inside
-            // the circle: nothing is selected here.
+        guard !filled.isEmpty,
+              !isInsideCenterDeadZone(point, geometry: geometry) else {
             return RingPointerDecision(slot: nil, action: .cancel)
         }
         let slot = RingPointer.slot(at: point, center: ringCenter(of: geometry), slotCount: filled.count)
@@ -120,33 +125,17 @@ public enum RingPointer {
 
     /// Click selection while the hold gesture is open: delegates strictly to `holdSelection`
     /// so left-clicking matches hover highlighting and key-release selection ("what you see
-    /// is what you get") across icon circles, outer sectors, center dead zone, and empty slots.
+    /// is what you get") across the entire 360° ring, outer sectors, center dead zone, and empty slots.
     public static func holdClickSelection(_ point: CGPoint,
                                           geometry: RingGeometry,
                                           filled: [Bool]) -> RingPointerDecision {
         holdSelection(point, geometry: geometry, filled: filled)
     }
 
-    // Stable circular hit inside each drawn square frame: the frame's centre and width
-    // are fixed, so hover, click and release agree and hover scaling never moves the target.
-    private static func inscribedSlotIndex(at localPoint: CGPoint,
-                                           geometry: RingGeometry,
-                                           filled: [Bool]) -> Int? {
-        for (index, frame) in geometry.iconFrames.enumerated() where filled.indices.contains(index) {
-            let dx = localPoint.x - frame.midX
-            let dy = localPoint.y - frame.midY
-            let radius = frame.width / 2
-            if dx * dx + dy * dy <= radius * radius {
-                return index
-            }
-        }
-        return nil
-    }
-
     /// The single boundary definition for "is this point part of the ring we drew".
     /// The plate is drawn as a circle (an oval inside `plateRect`), so the test is radial:
     /// `plateRect` is only its bounding square, and that square's corners are outside the
-    /// ring and must launch by angle.
+    /// ring.
     public static func isInsideDrawnRing(_ point: CGPoint, geometry: RingGeometry) -> Bool {
         let local = geometry.pointInPanel(point)
         let plate = geometry.plateRect
@@ -155,14 +144,9 @@ public enum RingPointer {
         return (dx * dx + dy * dy).squareRoot() <= plate.width / 2
     }
 
-    /// Highlight direction and click outcome in one pass. Both come from the same
-    /// boundaries, so the text under the centre and the click can never disagree.
-    ///
-    /// Inside the drawn circle: an icon launches itself (an icon corner can cross the
-    /// 45° boundary, and launching its neighbour would be wrong), the centre cancels, and
-    /// a gap between icons cancels as it always did — while still highlighting the
-    /// direction the pointer is in. Outside the circle: the angle decides, and a click
-    /// launches.
+    /// Screen-scoped selection for `.angularClick`: off-screen points belong to `.otherScreen`,
+    /// while on-screen points use the same circular centre dead zone and seamless 360° angular
+    /// rule as `holdSelection`.
     public static func decide(_ point: CGPoint,
                               activeScreenFrame: CGRect,
                               geometry: RingGeometry,
@@ -172,25 +156,22 @@ public enum RingPointer {
         guard !filled.isEmpty, RingLayout.frameContains(activeScreenFrame, point) else {
             return RingPointerDecision(slot: nil, action: .otherScreen)
         }
-        // The centre and the icons are decided before any angle is computed, so the centre
-        // stable zone never evaluates atan2(0, 0) and an icon keeps its own direction.
-        switch RingLayout.hitTest(geometry, screenPoint: point) {
-        case .cancel:
-            // Centre stable zone: no direction, no name, no launch.
-            return RingPointerDecision(slot: nil, action: .cancel)
-        case .slot(let index) where filled.indices.contains(index):
-            return RingPointerDecision(slot: index, action: filled[index] ? .launch(index) : .cancel)
-        default:
-            break
+        return holdSelection(point, geometry: geometry, filled: filled)
+    }
+
+    /// Computes the pointer decision for the active input mode, including initial open-time
+    /// sampling so edge-clamped openings highlight consistently with an immediate release.
+    public static func decision(at point: CGPoint,
+                                mode: RingInputMode,
+                                activeScreenFrame: CGRect?,
+                                geometry: RingGeometry,
+                                filled: [Bool]) -> RingPointerDecision? {
+        switch mode {
+        case .holdToLaunch:
+            return holdSelection(point, geometry: geometry, filled: filled)
+        case .angularClick:
+            guard let activeScreenFrame else { return nil }
+            return decide(point, activeScreenFrame: activeScreenFrame, geometry: geometry, filled: filled)
         }
-        let slot = RingPointer.slot(at: point, center: ringCenter(of: geometry), slotCount: filled.count)
-        guard filled.indices.contains(slot) else {
-            return RingPointerDecision(slot: nil, action: .cancel)
-        }
-        if isInsideDrawnRing(point, geometry: geometry) {
-            // In-ring gap: keep the original cancel, keep the highlight continuous.
-            return RingPointerDecision(slot: slot, action: .cancel)
-        }
-        return RingPointerDecision(slot: slot, action: filled[slot] ? .launch(slot) : .cancel)
     }
 }
