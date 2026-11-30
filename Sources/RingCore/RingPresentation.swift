@@ -53,10 +53,10 @@ public enum RingPresentation {
     /// Corner radius of the pad: the reference picture's rounded corners at the band's size.
     public static let selectionCornerRadius: CGFloat = 9
 
-    /// Half the pad's angle: most of the slot's own pitch, capped at a quarter turn so three
-    /// slots still leave a visible gap between neighbouring pads.
+    /// Half the pad's angle: exactly half of one full `2π / N` sector (`π / N`), so `N` pads
+    /// tile 100% of the ring seamlessly with no unhighlighted gap between neighbouring slots.
     public static func selectionHalfAngle(slotCount: Int) -> CGFloat {
-        min(0.9 * CGFloat.pi / CGFloat(max(slotCount, 1)), CGFloat.pi / 4)
+        CGFloat.pi / CGFloat(max(slotCount, 1))
     }
 
     /// The pad: the band sector between `innerRadius` and `outerRadius`, `2 * halfAngle` wide
