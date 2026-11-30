@@ -655,9 +655,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A left press while the gesture is holding consumes the hold immediately: clicking a
-    /// configured slot launches (or switches) at once; clicking anywhere else cancels. The
-    /// overlay stays until the matching release has been consumed so the release cannot click
+    /// A left press while the gesture is holding consumes the hold immediately using the click's
+    /// exact screen point and the same `holdSelection` rule as hover/release: whenever a configured
+    /// slot is selected (including outer sectors), launch or switch at once; otherwise cancel.
+    /// The overlay stays until the matching release has been consumed so the release cannot click
     /// through to windows behind it.
     func overlayLeftPressed(at point: CGPoint) {
         guard inputMode == .holdToLaunch, session.isVisible else { return }

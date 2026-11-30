@@ -31,13 +31,14 @@ final class RingOverlayPanel: NSPanel {
 /// Input only: nothing is drawn here, so the visible ring stays exactly where RingLayout
 /// put it and the screen is not tinted.
 ///
-/// A click acts on the press **and** the matching release: the overlay must still exist
-/// when the button comes up, otherwise the release would be delivered to the app under
-/// the pointer. Nothing is launched on press alone.
+/// In `.angularClick`, a click acts on the press **and** matching release (the overlay must
+/// still exist on mouse-up so the release never leaks to underlying windows). In `.holdToLaunch`,
+/// the press itself immediately consumes the hold gesture and keeps the overlay until the matching
+/// release event arrives.
 final class RingOverlayView: NSView {
     var onMove: ((CGPoint) -> Void)?
-    /// Left mouse press on the overlay, reported on the down event so `.holdToLaunch` can
-    /// immediately consume the hold gesture and either launch the clicked slot or cancel.
+    /// Left mouse press on the overlay, reported on the down event with its exact screen point
+    /// so `.holdToLaunch` can immediately consume the hold gesture using WYSIWYG selection.
     var onLeftPress: ((CGPoint) -> Void)?
     /// Right or other mouse press on the overlay, cancelling immediately in `.holdToLaunch`.
     var onCancelPress: (() -> Void)?

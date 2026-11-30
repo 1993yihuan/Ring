@@ -884,4 +884,29 @@ final class TriggerControllerTests: XCTestCase {
         XCTAssertEqual(recognizer.handle(.optionUp(.left), at: 1.50), .none)
         XCTAssertEqual(recognizer.handle(.optionDown(.left), at: 1.58), .triggered(.left))
     }
+
+    /// Cancelling mid-hold (for example right-click while hovering a configured slot) consumes the
+    /// session, blocks subsequent key release or auto-repeat from launching, and allows the next
+    /// complete hold gesture afterwards.
+    func testRightClickCancelWhileSelectedConsumesHoldWithoutLaunchOnRelease() {
+        var config = LauncherConfiguration.empty()
+        config.slots[0].action = .app(AppReference(bundleIdentifier: "com.apple.Safari", displayName: "Safari", path: "/Applications/Safari.app"))
+        let ringSession = RingSession(config: config)
+        let (controller, _, _) = makeController(directory: testScratchDirectory())
+        var finishes = 0
+        controller.onFinish = { finishes += 1 }
+        XCTAssertTrue(controller.record(commandK))
+
+        XCTAssertTrue(controller.hotKeyPressed())
+        XCTAssertTrue(ringSession.trigger())
+        // Simulated right-click cancel while slot 0 is highlighted: consumes session and arms gate.
+        controller.hotKeyCancelled(awaitingRelease: true)
+        ringSession.cancel()
+
+        XCTAssertFalse(ringSession.isVisible)
+        XCTAssertFalse(controller.hotKeyPressed())
+        controller.hotKeyReleased()
+        XCTAssertEqual(finishes, 0)
+        XCTAssertNil(controller.combinationProbe)
+    }
 }

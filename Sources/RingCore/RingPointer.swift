@@ -118,18 +118,13 @@ public enum RingPointer {
         return RingPointerDecision(slot: slot, action: filled[slot] ? .launch(slot) : .cancel)
     }
 
-    /// Click selection while the hold gesture is open: only a configured slot's inscribed circle
-    /// launches immediately. Empty slots, the ring centre, in-ring gaps, and points outside the
-    /// drawn circle always cancel instead of launching by outer angle.
+    /// Click selection while the hold gesture is open: delegates strictly to `holdSelection`
+    /// so left-clicking matches hover highlighting and key-release selection ("what you see
+    /// is what you get") across icon circles, outer sectors, center dead zone, and empty slots.
     public static func holdClickSelection(_ point: CGPoint,
                                           geometry: RingGeometry,
                                           filled: [Bool]) -> RingPointerDecision {
-        guard !filled.isEmpty,
-              let index = inscribedSlotIndex(at: geometry.pointInPanel(point), geometry: geometry, filled: filled),
-              filled[index] else {
-            return RingPointerDecision(slot: nil, action: .cancel)
-        }
-        return RingPointerDecision(slot: index, action: .launch(index))
+        holdSelection(point, geometry: geometry, filled: filled)
     }
 
     // Stable circular hit inside each drawn square frame: the frame's centre and width
