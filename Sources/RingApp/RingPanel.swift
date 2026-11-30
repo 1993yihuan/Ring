@@ -19,6 +19,7 @@ final class RingPanel: NSPanel {
         hidesOnDeactivate = false
         isMovable = false
         isReleasedWhenClosed = false
+        isExcludedFromWindowsMenu = true
         animationBehavior = .none
     }
 

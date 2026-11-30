@@ -58,7 +58,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     )
     /// Per-slot return target resolved once when the ring opens so hover visuals and release action match.
     private var activeReturnTargets: [RunningAppIdentity?] = []
-    private var foregroundGuard = LaunchForegroundGuard()
+    private lazy var foregroundGuard = LaunchForegroundGuard(
+        ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
+        ownBundleIdentifier: Bundle.main.bundleIdentifier
+    )
     private var foregroundGuardRefreshTimer: Timer?
 
     private static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
@@ -78,7 +81,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(AppLifecyclePolicy.activationPolicy)
+        NSApp.mainMenu = AppMainMenu.makeMainMenu(
+            settingsTarget: self,
+            settingsAction: #selector(openSettings),
+            quitTarget: self,
+            quitAction: #selector(quit)
+        )
 
         let executable = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0])
         // Support folder lookup is the only system query here: the choice between project
@@ -174,6 +183,17 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             cancelRing()
         }
         syncCombinationProbe()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if AppLifecyclePolicy.shouldOpenSettingsOnReopen(hasVisibleWindows: flag) {
+            openSettings()
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        AppLifecyclePolicy.terminatesAfterLastWindowClosed
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -874,8 +894,16 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     // MARK: - Status item
 
     private func buildStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "circle.dashed", accessibilityDescription: "Ring")
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.isVisible = true
+        if let button = item.button {
+            button.image = StatusItemIcon.makeImage()
+            button.imagePosition = .imageOnly
+            button.imageScaling = .scaleProportionallyDown
+            button.target = self
+            button.action = #selector(statusItemLeftClick)
+            button.sendAction(on: [.leftMouseUp])
+        }
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
@@ -888,9 +916,6 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         // the left click, and the right click is opened by the match below. Measured against
         // a real status button: attaching the menu to the button as a view menu, or adding
         // .rightMouseUp to sendAction(on:), opens nothing on a right click.
-        item.button?.target = self
-        item.button?.action = #selector(statusItemLeftClick)
-        item.button?.sendAction(on: [.leftMouseUp])
         statusMenu = menu
         statusItem = item
         installStatusRightClickMonitor()
@@ -941,6 +966,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
+        if session.isVisible {
+            cancelRing()
+        }
         if settingsWindow == nil {
             // No fallback to a system temporary directory: settings must write the real
             // project configuration or fail loudly, never outside the project.
@@ -967,6 +995,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             window.setFrameOrigin(SettingsWindowGeometry.centeredOrigin(windowFrame: window.frame,
                                                                        fitting: visible))
             settingsWindow = window
+        }
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
         }
         NSApp.activate(ignoringOtherApps: true)
         // A minimised window would stay in the Dock: ordering it front is not enough.

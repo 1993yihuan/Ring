@@ -52,7 +52,7 @@ public struct LaunchTargetIdentity: Sendable, Equatable {
         )
     }
 
-    private static func normalizedNonEmpty(_ value: String?) -> String? {
+    static func normalizedNonEmpty(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty else {
             return nil
@@ -128,6 +128,8 @@ public struct LaunchForegroundGuard: Sendable, Equatable {
     public let maxCorrections: Int
     public let recentLaunchWindow: TimeInterval
     public let correctionBurstWindow: TimeInterval
+    public let ownProcessIdentifier: Int32?
+    public let ownBundleIdentifier: String?
 
     private var latestLaunchGeneration: UInt64 = 0
     private var latestLaunchTarget: LaunchTargetIdentity?
@@ -139,12 +141,16 @@ public struct LaunchForegroundGuard: Sendable, Equatable {
                 postCompletionGrace: TimeInterval = LaunchForegroundGuard.defaultPostCompletionGrace,
                 maxCorrections: Int = LaunchForegroundGuard.defaultMaxCorrections,
                 recentLaunchWindow: TimeInterval = LaunchForegroundGuard.defaultRecentLaunchWindow,
-                correctionBurstWindow: TimeInterval = LaunchForegroundGuard.defaultCorrectionBurstWindow) {
+                correctionBurstWindow: TimeInterval = LaunchForegroundGuard.defaultCorrectionBurstWindow,
+                ownProcessIdentifier: Int32? = nil,
+                ownBundleIdentifier: String? = nil) {
         self.maxLifetime = max(0, maxLifetime)
         self.postCompletionGrace = max(0, postCompletionGrace)
         self.maxCorrections = max(0, maxCorrections)
         self.recentLaunchWindow = max(0, recentLaunchWindow)
         self.correctionBurstWindow = max(0, correctionBurstWindow)
+        self.ownProcessIdentifier = ownProcessIdentifier.flatMap { $0 > 0 ? $0 : nil }
+        self.ownBundleIdentifier = Self.normalizedNonEmpty(ownBundleIdentifier)
     }
 
     public var isGuarding: Bool {
@@ -302,6 +308,11 @@ public struct LaunchForegroundGuard: Sendable, Equatable {
                                                     at now: TimeInterval,
                                                     isStillInitializing: (LaunchTargetIdentity) -> Bool = { _ in false }) -> ActivationDecision {
         refresh(at: now, isStillInitializing: isStillInitializing)
+        if isOwnApp(app) {
+            // In .regular activation mode Ring itself may activate/deactivate around Settings or Dock actions;
+            // never misclassify self-activations as an external user app switch that disarms the guard.
+            return .recordNormally
+        }
         guard var guardWindow = activeGuard else {
             return .recordNormally
         }
@@ -382,5 +393,21 @@ public struct LaunchForegroundGuard: Sendable, Equatable {
         if let index = list.firstIndex(where: { $0.matches(resolved) }) {
             list[index] = list[index].merged(with: resolved)
         }
+    }
+
+    private func isOwnApp(_ app: RunningAppIdentity) -> Bool {
+        if let ownProcessIdentifier, app.processIdentifier == ownProcessIdentifier {
+            return true
+        }
+        if let ownBundleIdentifier,
+           let appBundleIdentifier = Self.normalizedNonEmpty(app.bundleIdentifier),
+           appBundleIdentifier == ownBundleIdentifier {
+            return true
+        }
+        return false
+    }
+
+    private static func normalizedNonEmpty(_ value: String?) -> String? {
+        LaunchTargetIdentity.normalizedNonEmpty(value)
     }
 }

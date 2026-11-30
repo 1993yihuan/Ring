@@ -298,4 +298,32 @@ final class QuickAppPickerTests: XCTestCase {
         XCTAssertNotNil(targetSlot)
         XCTAssertEqual(targetSlot?.action, .app(newApp))
     }
+
+    func testScanDiskApplicationsExcludesOwnBundleIdentifier() throws {
+        let testDir = testScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: testDir) }
+
+        let appsDir = testDir.appendingPathComponent("Applications", isDirectory: true)
+        let ownApp = appsDir.appendingPathComponent("Ring.app/Contents", isDirectory: true)
+        let otherApp = appsDir.appendingPathComponent("Helper.app/Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: ownApp, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: otherApp, withIntermediateDirectories: true)
+
+        let ownPlist = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "com.jusda.ring.demo"],
+            format: .xml,
+            options: 0
+        )
+        let otherPlist = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "com.example.helper"],
+            format: .xml,
+            options: 0
+        )
+        try ownPlist.write(to: ownApp.appendingPathComponent("Info.plist"))
+        try otherPlist.write(to: otherApp.appendingPathComponent("Info.plist"))
+
+        let scanner = QuickAppScanner(standardDirectories: [appsDir])
+        let discovered = scanner.scanDiskApplications(ownBundleIdentifier: "com.jusda.ring.demo")
+        XCTAssertEqual(discovered.map(\.bundleIdentifier), ["com.example.helper"])
+    }
 }

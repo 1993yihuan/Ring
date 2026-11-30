@@ -353,4 +353,50 @@ final class LaunchForegroundGuardTests: XCTestCase {
             .recordNormally
         )
     }
+
+    func testOwnAppActivationInRegularModeDoesNotDisarmGuardOrPollutePreviousApp() {
+        let ringPID: Int32 = 9999
+        let ringBundleID = "com.jusda.ring.demo"
+        let host = RunningAppIdentity(processIdentifier: 50,
+                                      bundleIdentifier: "com.test.Host",
+                                      bundlePath: "/Applications/Host.app",
+                                      displayName: "Host")
+        let tracker = PreviousAppTracker(ownProcessIdentifier: ringPID,
+                                         ownBundleIdentifier: ringBundleID,
+                                         initialFrontmost: host)
+        var fg = LaunchForegroundGuard(maxLifetime: 30.0,
+                                       postCompletionGrace: 3.0,
+                                       maxCorrections: 2,
+                                       ownProcessIdentifier: ringPID,
+                                       ownBundleIdentifier: ringBundleID)
+
+        // 1. User launches slow App A, then reopens Ring and selects App B.
+        fg.beginLaunch(generation: 1, target: appA, at: 6_000)
+        fg.ringDidOpen()
+        fg.beginLaunch(generation: 2, target: appB, at: 6_000.3)
+        let runningB = running(appB, pid: 202, name: "AppB")
+        let resolvedB = LaunchTargetIdentity(runningApp: runningB)
+        _ = fg.launchDidComplete(generation: 2, resolvedTarget: resolvedB, error: nil, at: 6_000.5)
+        XCTAssertEqual(fg.handleApplicationActivated(runningB, at: 6_000.6), .recordNormally)
+        tracker.recordActivation(runningB)
+        XCTAssertTrue(fg.isGuarding)
+
+        // 2. Ring itself activates (by PID or bundle ID) under .regular mode: guard stays armed & history stays clean.
+        let ringByPID = RunningAppIdentity(processIdentifier: ringPID, bundleIdentifier: nil, bundlePath: nil, displayName: "Ring")
+        let ringByBundle = RunningAppIdentity(processIdentifier: 8888, bundleIdentifier: ringBundleID, bundlePath: "/Applications/Ring.app", displayName: "Ring")
+        XCTAssertEqual(fg.handleApplicationActivated(ringByPID, at: 6_001.0), .recordNormally)
+        tracker.recordActivation(ringByPID)
+        XCTAssertTrue(fg.isGuarding)
+
+        XCTAssertEqual(fg.handleApplicationActivated(ringByBundle, at: 6_001.2), .recordNormally)
+        tracker.recordActivation(ringByBundle)
+        XCTAssertTrue(fg.isGuarding)
+        XCTAssertEqual(tracker.current?.bundleIdentifier, "com.test.AppB")
+        XCTAssertEqual(tracker.previous?.bundleIdentifier, "com.test.Host")
+
+        // 3. Delayed A activation still gets caught and restored back to B.
+        let runningA = running(appA, pid: 101, name: "AppA")
+        XCTAssertEqual(fg.handleApplicationActivated(runningA, at: 6_002.0),
+                       .restoreTarget(resolvedB, suppressPreviousAppTracking: true))
+    }
 }

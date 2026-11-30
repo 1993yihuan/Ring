@@ -115,12 +115,22 @@ public struct QuickAppScanner: Sendable {
         return processDiscovered(running: runningItems, installed: diskItems)
     }
 
-    public func scanRunningApplications() -> [DiscoveredItem] {
+    public func scanRunningApplications(
+        ownProcessIdentifier: Int32 = ProcessInfo.processInfo.processIdentifier,
+        ownBundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) -> [DiscoveredItem] {
         var items: [DiscoveredItem] = []
+        let normalizedOwnBundleID = Self.normalizedNonEmpty(ownBundleIdentifier)
         for app in NSWorkspace.shared.runningApplications {
             guard app.activationPolicy == .regular,
+                  app.processIdentifier != ownProcessIdentifier,
                   let bundleURL = app.bundleURL,
                   bundleURL.pathExtension == "app" else { continue }
+            if let normalizedOwnBundleID,
+               let appBundleID = Self.normalizedNonEmpty(app.bundleIdentifier),
+               appBundleID == normalizedOwnBundleID {
+                continue
+            }
             let name = app.localizedName ?? FileManager.default.displayName(atPath: bundleURL.path)
             items.append(DiscoveredItem(name: name,
                                        path: bundleURL.path,
@@ -130,8 +140,12 @@ public struct QuickAppScanner: Sendable {
         return items
     }
 
-    public func scanDiskApplications(fileManager: FileManager = .default) -> [DiscoveredItem] {
+    public func scanDiskApplications(
+        fileManager: FileManager = .default,
+        ownBundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) -> [DiscoveredItem] {
         var items: [DiscoveredItem] = []
+        let normalizedOwnBundleID = Self.normalizedNonEmpty(ownBundleIdentifier)
         for dir in standardDirectories {
             guard fileManager.fileExists(atPath: dir.path) else { continue }
             guard let enumerator = fileManager.enumerator(at: dir,
@@ -142,16 +156,30 @@ public struct QuickAppScanner: Sendable {
 
             while let fileURL = enumerator.nextObject() as? URL {
                 if fileURL.pathExtension == "app" {
-                    let name = fileManager.displayName(atPath: fileURL.path)
                     let bundle = Bundle(url: fileURL)
+                    let bundleID = bundle?.bundleIdentifier
+                    if let normalizedOwnBundleID,
+                       let candidateID = Self.normalizedNonEmpty(bundleID),
+                       candidateID == normalizedOwnBundleID {
+                        continue
+                    }
+                    let name = fileManager.displayName(atPath: fileURL.path)
                     items.append(DiscoveredItem(name: name,
                                                path: fileURL.path,
-                                               bundleIdentifier: bundle?.bundleIdentifier,
+                                               bundleIdentifier: bundleID,
                                                isRunning: false))
                 }
             }
         }
         return items
+    }
+
+    private static func normalizedNonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
     }
 
     /// Abbreviates a directory path by replacing the user home directory with "~" when applicable.

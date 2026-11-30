@@ -18,6 +18,7 @@ final class RingOverlayPanel: NSPanel {
         hidesOnDeactivate = false
         isMovable = false
         isReleasedWhenClosed = false
+        isExcludedFromWindowsMenu = true
         animationBehavior = .none
         ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
