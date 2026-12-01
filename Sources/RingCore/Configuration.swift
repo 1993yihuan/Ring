@@ -224,7 +224,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public var entranceDurationMilliseconds: Int
     /// Whether crossing into a newly highlighted configured slot triggers subtle trackpad feedback.
     public var hapticFeedbackEnabled: Bool
-    /// Whether hovering any configured slot displays its display name at the center of the ring.
+    /// Whether center text is displayed inside the launcher ring; when false, all center text
+    /// (configured slot names, previous-app return hints, and empty-slot hints) is hidden.
     public var showCenterLabelOnHover: Bool
     /// Whether selecting an app slot that is already frontmost returns to the previous app.
     public var returnToPreviousAppEnabled: Bool

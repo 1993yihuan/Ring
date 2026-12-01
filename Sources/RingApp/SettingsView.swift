@@ -419,6 +419,39 @@ private struct RingMainCard: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 50)
+
+            Rectangle()
+                .fill(Color.black.opacity(0.06))
+                .frame(height: 1)
+
+            HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("圆环中心显示文字")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(Color.black.opacity(0.80))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("关闭后一并隐藏应用名、空位等所有环心文字")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Color.black.opacity(0.45))
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Toggle(isOn: Binding(
+                    get: { model.showCenterLabelOnHover },
+                    set: { model.setShowCenterLabelOnHover($0) }
+                )) {
+                    Text("圆环中心显示文字")
+                }
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(HTMLSpecs.accentBlue)
+                .accessibilityLabel("圆环中心显示文字")
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 44)
         }
         .frame(maxWidth: .infinity)
         .background(

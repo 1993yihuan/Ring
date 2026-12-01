@@ -56,12 +56,16 @@ public enum RingCenter {
     }
 
     /// Mode-aware copy: the gesture entry has no click, so it must not promise one.
+    /// When `showCenterLabel` is false, all center text is hidden regardless of mode or slot state.
     public static func text(for decision: RingPointerDecision,
                             names: [String],
                             filled: [Bool],
                             mode: RingInputMode,
                             showCenterLabel: Bool = true,
                             hoverNames: [String?]? = nil) -> RingCenterText {
+        guard showCenterLabel else {
+            return RingCenterText(title: nil, action: nil)
+        }
         switch mode {
         case .angularClick:
             return text(for: decision,
@@ -76,21 +80,24 @@ public enum RingCenter {
             case .emptySlot:
                 return RingCenterText(title: "空位", action: nil)
             case .slot(let name):
-                return RingCenterText(title: showCenterLabel ? name : nil, action: nil)
+                return RingCenterText(title: name, action: nil)
             }
         }
     }
 
-    /// When `showCenterLabel` is true, hovering any configured slot shows its display name;
-    /// when false, configured slots leave the middle empty. Empty slots always show "空位".
+    /// When `showCenterLabel` is true, hovering a configured slot shows its display name and
+    /// hovering an empty slot shows "空位" / "点击取消"; when false, all center text is hidden.
     public static func text(for hover: RingHover, showCenterLabel: Bool = true) -> RingCenterText {
+        guard showCenterLabel else {
+            return RingCenterText(title: nil, action: nil)
+        }
         switch hover {
         case .none:
             return RingCenterText(title: nil, action: nil)
         case .emptySlot:
             return RingCenterText(title: "空位", action: "点击取消")
         case .slot(let name):
-            return RingCenterText(title: showCenterLabel ? name : nil, action: nil)
+            return RingCenterText(title: name, action: nil)
         }
     }
 }

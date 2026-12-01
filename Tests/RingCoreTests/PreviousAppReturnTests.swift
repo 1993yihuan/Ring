@@ -189,13 +189,21 @@ final class PreviousAppReturnTests: XCTestCase {
         let returnTitle = PreviousAppTracker.centerReturnLabel(for: identityA)
         XCTAssertEqual(returnTitle, "返回 Xcode")
 
-        let names = ["微信", "Safari", "空位"]
-        let hoverNames: [String?] = [returnTitle, nil, nil]
-        let filled = [true, true, false]
+        let unnamedIdentity = RunningAppIdentity(processIdentifier: 303,
+                                                 bundleIdentifier: nil,
+                                                 bundlePath: nil,
+                                                 displayName: "")
+        let fallbackReturnTitle = PreviousAppTracker.centerReturnLabel(for: unnamedIdentity)
+        XCTAssertEqual(fallbackReturnTitle, "返回上一个应用")
+
+        let names = ["微信", "Safari", "空位", "Notes"]
+        let hoverNames: [String?] = [returnTitle, nil, nil, fallbackReturnTitle]
+        let filled = [true, true, false, true]
 
         let onReturnSlot = RingPointerDecision(slot: 0, action: .launch(0))
         let onNormalSlot = RingPointerDecision(slot: 1, action: .launch(1))
         let onEmptySlot = RingPointerDecision(slot: 2, action: .cancel)
+        let onFallbackReturnSlot = RingPointerDecision(slot: 3, action: .launch(3))
 
         for mode in [RingInputMode.holdToLaunch, .angularClick] {
             let shownReturn = RingCenter.text(for: onReturnSlot,
@@ -205,6 +213,7 @@ final class PreviousAppReturnTests: XCTestCase {
                                               showCenterLabel: true,
                                               hoverNames: hoverNames)
             XCTAssertEqual(shownReturn.title, "返回 Xcode")
+            XCTAssertNil(shownReturn.action)
 
             let hiddenReturn = RingCenter.text(for: onReturnSlot,
                                                names: names,
@@ -213,6 +222,25 @@ final class PreviousAppReturnTests: XCTestCase {
                                                showCenterLabel: false,
                                                hoverNames: hoverNames)
             XCTAssertNil(hiddenReturn.title)
+            XCTAssertNil(hiddenReturn.action)
+
+            let shownFallback = RingCenter.text(for: onFallbackReturnSlot,
+                                                names: names,
+                                                filled: filled,
+                                                mode: mode,
+                                                showCenterLabel: true,
+                                                hoverNames: hoverNames)
+            XCTAssertEqual(shownFallback.title, "返回上一个应用")
+            XCTAssertNil(shownFallback.action)
+
+            let hiddenFallback = RingCenter.text(for: onFallbackReturnSlot,
+                                                 names: names,
+                                                 filled: filled,
+                                                 mode: mode,
+                                                 showCenterLabel: false,
+                                                 hoverNames: hoverNames)
+            XCTAssertNil(hiddenFallback.title)
+            XCTAssertNil(hiddenFallback.action)
 
             let normalShown = RingCenter.text(for: onNormalSlot,
                                               names: names,
@@ -226,9 +254,23 @@ final class PreviousAppReturnTests: XCTestCase {
                                              names: names,
                                              filled: filled,
                                              mode: mode,
-                                             showCenterLabel: false,
+                                             showCenterLabel: true,
                                              hoverNames: hoverNames)
             XCTAssertEqual(emptyShown.title, "空位")
+            if mode == .angularClick {
+                XCTAssertEqual(emptyShown.action, "点击取消")
+            } else {
+                XCTAssertNil(emptyShown.action)
+            }
+
+            let emptyHidden = RingCenter.text(for: onEmptySlot,
+                                              names: names,
+                                              filled: filled,
+                                              mode: mode,
+                                              showCenterLabel: false,
+                                              hoverNames: hoverNames)
+            XCTAssertNil(emptyHidden.title)
+            XCTAssertNil(emptyHidden.action)
         }
     }
 }

@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var BASELINE_VERSION = "0.3.9";
+  var BASELINE_VERSION = "0.3.10";
   var REPO = "1993yihuan/Ring";
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -324,7 +324,7 @@
   })();
 
   /* ------------------------------------------------------------
-   * 3. Silent Latest Release Probe (strictly > baseline 0.3.9)
+   * 3. Silent Latest Release Probe (strictly > baseline 0.3.10)
    * ------------------------------------------------------------ */
   (function probeLatestRelease() {
     if (typeof window.fetch !== "function") return;
@@ -394,7 +394,7 @@
         });
       })
       .catch(function () {
-        // Keep static baseline 0.3.9 silently on network/rate-limit failures.
+        // Keep static baseline 0.3.10 silently on network/rate-limit failures.
       })
       .finally(function () {
         if (timeoutId !== null) window.clearTimeout(timeoutId);

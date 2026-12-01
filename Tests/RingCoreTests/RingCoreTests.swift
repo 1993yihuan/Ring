@@ -531,9 +531,17 @@ final class RingCenterTests: XCTestCase {
         XCTAssertEqual(empty.title, "空位")
         XCTAssertEqual(empty.action, "点击取消")
 
+        let emptyHidden = RingCenter.text(for: .emptySlot, showCenterLabel: false)
+        XCTAssertNil(emptyHidden.title, "关闭开关时中心完全空白：不显示空位")
+        XCTAssertNil(emptyHidden.action, "关闭开关时中心完全空白：不显示点击取消")
+
         let idle = RingCenter.text(for: .none)
         XCTAssertNil(idle.title)
         XCTAssertNil(idle.action)
+
+        let idleHidden = RingCenter.text(for: .none, showCenterLabel: false)
+        XCTAssertNil(idleHidden.title)
+        XCTAssertNil(idleHidden.action)
     }
 
     /// The user removed both cancel hints from the middle of the ring: no decision, in
@@ -541,7 +549,9 @@ final class RingCenterTests: XCTestCase {
     func testCentreNeverShowsACancelHint() {
         let decisions = [
             RingCenter.text(for: .none, showCenterLabel: true),
+            RingCenter.text(for: .none, showCenterLabel: false),
             RingCenter.text(for: .emptySlot, showCenterLabel: true),
+            RingCenter.text(for: .emptySlot, showCenterLabel: false),
             RingCenter.text(for: .slot("微信"), showCenterLabel: true),
             RingCenter.text(for: .slot("微信"), showCenterLabel: false)
         ]
@@ -672,6 +682,62 @@ final class SlotStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.load())
         let stillThere = try String(contentsOf: store.fileURL, encoding: .utf8)
         XCTAssertEqual(stillThere, "not json")
+    }
+
+    func testSaveLoadPreservesShowCenterLabelOnHoverAndLegacyFileDefaultsToTrue() throws {
+        let directory = testScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SlotStore(directory: directory)
+
+        var config = LauncherConfiguration.empty()
+        config.visibleSlotCount = 5
+        config.slots[0].action = .app(AppReference(bundleIdentifier: "com.apple.Safari",
+                                                    displayName: "Safari",
+                                                    path: "/Applications/Safari.app"))
+        config.showCenterLabelOnHover = false
+        try store.save(config)
+
+        let reloadedDisabled = try store.load()
+        XCTAssertFalse(reloadedDisabled.showCenterLabelOnHover)
+        XCTAssertEqual(reloadedDisabled.visibleSlotCount, 5)
+        XCTAssertEqual(reloadedDisabled.slots[0].displayName, "Safari")
+
+        var reenabled = reloadedDisabled
+        reenabled.showCenterLabelOnHover = true
+        try store.save(reenabled)
+
+        let reloadedEnabled = try store.load()
+        XCTAssertTrue(reloadedEnabled.showCenterLabelOnHover)
+        XCTAssertEqual(reloadedEnabled.slots[0].displayName, "Safari")
+
+        let legacyID = UUID()
+        let legacyJSON = """
+        {
+          "version": 1,
+          "visibleSlotCount": 4,
+          "slots": [
+            {
+              "id": "\(legacyID.uuidString)",
+              "action": {
+                "type": "app",
+                "app": {
+                  "bundleIdentifier": "com.apple.Notes",
+                  "displayName": "Notes",
+                  "path": "/Applications/Notes.app"
+                }
+              }
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        try legacyJSON.write(to: store.fileURL)
+
+        let migrated = try store.load()
+        XCTAssertTrue(migrated.showCenterLabelOnHover, "缺少 showCenterLabelOnHover 的旧配置文件应兼容回退为开启")
+        XCTAssertEqual(migrated.visibleSlotCount, 4)
+        XCTAssertEqual(migrated.slots[0].id, legacyID)
+        XCTAssertEqual(migrated.slots[0].displayName, "Notes")
+        XCTAssertEqual(migrated.slots.count, 8)
     }
 }
 
@@ -1111,6 +1177,10 @@ final class RingPointerTests: XCTestCase {
         let emptyText = RingCenter.text(for: emptySlot, names: names, filled: filled)
         XCTAssertEqual(emptyText.title, "空位")
         XCTAssertEqual(emptyText.action, "点击取消")
+
+        let emptyHiddenText = RingCenter.text(for: emptySlot, names: names, filled: filled, showCenterLabel: false)
+        XCTAssertNil(emptyHiddenText.title, "关闭开关时中心不显示空位文案")
+        XCTAssertNil(emptyHiddenText.action, "关闭开关时中心不显示点击取消")
     }
 
     /// An empty slot keeps its direction for the name, and a click there cancels.
@@ -1784,10 +1854,20 @@ final class HoldToLaunchTests: XCTestCase {
         XCTAssertEqual(emptyText.title, "空位")
         XCTAssertNil(emptyText.action, "空位只说明这里没有槽位内容，不该再挂取消文案")
 
+        let emptyHiddenText = RingCenter.text(for: onEmpty, names: names, filled: withEmpty, mode: .holdToLaunch, showCenterLabel: false)
+        XCTAssertNil(emptyHiddenText.title, "关闭开关时松手模式下空位也不显示文字")
+        XCTAssertNil(emptyHiddenText.action)
+
         let deadZone = hold(RingPointer.ringCenter(of: ring), ring: ring)
-        let deadZoneText = RingCenter.text(for: deadZone, names: names, filled: allFilled, mode: .holdToLaunch)
-        XCTAssertNil(deadZoneText.title)
-        XCTAssertNil(deadZoneText.action)
+        for showCenterLabel in [true, false] {
+            let deadZoneText = RingCenter.text(for: deadZone,
+                                               names: names,
+                                               filled: allFilled,
+                                               mode: .holdToLaunch,
+                                               showCenterLabel: showCenterLabel)
+            XCTAssertNil(deadZoneText.title)
+            XCTAssertNil(deadZoneText.action)
+        }
     }
 
     func testAngularModeBehaviorWithCenterLabelToggle() {
@@ -1802,6 +1882,19 @@ final class HoldToLaunchTests: XCTestCase {
         let hidden = RingCenter.text(for: decision, names: names, filled: allFilled, mode: .angularClick, showCenterLabel: false)
         XCTAssertNil(hidden.title, "关闭开关时菜单入口选中槽位中心也不显示名字")
         XCTAssertNil(hidden.action, "关闭开关时菜单入口选中槽位中心也不显示提示")
+
+        var withEmpty = allFilled
+        withEmpty[slotIndex] = false
+        let emptyDecision = RingPointer.decide(outside, activeScreenFrame: screen, geometry: ring, filled: withEmpty)
+        XCTAssertEqual(emptyDecision, RingPointerDecision(slot: slotIndex, action: .cancel))
+
+        let emptyShown = RingCenter.text(for: emptyDecision, names: names, filled: withEmpty, mode: .angularClick, showCenterLabel: true)
+        XCTAssertEqual(emptyShown.title, "空位")
+        XCTAssertEqual(emptyShown.action, "点击取消")
+
+        let emptyHidden = RingCenter.text(for: emptyDecision, names: names, filled: withEmpty, mode: .angularClick, showCenterLabel: false)
+        XCTAssertNil(emptyHidden.title, "关闭开关时菜单入口空槽中心也不显示空位")
+        XCTAssertNil(emptyHidden.action, "关闭开关时菜单入口空槽中心也不显示点击取消")
     }
 
     /// 3–8 slots must all keep the gesture's icon hit and the angular rule working.

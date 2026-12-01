@@ -206,18 +206,35 @@ final class MultiTypeSlotTests: XCTestCase {
             }
 
             let emptyDecision = RingPointerDecision(slot: 4, action: .cancel)
+            let emptyShown = RingCenter.text(for: emptyDecision,
+                                             names: names,
+                                             filled: filled,
+                                             mode: mode,
+                                             showCenterLabel: true)
+            XCTAssertEqual(emptyShown.title, "空位")
+            if mode == .angularClick {
+                XCTAssertEqual(emptyShown.action, "点击取消")
+            } else {
+                XCTAssertNil(emptyShown.action)
+            }
+
+            let emptyHidden = RingCenter.text(for: emptyDecision,
+                                              names: names,
+                                              filled: filled,
+                                              mode: mode,
+                                              showCenterLabel: false)
+            XCTAssertNil(emptyHidden.title, "\(mode) 关闭开关时应隐藏空位文案")
+            XCTAssertNil(emptyHidden.action, "\(mode) 关闭开关时应隐藏空位操作提示")
+
+            let deadZoneDecision = RingPointerDecision(slot: nil, action: .cancel)
             for showCenterLabel in [true, false] {
-                let emptyText = RingCenter.text(for: emptyDecision,
-                                                names: names,
-                                                filled: filled,
-                                                mode: mode,
-                                                showCenterLabel: showCenterLabel)
-                XCTAssertEqual(emptyText.title, "空位")
-                if mode == .angularClick {
-                    XCTAssertEqual(emptyText.action, "点击取消")
-                } else {
-                    XCTAssertNil(emptyText.action)
-                }
+                let deadZoneText = RingCenter.text(for: deadZoneDecision,
+                                                   names: names,
+                                                   filled: filled,
+                                                   mode: mode,
+                                                   showCenterLabel: showCenterLabel)
+                XCTAssertNil(deadZoneText.title)
+                XCTAssertNil(deadZoneText.action)
             }
         }
     }
