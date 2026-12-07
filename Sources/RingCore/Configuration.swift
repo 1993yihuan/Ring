@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public struct AppReference: Codable, Sendable, Equatable {
@@ -188,6 +189,44 @@ public struct SlotFolder: Codable, Sendable, Equatable, Identifiable {
 
     public var displayName: String {
         trimmedName.isEmpty ? "文件夹" : trimmedName
+    }
+}
+
+public enum FolderItemReorder {
+    /// Computes the clamped destination index when dragging an item starting at `startIndex`
+    /// vertically by `translationY` across rows spaced by `rowStride`.
+    public static func targetIndex(startIndex: Int,
+                                   translationY: CGFloat,
+                                   rowStride: CGFloat,
+                                   count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let clampedStart = min(max(startIndex, 0), count - 1)
+        guard rowStride > 0, translationY.isFinite, rowStride.isFinite else {
+            return clampedStart
+        }
+        let stepDelta = Int((translationY / rowStride).rounded())
+        return min(max(clampedStart + stepDelta, 0), count - 1)
+    }
+
+    /// Computes the residual Y offset for a dragged item whose array slot has already moved from
+    /// `startIndex` to `currentIndex`, keeping its visual position continuous under the pointer.
+    public static func visualOffsetY(startIndex: Int,
+                                     currentIndex: Int,
+                                     translationY: CGFloat,
+                                     rowStride: CGFloat) -> CGFloat {
+        guard translationY.isFinite, rowStride.isFinite else { return 0 }
+        return translationY - CGFloat(currentIndex - startIndex) * rowStride
+    }
+
+    /// Safely moves an item from `source` to `destination` when both indices are valid and distinct.
+    public static func move(_ items: inout [FolderItem], from source: Int, to destination: Int) {
+        guard items.indices.contains(source),
+              items.indices.contains(destination),
+              source != destination else {
+            return
+        }
+        let moved = items.remove(at: source)
+        items.insert(moved, at: destination)
     }
 }
 

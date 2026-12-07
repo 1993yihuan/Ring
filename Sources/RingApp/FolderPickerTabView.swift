@@ -82,6 +82,15 @@ struct FolderPickerTabView: View {
     @State private var appSearchText: String = ""
     @State private var webForm = WebURLFormState()
     @State private var errorMessage: String?
+    @State private var draggedItemID: UUID?
+    @State private var dragStartIndex: Int?
+    @State private var dragTranslationY: CGFloat = 0
+    @State private var hoveredItemID: UUID?
+
+    private static let itemsListCoordinateSpace = "FolderItemsReorderSpace"
+    private static let rowHeight: CGFloat = 34
+    private static let rowSpacing: CGFloat = 4
+    private static let rowStride: CGFloat = rowHeight + rowSpacing
 
     private var filteredCandidates: [QuickAppCandidate] {
         QuickAppFilter.filter(candidates: allCandidates, query: appSearchText)
@@ -108,6 +117,15 @@ struct FolderPickerTabView: View {
 
             Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1)
             footerBar
+        }
+        .onDisappear {
+            resetDragState()
+        }
+        .onChange(of: folderItems.count) { _ in
+            if let draggedItemID,
+               !folderItems.contains(where: { $0.id == draggedItemID }) {
+                resetDragState()
+            }
         }
     }
 
@@ -148,7 +166,7 @@ struct FolderPickerTabView: View {
 
     private var itemsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("文件夹内项目（顺时针沿外弧排列）")
+            Text("文件夹内项目（拖动排序，顺时针沿外弧排列）")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Color.black.opacity(0.55))
 
@@ -169,17 +187,82 @@ struct FolderPickerTabView: View {
                         .fill(Color.black.opacity(0.025))
                 )
             } else {
-                VStack(spacing: 4) {
-                    ForEach(Array(folderItems.enumerated()), id: \.element.id) { index, item in
-                        itemRow(item: item, index: index)
+                VStack(spacing: Self.rowSpacing) {
+                    ForEach(folderItems) { item in
+                        itemRow(item: item)
                     }
                 }
+                .coordinateSpace(name: Self.itemsListCoordinateSpace)
             }
         }
     }
 
-    private func itemRow(item: FolderItem, index: Int) -> some View {
-        HStack(spacing: 8) {
+    private func itemRow(item: FolderItem) -> some View {
+        let canReorder = folderItems.count > 1
+        let isDragging = (draggedItemID == item.id)
+        let isHovered = (hoveredItemID == item.id)
+        let currentIndex = folderItems.firstIndex(where: { $0.id == item.id }) ?? 0
+
+        let visualOffsetY: CGFloat
+        if isDragging, let startIndex = dragStartIndex {
+            let rawOffset = FolderItemReorder.visualOffsetY(startIndex: startIndex,
+                                                            currentIndex: currentIndex,
+                                                            translationY: dragTranslationY,
+                                                            rowStride: Self.rowStride)
+            let minOffset = -CGFloat(currentIndex) * Self.rowStride - Self.rowStride * 0.45
+            let maxOffset = CGFloat(max(folderItems.count - 1 - currentIndex, 0)) * Self.rowStride + Self.rowStride * 0.45
+            visualOffsetY = min(max(rawOffset, minOffset), maxOffset)
+        } else {
+            visualOffsetY = 0
+        }
+
+        let rowFill: Color = if isDragging {
+            Color.white
+        } else if isHovered && canReorder {
+            Color.black.opacity(0.06)
+        } else {
+            Color.black.opacity(0.035)
+        }
+
+        let dragGesture = DragGesture(minimumDistance: 4,
+                                      coordinateSpace: .named(Self.itemsListCoordinateSpace))
+            .onChanged { value in
+                guard folderItems.count > 1 else { return }
+                if draggedItemID == nil {
+                    guard let initialIdx = folderItems.firstIndex(where: { $0.id == item.id }) else { return }
+                    draggedItemID = item.id
+                    dragStartIndex = initialIdx
+                }
+                guard draggedItemID == item.id,
+                      let startIdx = dragStartIndex,
+                      let activeIdx = folderItems.firstIndex(where: { $0.id == item.id }) else {
+                    return
+                }
+                let translationY = value.location.y - value.startLocation.y
+                dragTranslationY = translationY
+                let targetIdx = FolderItemReorder.targetIndex(startIndex: startIdx,
+                                                              translationY: translationY,
+                                                              rowStride: Self.rowStride,
+                                                              count: folderItems.count)
+                if targetIdx != activeIdx {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        FolderItemReorder.move(&folderItems, from: activeIdx, to: targetIdx)
+                    }
+                }
+            }
+            .onEnded { _ in
+                guard draggedItemID == item.id || draggedItemID == nil else { return }
+                withAnimation(.easeOut(duration: 0.14)) {
+                    resetDragState()
+                }
+            }
+
+        return HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(canReorder ? Color.black.opacity(isDragging ? 0.68 : 0.36) : Color.black.opacity(0.16))
+                .frame(width: 14)
+
             Image(nsImage: iconProvider.icon(for: item.action, size: CGSize(width: 22, height: 22)))
                 .resizable()
                 .interpolation(.high)
@@ -204,47 +287,46 @@ struct FolderPickerTabView: View {
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 2) {
-                Button {
-                    moveItem(from: index, to: index - 1)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .frame(width: 22, height: 22)
+            Button {
+                if draggedItemID == item.id {
+                    resetDragState()
                 }
-                .buttonStyle(.plain)
-                .disabled(index == 0)
-                .foregroundStyle(index == 0 ? Color.black.opacity(0.18) : Color.black.opacity(0.55))
-
-                Button {
-                    moveItem(from: index, to: index + 1)
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.plain)
-                .disabled(index >= folderItems.count - 1)
-                .foregroundStyle(index >= folderItems.count - 1 ? Color.black.opacity(0.18) : Color.black.opacity(0.55))
-
-                Button {
-                    folderItems.remove(at: index)
-                    errorMessage = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.black.opacity(0.38))
+                folderItems.removeAll { $0.id == item.id }
+                errorMessage = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.black.opacity(0.38))
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .frame(height: Self.rowHeight)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.black.opacity(0.035))
+                .fill(rowFill)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(isDragging ? HTMLSpecs.accentBlue.opacity(0.45) : Color.clear, lineWidth: 1)
+        )
+        .shadow(color: isDragging ? Color.black.opacity(0.12) : .clear,
+                radius: isDragging ? 6 : 0,
+                x: 0,
+                y: isDragging ? 3 : 0)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                hoveredItemID = item.id
+            } else if hoveredItemID == item.id {
+                hoveredItemID = nil
+            }
+        }
+        .offset(y: visualOffsetY)
+        .zIndex(isDragging ? 10 : 0)
+        .gesture(dragGesture, including: canReorder ? .all : .subviews)
     }
 
     private var addItemSection: some View {
@@ -520,12 +602,10 @@ struct FolderPickerTabView: View {
         webForm = WebURLFormState()
     }
 
-    private func moveItem(from source: Int, to destination: Int) {
-        guard folderItems.indices.contains(source),
-              folderItems.indices.contains(destination),
-              source != destination else { return }
-        let moved = folderItems.remove(at: source)
-        folderItems.insert(moved, at: destination)
+    private func resetDragState() {
+        draggedItemID = nil
+        dragStartIndex = nil
+        dragTranslationY = 0
     }
 
     private func saveFolder() {

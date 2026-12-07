@@ -112,6 +112,62 @@ struct ConcentricFolderTests {
         }
     }
 
+    @Test
+    func folderItemReorderTargetsContinuousVisualOffsetAndMovesSafely() {
+        let stride: CGFloat = 38
+
+        // Target index across 1-5 row drags and upper/lower clamping.
+        #expect(FolderItemReorder.targetIndex(startIndex: 0, translationY: 0, rowStride: stride, count: 6) == 0)
+        #expect(FolderItemReorder.targetIndex(startIndex: 0, translationY: 38, rowStride: stride, count: 6) == 1)
+        #expect(FolderItemReorder.targetIndex(startIndex: 0, translationY: 190, rowStride: stride, count: 6) == 5)
+        #expect(FolderItemReorder.targetIndex(startIndex: 5, translationY: -190, rowStride: stride, count: 6) == 0)
+        #expect(FolderItemReorder.targetIndex(startIndex: 2, translationY: -500, rowStride: stride, count: 6) == 0)
+        #expect(FolderItemReorder.targetIndex(startIndex: 2, translationY: 500, rowStride: stride, count: 6) == 5)
+
+        // Degenerate bounds fallbacks.
+        #expect(FolderItemReorder.targetIndex(startIndex: 0, translationY: 100, rowStride: stride, count: 0) == 0)
+        #expect(FolderItemReorder.targetIndex(startIndex: 0, translationY: 100, rowStride: stride, count: 1) == 0)
+        #expect(FolderItemReorder.targetIndex(startIndex: 3, translationY: 100, rowStride: 0, count: 6) == 3)
+        #expect(FolderItemReorder.targetIndex(startIndex: 2, translationY: .nan, rowStride: stride, count: 6) == 2)
+
+        // Visual offset preserves exact pixel continuity across live row swaps.
+        let startIndex = 1
+        let translation: CGFloat = 58 // crosses 1 row (+38 -> 1.53 -> rounds to 2 steps -> index 3)
+        let offsetBeforeSwap = FolderItemReorder.visualOffsetY(startIndex: startIndex,
+                                                               currentIndex: startIndex,
+                                                               translationY: translation,
+                                                               rowStride: stride)
+        let targetAfter = FolderItemReorder.targetIndex(startIndex: startIndex,
+                                                        translationY: translation,
+                                                        rowStride: stride,
+                                                        count: 6)
+        #expect(targetAfter == 3)
+        let offsetAfterSwap = FolderItemReorder.visualOffsetY(startIndex: startIndex,
+                                                              currentIndex: targetAfter,
+                                                              translationY: translation,
+                                                              rowStride: stride)
+        #expect(abs((CGFloat(startIndex) * stride + offsetBeforeSwap) - (CGFloat(targetAfter) * stride + offsetAfterSwap)) < 1e-6)
+
+        // Safe array moves: down, up, same-index no-op, and out-of-bounds no-op.
+        let itemA = FolderItem(action: .app(sampleAppA))
+        let itemB = FolderItem(action: .webURL(sampleWeb))
+        let itemC = FolderItem(action: .file(sampleFile))
+        let itemD = FolderItem(action: .systemAction(.lockScreen))
+        var list = [itemA, itemB, itemC, itemD]
+
+        FolderItemReorder.move(&list, from: 0, to: 2)
+        #expect(list.map(\.id) == [itemB.id, itemC.id, itemA.id, itemD.id])
+
+        FolderItemReorder.move(&list, from: 3, to: 1)
+        #expect(list.map(\.id) == [itemB.id, itemD.id, itemC.id, itemA.id])
+
+        let snapshot = list
+        FolderItemReorder.move(&list, from: 1, to: 1)
+        FolderItemReorder.move(&list, from: -1, to: 2)
+        FolderItemReorder.move(&list, from: 1, to: 10)
+        #expect(list == snapshot)
+    }
+
     // MARK: - Sub-Arc Geometry & 4-Edge Clamping
 
     @Test
