@@ -255,7 +255,7 @@ public final class TriggerController: ObservableObject {
         if heldGate.proveByRelease() {
             onSessionChange?()
         }
-        finishSession()
+        _ = finishSession()
     }
 
     /// The ring was closed without a launch or consumed mid-hold by a mouse click (Esc, a click, a

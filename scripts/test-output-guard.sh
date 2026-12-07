@@ -37,6 +37,7 @@ expect_reject "$ROOT/build/../../elsewhere"
 
 # A symlink inside the project that points outside must also be refused, and the
 # target must stay untouched.
+mkdir -p "$ROOT/build"
 ln -sfn /Applications "$ROOT/build/guard-symlink-out"
 expect_reject "$ROOT/build/guard-symlink-out"
 if [ -d /Applications ] && [ -n "$(ls -A /Applications 2>/dev/null)" ]; then
@@ -47,18 +48,32 @@ fi
 rm -f "$ROOT/build/guard-symlink-out"
 
 # Real run: pointing RING_OUTPUT_DIR outside must exit non-zero and leave the
-# delivered app hash unchanged.
-before="$(shasum -a 256 "$ROOT/build/Ring.app/Contents/MacOS/Ring" 2>/dev/null | cut -d' ' -f1)"
+# delivered app hash unchanged (or keep it absent on a fresh CI checkout).
+delivered_bin="$ROOT/build/Ring.app/Contents/MacOS/Ring"
+had_delivered=0
+before=""
+if [ -f "$delivered_bin" ]; then
+    had_delivered=1
+    before="$(shasum -a 256 "$delivered_bin" 2>/dev/null | cut -d' ' -f1)"
+fi
 if RING_OUTPUT_DIR=/Applications "$ROOT/scripts/build.sh" >/dev/null 2>&1; then
     echo "FAIL build.sh accepted /Applications"; fail=$((fail+1))
 else
     echo "ok   build.sh refused /Applications"; pass=$((pass+1))
 fi
-after="$(shasum -a 256 "$ROOT/build/Ring.app/Contents/MacOS/Ring" 2>/dev/null | cut -d' ' -f1)"
-if [ "$before" = "$after" ] && [ -n "$before" ]; then
-    echo "ok   delivered app untouched by refused build"; pass=$((pass+1))
+if [ "$had_delivered" -eq 1 ]; then
+    after="$(shasum -a 256 "$delivered_bin" 2>/dev/null | cut -d' ' -f1)"
+    if [ "$before" = "$after" ] && [ -n "$before" ]; then
+        echo "ok   delivered app untouched by refused build"; pass=$((pass+1))
+    else
+        echo "FAIL delivered app changed"; fail=$((fail+1))
+    fi
 else
-    echo "FAIL delivered app changed"; fail=$((fail+1))
+    if [ ! -e "$delivered_bin" ]; then
+        echo "ok   no delivered app created by refused build"; pass=$((pass+1))
+    else
+        echo "FAIL refused build unexpectedly created delivered app"; fail=$((fail+1))
+    fi
 fi
 
 echo "----"

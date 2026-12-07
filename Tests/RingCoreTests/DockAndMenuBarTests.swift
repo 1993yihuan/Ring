@@ -68,6 +68,7 @@ final class DockAndMenuBarTests: XCTestCase {
         XCTAssertTrue(AppLifecyclePolicy.shouldOpenSettingsOnReopen(hasVisibleWindows: true))
     }
 
+    @MainActor
     func testMainMenuContainsSettingsEditAndWindowShortcuts() throws {
         let target = DummyTarget()
         let menu = AppMainMenu.makeMainMenu(

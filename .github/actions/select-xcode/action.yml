@@ -1,0 +1,44 @@
+name: Select Xcode 26.3
+description: Select Xcode 26.3 and verify xcodebuild, xcrun swift, and swift on PATH report Swift 6.2.
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode 26.3
+      shell: bash
+      run: |
+        set -euo pipefail
+        app="/Applications/Xcode_26.3.app"
+        if [[ ! -d "$app" ]]; then
+          echo "Xcode 26.3 is not installed at ${app}" >&2
+          ls /Applications | grep -i Xcode || true
+          exit 1
+        fi
+        sudo xcode-select -s "$app"
+        echo "DEVELOPER_DIR=${app}/Contents/Developer" >> "$GITHUB_ENV"
+        export DEVELOPER_DIR="${app}/Contents/Developer"
+        echo "xcode-select: $(xcode-select -p)"
+        # Read each tool to completion, then match the saved text.
+        # `grep -q` closes a pipe after the first hit; xcodebuild then
+        # aborts (exit 134) while writing the next "Build version" line.
+        xcodebuild_version="$(xcodebuild -version)"
+        printf '%s\n' "$xcodebuild_version"
+        if ! grep -q 'Xcode 26\.3' <<< "$xcodebuild_version"; then
+          echo "xcodebuild did not report Xcode 26.3" >&2
+          exit 1
+        fi
+        xcrun --find swift
+        xcrun_swift_version="$(xcrun swift --version)"
+        printf '%s\n' "$xcrun_swift_version"
+        if ! grep -q 'Apple Swift version 6\.2' <<< "$xcrun_swift_version"; then
+          echo "xcrun swift did not report Apple Swift version 6.2" >&2
+          exit 1
+        fi
+        # scripts/test.sh and scripts/build.sh invoke `swift` on PATH.
+        command -v swift
+        swift_version="$(swift --version)"
+        printf '%s\n' "$swift_version"
+        if ! grep -q 'Apple Swift version 6\.2' <<< "$swift_version"; then
+          echo "swift on PATH did not report Apple Swift version 6.2" >&2
+          exit 1
+        fi

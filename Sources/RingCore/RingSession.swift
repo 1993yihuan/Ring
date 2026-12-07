@@ -142,12 +142,8 @@ public enum SlotReordering {
         let moved = slots[source].action
         slots[source].action = slots[destination].action
         slots[destination].action = moved
-        return LauncherConfiguration(slots: slots,
-                                     visibleSlotCount: normalized.visibleSlotCount,
-                                     entranceDurationMilliseconds: normalized.entranceDurationMilliseconds,
-                                     hapticFeedbackEnabled: normalized.hapticFeedbackEnabled,
-                                     showCenterLabelOnHover: normalized.showCenterLabelOnHover,
-                                     returnToPreviousAppEnabled: normalized.returnToPreviousAppEnabled,
-                                     showMenuBarIcon: normalized.showMenuBarIcon)
+        var copy = normalized
+        copy.slots = slots
+        return copy
     }
 }

@@ -9,7 +9,12 @@ let package = Package(
         .library(name: "RingCore", targets: ["RingCore"])
     ],
     targets: [
-        .target(name: "RingCore"),
+        .target(
+            name: "RingCore",
+            swiftSettings: [
+                .enableExperimentalFeature("StrictConcurrency")
+            ]
+        ),
         .executableTarget(name: "RingApp", dependencies: ["RingCore"]),
         .testTarget(name: "RingCoreTests", dependencies: ["RingCore"])
     ],

@@ -291,14 +291,12 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         let entrance = min(max(entranceDurationMilliseconds,
                                LauncherConfiguration.entranceDurationRange.lowerBound),
                            LauncherConfiguration.entranceDurationRange.upperBound)
-        return LauncherConfiguration(version: LauncherConfiguration.schemaVersion,
-                                     slots: result,
-                                     visibleSlotCount: visible,
-                                     entranceDurationMilliseconds: entrance,
-                                     hapticFeedbackEnabled: hapticFeedbackEnabled,
-                                     showCenterLabelOnHover: showCenterLabelOnHover,
-                                     returnToPreviousAppEnabled: returnToPreviousAppEnabled,
-                                     showMenuBarIcon: showMenuBarIcon)
+        var copy = self
+        copy.version = LauncherConfiguration.schemaVersion
+        copy.slots = result
+        copy.visibleSlotCount = visible
+        copy.entranceDurationMilliseconds = entrance
+        return copy
     }
 
     public func validate() throws {

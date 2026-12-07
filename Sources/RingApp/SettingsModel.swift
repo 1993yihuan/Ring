@@ -1,0 +1,191 @@
+import AppKit
+import RingCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - SettingsModel (完整的配置与插槽持久化)
+
+final class SettingsModel: ObservableObject {
+    @Published var slots: [Slot]
+    @Published var visibleSlotCount: Int
+    @Published var entranceDurationMilliseconds: Int
+    @Published var entranceDurationText: String
+    @Published var entranceDurationError: String?
+    @Published var hapticFeedbackEnabled: Bool
+    @Published var showCenterLabelOnHover: Bool
+    @Published var returnToPreviousAppEnabled: Bool
+    @Published var showMenuBarIcon: Bool
+    @Published var lastError: String?
+    @Published var activePickerTarget: PickerTarget?
+
+    let iconProvider: SlotIconProvider
+    let metadataFetcher: WebMetadataFetcher
+    private let store: SlotStore
+    private var config: LauncherConfiguration
+    var onConfigChange: ((LauncherConfiguration) -> Void)?
+
+    init(config: LauncherConfiguration, store: SlotStore) {
+        self.config = config.normalized()
+        self.slots = self.config.slots
+        self.visibleSlotCount = self.config.visibleSlotCount
+        self.entranceDurationMilliseconds = self.config.entranceDurationMilliseconds
+        self.entranceDurationText = String(self.config.entranceDurationMilliseconds)
+        self.hapticFeedbackEnabled = self.config.hapticFeedbackEnabled
+        self.showCenterLabelOnHover = self.config.showCenterLabelOnHover
+        self.returnToPreviousAppEnabled = self.config.returnToPreviousAppEnabled
+        self.showMenuBarIcon = self.config.showMenuBarIcon
+        self.store = store
+        self.iconProvider = SlotIconProvider(dataDirectory: store.directory)
+        self.metadataFetcher = WebMetadataFetcher(dataDirectory: store.directory)
+    }
+
+    var visibleSlots: [Slot] {
+        Array(slots.prefix(visibleSlotCount))
+    }
+
+    func setVisibleSlotCount(_ value: Int) {
+        let clamped = min(max(value, LauncherConfiguration.visibleSlotRange.lowerBound),
+                          LauncherConfiguration.visibleSlotRange.upperBound)
+        guard clamped != visibleSlotCount else { return }
+        visibleSlotCount = clamped
+        commit()
+    }
+
+    func openPicker(at index: Int) {
+        guard visibleSlots.indices.contains(index) else { return }
+        let slot = visibleSlots[index]
+        activePickerTarget = PickerTarget(slotID: slot.id, slotIndex: index, initialAction: slot.action)
+    }
+
+    func assignAction(_ action: SlotAction, toSlotID targetSlotID: UUID) {
+        let updated = SlotActionWriter.apply(action: action, toSlotID: targetSlotID, in: config)
+        guard updated != config else { return }
+        slots = updated.slots
+        commit()
+    }
+
+    func chooseAppCustom(forSlotID targetSlotID: UUID) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard url.pathExtension == "app" else {
+            lastError = "仅支持 .app 应用包"
+            return
+        }
+        let bundle = Bundle(url: url)
+        let reference = AppReference(bundleIdentifier: bundle?.bundleIdentifier,
+                                     displayName: FileManager.default.displayName(atPath: url.path),
+                                     path: url.path)
+        assignAction(.app(reference), toSlotID: targetSlotID)
+    }
+
+    func removeAction(at index: Int) {
+        guard visibleSlots.indices.contains(index) else { return }
+        slots[index].action = nil
+        commit()
+    }
+
+    func swapSlots(at sourceIndex: Int, and targetIndex: Int) {
+        let updated = RingPreviewSlotSwap.swap(in: config, source: sourceIndex, destination: targetIndex)
+        guard updated != config else { return }
+        slots = updated.slots
+        commit()
+    }
+
+    func updateEntranceDurationText(_ text: String) {
+        entranceDurationText = text
+        entranceDurationError = nil
+    }
+
+    func commitEntranceDuration() {
+        guard let typed = LauncherConfiguration.entranceMilliseconds(fromInput: entranceDurationText) else {
+            entranceDurationError = "展开时长需为 0…2000 之间的整数毫秒，已恢复为 \(entranceDurationMilliseconds)"
+            entranceDurationText = String(entranceDurationMilliseconds)
+            return
+        }
+        entranceDurationError = nil
+        guard typed != entranceDurationMilliseconds else {
+            entranceDurationText = String(typed)
+            return
+        }
+        entranceDurationMilliseconds = typed
+        commit()
+    }
+
+    func setHapticFeedbackEnabled(_ enabled: Bool) {
+        guard enabled != hapticFeedbackEnabled else { return }
+        hapticFeedbackEnabled = enabled
+        commit()
+    }
+
+    func setShowCenterLabelOnHover(_ enabled: Bool) {
+        guard enabled != showCenterLabelOnHover else { return }
+        showCenterLabelOnHover = enabled
+        commit()
+    }
+
+    func setReturnToPreviousAppEnabled(_ enabled: Bool) {
+        guard enabled != returnToPreviousAppEnabled else { return }
+        returnToPreviousAppEnabled = enabled
+        commit()
+    }
+
+    func setShowMenuBarIcon(_ enabled: Bool) {
+        guard enabled != showMenuBarIcon else { return }
+        showMenuBarIcon = enabled
+        commit()
+    }
+
+    func save() {
+        commit()
+    }
+
+    func revealConfiguration() {
+        try? FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([store.fileURL])
+    }
+
+    private func commit() {
+        if let typed = LauncherConfiguration.entranceMilliseconds(fromInput: entranceDurationText) {
+            entranceDurationMilliseconds = typed
+            entranceDurationError = nil
+        } else {
+            entranceDurationError = "展开时长需为 0…2000 之间的整数毫秒，已恢复为 \(entranceDurationMilliseconds)"
+            entranceDurationText = String(entranceDurationMilliseconds)
+        }
+        var updated = config
+        updated.slots = slots
+        updated.visibleSlotCount = visibleSlotCount
+        updated.entranceDurationMilliseconds = entranceDurationMilliseconds
+        updated.hapticFeedbackEnabled = hapticFeedbackEnabled
+        updated.showCenterLabelOnHover = showCenterLabelOnHover
+        updated.returnToPreviousAppEnabled = returnToPreviousAppEnabled
+        updated.showMenuBarIcon = showMenuBarIcon
+        do {
+            let normalized = updated.normalized()
+            try store.save(normalized)
+            config = normalized
+            syncPublishedFields(from: normalized)
+            lastError = nil
+            onConfigChange?(normalized)
+        } catch {
+            syncPublishedFields(from: config)
+            lastError = "未保存：\(error.localizedDescription)"
+        }
+    }
+
+    private func syncPublishedFields(from source: LauncherConfiguration) {
+        slots = source.slots
+        visibleSlotCount = source.visibleSlotCount
+        entranceDurationMilliseconds = source.entranceDurationMilliseconds
+        entranceDurationText = String(source.entranceDurationMilliseconds)
+        hapticFeedbackEnabled = source.hapticFeedbackEnabled
+        showCenterLabelOnHover = source.showCenterLabelOnHover
+        returnToPreviousAppEnabled = source.returnToPreviousAppEnabled
+        showMenuBarIcon = source.showMenuBarIcon
+    }
+}

@@ -188,13 +188,8 @@ public enum RingPreviewSlotSwap {
         slots[sourceIndex].action = destAction
         slots[destIndex].action = sourceAction
 
-        return LauncherConfiguration(version: normalized.version,
-                                     slots: slots,
-                                     visibleSlotCount: normalized.visibleSlotCount,
-                                     entranceDurationMilliseconds: normalized.entranceDurationMilliseconds,
-                                     hapticFeedbackEnabled: normalized.hapticFeedbackEnabled,
-                                     showCenterLabelOnHover: normalized.showCenterLabelOnHover,
-                                     returnToPreviousAppEnabled: normalized.returnToPreviousAppEnabled,
-                                     showMenuBarIcon: normalized.showMenuBarIcon)
+        var copy = normalized
+        copy.slots = slots
+        return copy
     }
 }

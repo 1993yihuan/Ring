@@ -67,6 +67,7 @@ public enum AppLifecyclePolicy {
 /// Constructs the minimal native main menu needed by a `.regular` macOS application so
 /// standard shortcuts (`⌘,`, `⌘H`, `⌘Q`, `⌘W`, `⌘M`, Undo/Cut/Copy/Paste/Select All) work cleanly.
 public enum AppMainMenu {
+    @MainActor
     public static func makeMainMenu(
         appName: String = "Ring",
         settingsTarget: AnyObject?,
