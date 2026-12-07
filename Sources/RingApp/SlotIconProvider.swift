@@ -20,26 +20,43 @@ final class SlotIconProvider {
     private final class CachedFileIcon {
         let stamp: FileStamp
         let image: NSImage
+        var validatedAt: TimeInterval
 
-        init(stamp: FileStamp, image: NSImage) {
+        init(stamp: FileStamp, image: NSImage, validatedAt: TimeInterval) {
             self.stamp = stamp
             self.image = image
+            self.validatedAt = validatedAt
         }
     }
 
+    private struct CachedHandlerPath {
+        let path: String?
+        let validatedAt: TimeInterval
+    }
+
+    static let defaultStampTTL: TimeInterval = 30
+
     let dataDirectory: URL
+    private let stampTTL: TimeInterval
+    private let now: () -> TimeInterval
+    private let prewarmQueue = DispatchQueue(label: "com.jusda.ring.icon-prewarm", qos: .utility)
 
     private let cacheLock = NSLock()
     private let pathIconCache = NSCache<NSString, CachedFileIcon>()
     private let faviconCache = NSCache<NSString, CachedFileIcon>()
     private let generatedIconCache = NSCache<NSString, NSImage>()
+    private var deepLinkHandlerCache: [String: CachedHandlerPath] = [:]
 
     var faviconCacheDirectory: URL {
         dataDirectory.appendingPathComponent("favicon-cache", isDirectory: true)
     }
 
-    init(dataDirectory: URL) {
+    init(dataDirectory: URL,
+         stampTTL: TimeInterval = defaultStampTTL,
+         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.dataDirectory = dataDirectory
+        self.stampTTL = max(0, stampTTL)
+        self.now = now
         pathIconCache.countLimit = 256
         faviconCache.countLimit = 128
         generatedIconCache.countLimit = 128
@@ -51,6 +68,29 @@ final class SlotIconProvider {
         pathIconCache.removeAllObjects()
         faviconCache.removeAllObjects()
         generatedIconCache.removeAllObjects()
+        deepLinkHandlerCache.removeAll()
+    }
+
+    func prewarm(slots: [Slot], size: CGSize = CGSize(width: 64, height: 64)) {
+        let actions = slots.compactMap(\.action)
+        prewarmQueue.async { [weak self] in
+            guard let self else { return }
+            _ = self.lockScreenIcon(size: size)
+            _ = self.returnToPreviousAppIcon(size: size)
+            for action in actions {
+                _ = self.icon(for: action, size: size)
+            }
+        }
+    }
+
+    func prewarm(candidates: [QuickAppCandidate], size: CGSize = CGSize(width: 44, height: 44)) {
+        guard !candidates.isEmpty else { return }
+        prewarmQueue.async { [weak self] in
+            guard let self else { return }
+            for candidate in candidates {
+                _ = self.icon(for: candidate, size: size)
+            }
+        }
     }
 
     func icon(for action: SlotAction, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
@@ -109,12 +149,34 @@ final class SlotIconProvider {
             return cached
         }
         if !WebURLValidator.isWebPageURL(web.urlString),
-           let url = WebURLValidator.normalizedURL(from: web.urlString),
-           let handlerURL = NSWorkspace.shared.urlForApplication(toOpen: url),
-           let image = workspaceIconIfPresent(atPath: handlerURL.path, checkBundleInfoPlist: true) {
+           let handlerPath = deepLinkHandlerPath(for: web.urlString),
+           let image = workspaceIconIfPresent(atPath: handlerPath, checkBundleInfoPlist: true) {
             return image
         }
         return fallbackIcon(name: web.displayName, size: size)
+    }
+
+    private func deepLinkHandlerPath(for urlString: String) -> String? {
+        let currentTime = now()
+        cacheLock.lock()
+        if let cached = deepLinkHandlerCache[urlString],
+           isWithinTTL(validatedAt: cached.validatedAt, now: currentTime) {
+            cacheLock.unlock()
+            return cached.path
+        }
+        cacheLock.unlock()
+
+        let resolvedPath: String?
+        if let url = WebURLValidator.normalizedURL(from: urlString) {
+            resolvedPath = NSWorkspace.shared.urlForApplication(toOpen: url)?.path
+        } else {
+            resolvedPath = nil
+        }
+
+        cacheLock.lock()
+        deepLinkHandlerCache[urlString] = CachedHandlerPath(path: resolvedPath, validatedAt: currentTime)
+        cacheLock.unlock()
+        return resolvedPath
     }
 
     func cachedFavicon(fileName: String?) -> NSImage? {
@@ -124,8 +186,18 @@ final class SlotIconProvider {
               !fileName.contains("..") else {
             return nil
         }
-        let fileURL = faviconCacheDirectory.appendingPathComponent(fileName, isDirectory: false)
         let key = fileName as NSString
+        let currentTime = now()
+
+        cacheLock.lock()
+        if let cached = faviconCache.object(forKey: key),
+           isWithinTTL(validatedAt: cached.validatedAt, now: currentTime) {
+            cacheLock.unlock()
+            return cached.image
+        }
+        cacheLock.unlock()
+
+        let fileURL = faviconCacheDirectory.appendingPathComponent(fileName, isDirectory: false)
         guard let stamp = Self.fileStamp(atPath: fileURL.path, checkBundleInfoPlist: false) else {
             cacheLock.lock()
             faviconCache.removeObject(forKey: key)
@@ -135,6 +207,7 @@ final class SlotIconProvider {
 
         cacheLock.lock()
         if let cached = faviconCache.object(forKey: key), cached.stamp == stamp {
+            cached.validatedAt = currentTime
             cacheLock.unlock()
             return cached.image
         }
@@ -149,7 +222,7 @@ final class SlotIconProvider {
         }
 
         cacheLock.lock()
-        faviconCache.setObject(CachedFileIcon(stamp: stamp, image: image), forKey: key)
+        faviconCache.setObject(CachedFileIcon(stamp: stamp, image: image, validatedAt: currentTime), forKey: key)
         cacheLock.unlock()
         return image
     }
@@ -206,6 +279,16 @@ final class SlotIconProvider {
 
     private func workspaceIconIfPresent(atPath path: String, checkBundleInfoPlist: Bool) -> NSImage? {
         let key = path as NSString
+        let currentTime = now()
+
+        cacheLock.lock()
+        if let cached = pathIconCache.object(forKey: key),
+           isWithinTTL(validatedAt: cached.validatedAt, now: currentTime) {
+            cacheLock.unlock()
+            return cached.image
+        }
+        cacheLock.unlock()
+
         guard let stamp = Self.fileStamp(atPath: path, checkBundleInfoPlist: checkBundleInfoPlist) else {
             cacheLock.lock()
             pathIconCache.removeObject(forKey: key)
@@ -215,6 +298,7 @@ final class SlotIconProvider {
 
         cacheLock.lock()
         if let cached = pathIconCache.object(forKey: key), cached.stamp == stamp {
+            cached.validatedAt = currentTime
             cacheLock.unlock()
             return cached.image
         }
@@ -222,9 +306,13 @@ final class SlotIconProvider {
 
         let image = NSWorkspace.shared.icon(forFile: path)
         cacheLock.lock()
-        pathIconCache.setObject(CachedFileIcon(stamp: stamp, image: image), forKey: key)
+        pathIconCache.setObject(CachedFileIcon(stamp: stamp, image: image, validatedAt: currentTime), forKey: key)
         cacheLock.unlock()
         return image
+    }
+
+    private func isWithinTTL(validatedAt: TimeInterval, now: TimeInterval) -> Bool {
+        TimedStampPolicy.isValid(validatedAt: validatedAt, now: now, ttl: stampTTL)
     }
 
     private static func fileStamp(atPath path: String, checkBundleInfoPlist: Bool) -> FileStamp? {

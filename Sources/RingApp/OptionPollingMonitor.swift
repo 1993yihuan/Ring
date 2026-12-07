@@ -49,6 +49,8 @@ final class OptionPollingMonitor {
     }
     private var timer: Timer?
     private var mouseMonitor: Any?
+    private var globalFlagsMonitor: Any?
+    private var localFlagsMonitor: Any?
     private var isStarted = false
     private var rateMode: PollingRateMode?
     private var schedule = OptionPollingSchedule()
@@ -59,6 +61,7 @@ final class OptionPollingMonitor {
     private var reportedSide = false
     private var reportedCombination = false
 
+    private var hasFlagsMonitor: Bool { globalFlagsMonitor != nil }
     var isRunning: Bool { isStarted && mouseMonitor != nil && health == .running }
 
     func start() -> Bool {
@@ -82,6 +85,20 @@ final class OptionPollingMonitor {
             return false
         }
         mouseMonitor = mouse
+        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: .flagsChanged,
+            handler: { [weak self] _ in self?.handleFlagsChanged() }
+        )
+        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: .flagsChanged,
+            handler: { [weak self] event in
+                self?.handleFlagsChanged()
+                return event
+            }
+        )
+        if globalFlagsMonitor == nil {
+            record("flags monitor unavailable; falling back to 60Hz idle polling")
+        }
         isStarted = true
         schedule.reset()
         rateMode = nil
@@ -99,9 +116,21 @@ final class OptionPollingMonitor {
         timer = nil
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
         mouseMonitor = nil
+        if let globalFlagsMonitor { NSEvent.removeMonitor(globalFlagsMonitor) }
+        globalFlagsMonitor = nil
+        if let localFlagsMonitor { NSEvent.removeMonitor(localFlagsMonitor) }
+        localFlagsMonitor = nil
         pollState.reset()
         lastPointer = nil
         setHealth(.stopped)
+    }
+
+    private func handleFlagsChanged() {
+        guard isStarted, tapKey != nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let resumingFromPause = (rateMode == .paused)
+        schedule.noteActivity(at: now)
+        poll(resumingFromPause: resumingFromPause)
     }
 
     private func syncTimerCadence(anyKeyDown: Bool, now: TimeInterval) {
@@ -110,8 +139,13 @@ final class OptionPollingMonitor {
                                      hasCombinationProbe: combinationProbe != nil,
                                      forwardsPointerMoves: forwardsPointerMoves,
                                      anyKeyDown: anyKeyDown,
-                                     now: now)
+                                     now: now,
+                                     hasFlagsMonitor: hasFlagsMonitor)
         guard nextMode != rateMode else { return }
+        if rateMode == .active, nextMode == .paused {
+            lastTickTime = now
+            onTick?(now)
+        }
         rateMode = nextMode
         timer?.invalidate()
         timer = nil
@@ -163,7 +197,7 @@ final class OptionPollingMonitor {
         )
     }
 
-    private func poll() {
+    private func poll(resumingFromPause: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         var events: [InputEvent] = []
         var anyKeyDown = false
@@ -177,7 +211,7 @@ final class OptionPollingMonitor {
                 reportedSide = true
                 record("modifier side observed (no key contents collected)")
             }
-            events = pollState.consume(snapshot)
+            events = pollState.consume(snapshot, resumingFromPause: resumingFromPause)
             if anyKeyDown || !events.isEmpty {
                 schedule.noteActivity(at: now)
             }

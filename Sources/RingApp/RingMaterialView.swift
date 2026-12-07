@@ -38,7 +38,6 @@ final class RingMaterialView: NSView {
     private let innerHighlight = CAShapeLayer()
 
     private var geometry: RingGeometry?
-    private var grainPixels = CGSize.zero
     private var grainScale: CGFloat = 0
     private var preparedSize = CGSize.zero
     private var preparedSlotCount: Int = 0
@@ -47,6 +46,8 @@ final class RingMaterialView: NSView {
     private var currentHighlightAngle: Double = 0
     private static let highlightFadeKey = "ring.highlight.opacity"
     private static let highlightRotateKey = "ring.highlight.rotate"
+    private static let grainTileSide = 128
+    private static let sharedGrainTile: CGImage? = makeGrainTile(side: grainTileSide)
 
     /// Which slot the pointer is on. The wash moves; the icons never do.
     var selectedSlot: Int? {
@@ -193,10 +194,9 @@ final class RingMaterialView: NSView {
             cornerRadius: RingPresentation.selectionCornerRadius * unit)
         tint.frame = material.bounds
         grain.frame = material.bounds
-        if grainPixels != material.bounds.size || grainScale != scale {
-            grain.contents = makeGrain(size: material.bounds.size, scale: scale)
-            grain.contentsGravity = .resize
-            grainPixels = material.bounds.size
+        if grainScale != scale {
+            grain.contents = nil
+            grain.backgroundColor = makeGrainPatternColor(scale: scale)
             grainScale = scale
         }
 
@@ -380,12 +380,20 @@ final class RingMaterialView: NSView {
     /// numOctaves="2" seed="3">` under an alpha table that tops out at 5.5%. At that
     /// frequency the noise is per-pixel on a 400 pt canvas, so one seeded random pass with
     /// the same ceiling reproduces what it looks like: a barely visible texture.
-    private func makeGrain(size: CGSize, scale: CGFloat) -> CGImage? {
-        let width = Int((size.width * scale).rounded())
-        let height = Int((size.height * scale).rounded())
-        guard width > 1, height > 1 else { return nil }
+    private func makeGrainPatternColor(scale: CGFloat) -> CGColor? {
+        guard let tile = Self.sharedGrainTile else { return nil }
+        let safeScale = max(scale, 1)
+        let pointSide = CGFloat(Self.grainTileSide) / safeScale
+        let patternImage = NSImage(cgImage: tile, size: NSSize(width: pointSide, height: pointSide))
+        return NSColor(patternImage: patternImage).cgColor
+    }
+
+    /// Generates a reusable 128×128 seeded noise tile (~64 KB) once per process instead of
+    /// allocating a full-canvas bitmap (~2.56 MB at Retina scale) on first ring opening.
+    private static func makeGrainTile(side: Int) -> CGImage? {
+        guard side > 1 else { return nil }
         var state: UInt64 = 3
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
         for index in stride(from: 0, to: pixels.count, by: 4) {
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             let alpha = UInt8((Int((state >> 33) & 0xFF) * 14) / 255)
@@ -397,11 +405,11 @@ final class RingMaterialView: NSView {
         }
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let image = CGImage(width: width,
-                                  height: height,
+              let image = CGImage(width: side,
+                                  height: side,
                                   bitsPerComponent: 8,
                                   bitsPerPixel: 32,
-                                  bytesPerRow: width * 4,
+                                  bytesPerRow: side * 4,
                                   space: space,
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                                   provider: provider,

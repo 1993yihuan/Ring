@@ -24,7 +24,9 @@ final class SettingsModel: ObservableObject {
     private var config: LauncherConfiguration
     var onConfigChange: ((LauncherConfiguration) -> Void)?
 
-    init(config: LauncherConfiguration, store: SlotStore) {
+    init(config: LauncherConfiguration,
+         store: SlotStore,
+         iconProvider: SlotIconProvider? = nil) {
         self.config = config.normalized()
         self.slots = self.config.slots
         self.visibleSlotCount = self.config.visibleSlotCount
@@ -35,7 +37,7 @@ final class SettingsModel: ObservableObject {
         self.returnToPreviousAppEnabled = self.config.returnToPreviousAppEnabled
         self.showMenuBarIcon = self.config.showMenuBarIcon
         self.store = store
-        self.iconProvider = SlotIconProvider(dataDirectory: store.directory)
+        self.iconProvider = iconProvider ?? SlotIconProvider(dataDirectory: store.directory)
         self.metadataFetcher = WebMetadataFetcher(dataDirectory: store.directory)
     }
 

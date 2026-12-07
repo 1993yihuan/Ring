@@ -153,14 +153,19 @@ struct QuickAppPickerView: View {
         .onAppear {
             setupMonitor()
             loadCandidates()
-            loadInstalledBrowsers()
+            if selectedTab == .webURL {
+                loadInstalledBrowsers()
+            }
             if let iconFile = urlForm.cachedIconFileName,
                urlForm.cachedIconOwnerURL == urlForm.resolvedNormalizedURL {
                 previewFavicon = iconProvider.cachedFavicon(fileName: iconFile)
             }
             focusActiveFieldForCurrentTab()
         }
-        .onChange(of: selectedTab) { _ in
+        .onChange(of: selectedTab) { newTab in
+            if newTab == .webURL {
+                loadInstalledBrowsers()
+            }
             focusActiveFieldForCurrentTab()
         }
         .onDisappear {
@@ -1023,6 +1028,7 @@ struct QuickAppPickerView: View {
 
         DispatchQueue.global(qos: .userInitiated).async {
             let fullCandidates = self.scanner.scan(running: runningItems)
+            self.iconProvider.prewarm(candidates: Array(fullCandidates.prefix(18)))
             DispatchQueue.main.async {
                 self.allCandidates = fullCandidates
                 self.isLoadingApps = false

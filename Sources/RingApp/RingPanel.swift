@@ -221,6 +221,21 @@ final class RingView: NSView {
         }
     }
 
+    private struct IconItemSignature: Equatable {
+        let name: String
+        let isFilled: Bool
+        let iconID: ObjectIdentifier?
+        let hoverIconID: ObjectIdentifier?
+    }
+
+    private struct IconRebuildSignature: Equatable {
+        let plateSize: CGSize
+        let iconFrames: [CGRect]
+        let scale: CGFloat
+        let isDark: Bool
+        let items: [IconItemSignature]
+    }
+
     private var items: [Item] = []
     private var itemNames: [String] = []
     private var itemFilled: [Bool] = []
@@ -231,6 +246,7 @@ final class RingView: NSView {
     private let centerView = RingCenterView(frame: .zero)
     private var iconLayers: [CALayer] = []
     private var resolvedContents: [(idle: CGImage?, hover: CGImage?, hasHoverIcon: Bool)] = []
+    private var lastIconRebuildSignature: IconRebuildSignature?
     private var emptyWell: NSImage?
     private var emptyWellCGImage: CGImage?
     private var emptyWellSize = CGSize.zero
@@ -286,11 +302,13 @@ final class RingView: NSView {
         emptyWell = nil
         emptyWellCGImage = nil
         emptyWellSize = .zero
+        lastIconRebuildSignature = nil
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         layoutCenterView()
+        lastIconRebuildSignature = nil
         rebuildIcons()
         // The rebuild resets every container to its idle rect, so the hover growth of the
         // slot under the pointer has to be put back or a mode switch would shrink it.
@@ -307,6 +325,22 @@ final class RingView: NSView {
                  mode: RingInputMode,
                  showCenterLabel: Bool = true,
                  decision: RingPointerDecision?) {
+        let signature = IconRebuildSignature(
+            plateSize: geometry.plateRect.size,
+            iconFrames: geometry.iconFrames,
+            scale: window?.backingScaleFactor ?? 2,
+            isDark: isDark,
+            items: items.map {
+                IconItemSignature(
+                    name: $0.name,
+                    isFilled: $0.isFilled,
+                    iconID: $0.icon.map(ObjectIdentifier.init),
+                    hoverIconID: $0.hoverIcon.map(ObjectIdentifier.init)
+                )
+            }
+        )
+        let canReuseIcons = (signature == lastIconRebuildSignature && iconLayers.count == items.count)
+
         self.geometry = geometry
         self.items = items
         self.itemNames = items.map(\.name)
@@ -315,10 +349,18 @@ final class RingView: NSView {
         self.mode = mode
         self.showCenterLabel = showCenterLabel
         self.decision = decision
-        rebuildIcons()
+        if !canReuseIcons {
+            rebuildIcons()
+            lastIconRebuildSignature = signature
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         iconHost.frame = bounds
+        if canReuseIcons {
+            for container in iconLayers {
+                container.transform = CATransform3DIdentity
+            }
+        }
         CATransaction.commit()
         layoutCenterView()
         applyAllHoverStates()

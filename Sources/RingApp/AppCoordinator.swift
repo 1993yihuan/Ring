@@ -35,9 +35,16 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private let panelContainer = NSView()
     private let materialView = RingMaterialView(frame: .zero)
     private var ringView: RingView?
-    private var settingsWindow: NSWindow?
-    private var settingsModel: SettingsModel?
-    private let settingsNavigation = SettingsNavigationModel()
+    private lazy var settingsController = SettingsWindowController(
+        storeProvider: { [weak self] in self?.store },
+        configProvider: { [weak self] in self?.session.config ?? .empty() },
+        triggerProvider: { [weak self] in self?.trigger },
+        iconProvider: { [weak self] in self?.iconProvider },
+        updateCoordinatorProvider: { [weak self] in self?.updateCoordinator },
+        onConfigChange: { [weak self] config in self?.applyConfiguration(config) },
+        onMissingDependency: { [weak self] message in self?.presentErrorAlert(message) },
+        onWillOpen: { [weak self] in if self?.session.isVisible == true { self?.cancelRing() } }
+    )
     private var updateCoordinator: UpdateCoordinator?
     private var statusItem: NSStatusItem?
     /// Held so the right-click menu outlives the button's property, and so the listener
@@ -127,6 +134,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         } catch {
             NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
         }
+        self.iconProvider?.prewarm(slots: session.slots)
 
         let updater = UpdateCoordinator.makeStarted(
             dataDirectory: dataDirectory,
@@ -206,6 +214,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        settingsController.invalidate()
         updateCoordinator?.stop()
         foregroundGuardRefreshTimer?.invalidate()
         foregroundGuardRefreshTimer = nil
@@ -266,9 +275,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         let identity = RunningAppIdentity(runningApplication: app)
         let decision = foregroundGuard.handleApplicationActivated(identity,
                                                                 at: now(),
-                                                                isStillInitializing: { [launcher] target in
-                                                                    launcher.isTargetStillInitializing(target)
-                                                                })
+                                                                isStillInitializing: launcher.makeInitializationChecker())
         switch decision {
         case .recordNormally, .externalAppActivated:
             previousAppTracker.recordActivation(identity)
@@ -813,9 +820,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             foregroundGuard.beginLaunch(generation: launchGeneration,
                                         target: launchTarget,
                                         at: now(),
-                                        isStillInitializing: { [launcher] target in
-                                            launcher.isTargetStillInitializing(target)
-                                        })
+                                        isStillInitializing: launcher.makeInitializationChecker())
             syncForegroundGuardRefreshTimer()
             hidePanel(keepOverlayForRelease: keepOverlayForRelease)
             let completeLaunch: (LaunchTargetIdentity?, String?) -> Void = { [weak self] resolvedTarget, error in
@@ -827,9 +832,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                     resolvedTarget: resolvedTarget,
                     error: error,
                     at: timestamp,
-                    isStillInitializing: { [launcher = self.launcher] target in
-                        launcher.isTargetStillInitializing(target)
-                    })
+                    isStillInitializing: self.launcher.makeInitializationChecker())
                 self.applyForegroundGuardDecision(guardDecision, at: timestamp)
                 self.syncForegroundGuardRefreshTimer()
                 if let error {
@@ -887,9 +890,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             guard foregroundGuardRefreshTimer == nil else { return }
             let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
                 guard let self else { return }
-                self.foregroundGuard.refresh(at: self.now(), isStillInitializing: { [launcher = self.launcher] target in
-                    launcher.isTargetStillInitializing(target)
-                })
+                self.foregroundGuard.refresh(at: self.now(), isStillInitializing: self.launcher.makeInitializationChecker())
                 if !self.foregroundGuard.isGuarding {
                     self.foregroundGuardRefreshTimer?.invalidate()
                     self.foregroundGuardRefreshTimer = nil
@@ -1037,54 +1038,15 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         )
     }
 
-    @objc private func statusItemLeftClick() { openSettings() }
-    @objc private func openSettings() { showSettings(section: nil) }
-    @objc private func openAboutSettings() { showSettings(section: .about) }
-
-    private func showSettings(section: SettingsSection?) {
-        if let section { settingsNavigation.selection = section }
-        if session.isVisible { cancelRing() }
-        if settingsWindow == nil {
-            // No fallback to a system temporary directory: settings must write the real
-            // project configuration or fail loudly, never outside the project.
-            guard let store = self.store else {
-                presentErrorAlert("配置目录未就绪，无法打开设置。请重启 Ring。")
-                return
-            }
-            let model = SettingsModel(config: session.config, store: store)
-            model.onConfigChange = { [weak self] config in
-                self?.applyConfiguration(config)
-            }
-            settingsModel = model
-            guard let trigger else {
-                presentErrorAlert("触发设置未就绪，无法打开设置。请重启 Ring。")
-                return
-            }
-            let window = SettingsRootView(model: model, trigger: trigger, navigation: settingsNavigation, updateCoordinator: updateCoordinator).makeWindow()
-            // A window the screen under it can hold, and a minimum that still fits there.
-            // Reopening reuses this window, so the size the user dragged is kept.
-            let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
-                ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-            window.setContentSize(SettingsWindowGeometry.contentSize(fitting: visible))
-            window.contentMinSize = SettingsWindowGeometry.minimumSize(fitting: visible)
-            window.setFrameOrigin(SettingsWindowGeometry.centeredOrigin(windowFrame: window.frame,
-                                                                       fitting: visible))
-            settingsWindow = window
-        }
-        if NSApp.isHidden {
-            NSApp.unhide(nil)
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        // A minimised window would stay in the Dock: ordering it front is not enough.
-        if settingsWindow?.isMiniaturized == true {
-            settingsWindow?.deminiaturize(nil)
-        }
-        settingsWindow?.makeKeyAndOrderFront(nil)
-    }
+    @objc private func statusItemLeftClick() { settingsController.open() }
+    @objc private func openSettings() { settingsController.open() }
+    @objc private func openAboutSettings() { settingsController.open(section: .about) }
 
     func applyConfiguration(_ config: LauncherConfiguration) {
         let countChanged = config.visibleSlotCount != session.visibleSlotCount
         session.update(config: config)
+        iconProvider?.invalidateCache()
+        iconProvider?.prewarm(slots: Array(config.slots.prefix(config.visibleSlotCount)))
         ringView?.showCenterLabel = config.showCenterLabelOnHover
         syncStatusItemVisibility(show: config.showMenuBarIcon)
         // A visible ring was drawn for the old count: close it instead of pairing

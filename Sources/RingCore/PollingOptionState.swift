@@ -50,7 +50,8 @@ public struct PollingOptionState: Sendable {
         reportedInterference = false
     }
 
-    public mutating func consume(_ current: OptionPollSnapshot) -> [InputEvent] {
+    public mutating func consume(_ current: OptionPollSnapshot,
+                                 resumingFromPause: Bool = false) -> [InputEvent] {
         defer { previous = current }
         guard let previous else {
             // Starting a listener while a key is held must not create a press.
@@ -58,7 +59,12 @@ public struct PollingOptionState: Sendable {
             return []
         }
 
-        let interference = current.keyDownCount != previous.keyDownCount
+        // While the monitor was paused (0Hz), ordinary typing incremented `keyDownCount`.
+        // Ignore that stale delta on the wakeup frame when no modifier was held before pause.
+        let keyDownChanged = (resumingFromPause && !previous.anyDown)
+            ? false
+            : (current.keyDownCount != previous.keyDownCount)
+        let interference = keyDownChanged
             || current.otherModifiers || previous.otherModifiers
             || current.isAmbiguous || previous.isAmbiguous
         if interference {
@@ -141,10 +147,12 @@ public struct OptionPollingSchedule: Sendable {
                      hasCombinationProbe: Bool,
                      forwardsPointerMoves: Bool,
                      anyKeyDown: Bool,
-                     now: TimeInterval) -> PollingRateMode {
+                     now: TimeInterval,
+                     hasFlagsMonitor: Bool = false) -> PollingRateMode {
         if hasCombinationProbe || forwardsPointerMoves || anyKeyDown || now < highRateUntil {
             return .active
         }
-        return hasTapKey ? .idle : .paused
+        guard hasTapKey else { return .paused }
+        return hasFlagsMonitor ? .paused : .idle
     }
 }

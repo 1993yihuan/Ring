@@ -78,12 +78,103 @@ public enum QuickAppFilter {
     }
 }
 
+/// Shared TTL validity check for short-lived filesystem stamp caches (`SlotIconProvider`,
+/// `QuickAppDiskScanCache`) so repeated checks within `ttl` avoid redundant `stat()` calls.
+public enum TimedStampPolicy: Sendable {
+    public static func isValid(validatedAt: TimeInterval,
+                               now: TimeInterval,
+                               ttl: TimeInterval) -> Bool {
+        ttl > 0 && now >= validatedAt && (now - validatedAt) < ttl
+    }
+}
+
+/// Thread-safe session cache for disk application discovery, invalidated by TTL or
+/// top-level directory `mtime`/existence changes.
+public final class QuickAppDiskScanCache: @unchecked Sendable {
+    public static let defaultTTLSeconds: TimeInterval = 60
+    public static let shared = QuickAppDiskScanCache()
+
+    private struct DirectoryStamp: Equatable {
+        let path: String
+        let exists: Bool
+        let modificationDate: Date?
+    }
+
+    private struct CacheKey: Hashable {
+        let paths: [String]
+        let ownBundleIdentifier: String?
+    }
+
+    private struct Entry {
+        let items: [QuickAppScanner.DiscoveredItem]
+        let stamps: [DirectoryStamp]
+        let cachedAt: TimeInterval
+    }
+
+    private let ttlSeconds: TimeInterval
+    private let now: @Sendable () -> TimeInterval
+    private let lock = NSLock()
+    private var entries: [CacheKey: Entry] = [:]
+
+    public init(ttlSeconds: TimeInterval = defaultTTLSeconds,
+                now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.ttlSeconds = max(0, ttlSeconds)
+        self.now = now
+    }
+
+    public func invalidate() {
+        lock.lock()
+        entries.removeAll()
+        lock.unlock()
+    }
+
+    func items(for directories: [URL],
+               ownBundleIdentifier: String?,
+               loader: () -> [QuickAppScanner.DiscoveredItem]) -> [QuickAppScanner.DiscoveredItem] {
+        let key = CacheKey(paths: directories.map { $0.standardizedFileURL.path },
+                           ownBundleIdentifier: ownBundleIdentifier)
+        let currentStamps = key.paths.map(Self.directoryStamp(atPath:))
+        let currentNow = now()
+
+        lock.lock()
+        if let entry = entries[key],
+           TimedStampPolicy.isValid(validatedAt: entry.cachedAt, now: currentNow, ttl: ttlSeconds),
+           entry.stamps == currentStamps {
+            let items = entry.items
+            lock.unlock()
+            return items
+        }
+        lock.unlock()
+
+        let loaded = loader()
+        let freshStamps = key.paths.map(Self.directoryStamp(atPath:))
+        let recordedAt = now()
+
+        lock.lock()
+        entries[key] = Entry(items: loaded, stamps: freshStamps, cachedAt: recordedAt)
+        lock.unlock()
+        return loaded
+    }
+
+    private static func directoryStamp(atPath path: String) -> DirectoryStamp {
+        guard FileManager.default.fileExists(atPath: path) else {
+            return DirectoryStamp(path: path, exists: false, modificationDate: nil)
+        }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+        let modDate = attrs?[.modificationDate] as? Date
+        return DirectoryStamp(path: path, exists: true, modificationDate: modDate)
+    }
+}
+
 /// Discovers, deduplicates, and sorts application candidates from running apps and on-disk paths.
 public struct QuickAppScanner: Sendable {
     public var standardDirectories: [URL]
+    public var diskCache: QuickAppDiskScanCache?
 
-    public init(standardDirectories: [URL] = QuickAppScanner.defaultDirectories) {
+    public init(standardDirectories: [URL] = QuickAppScanner.defaultDirectories,
+                diskCache: QuickAppDiskScanCache? = .shared) {
         self.standardDirectories = standardDirectories
+        self.diskCache = diskCache
     }
 
     public static var defaultDirectories: [URL] {
@@ -144,8 +235,20 @@ public struct QuickAppScanner: Sendable {
         fileManager: FileManager = .default,
         ownBundleIdentifier: String? = Bundle.main.bundleIdentifier
     ) -> [DiscoveredItem] {
-        var items: [DiscoveredItem] = []
         let normalizedOwnBundleID = Self.normalizedNonEmpty(ownBundleIdentifier)
+        if let diskCache {
+            return diskCache.items(for: standardDirectories, ownBundleIdentifier: normalizedOwnBundleID) {
+                enumerateDiskApplications(fileManager: fileManager, normalizedOwnBundleID: normalizedOwnBundleID)
+            }
+        }
+        return enumerateDiskApplications(fileManager: fileManager, normalizedOwnBundleID: normalizedOwnBundleID)
+    }
+
+    private func enumerateDiskApplications(
+        fileManager: FileManager,
+        normalizedOwnBundleID: String?
+    ) -> [DiscoveredItem] {
+        var items: [DiscoveredItem] = []
         for dir in standardDirectories {
             guard fileManager.fileExists(atPath: dir.path) else { continue }
             guard let enumerator = fileManager.enumerator(at: dir,

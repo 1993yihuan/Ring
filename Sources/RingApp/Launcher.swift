@@ -71,19 +71,36 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
     /// True while the app has not yet finished launching or is a regular app without a visible
     /// window (indicating a recent launch may still be completing UI initialization).
     func isTargetStillInitializing(_ target: LaunchTargetIdentity) -> Bool {
-        guard let app = runningApplication(matching: target) else {
-            return false
+        makeInitializationChecker()(target)
+    }
+
+    /// Returns a per-pass checker that lazily snapshots running apps and on-screen window PIDs at
+    /// most once per refresh cycle, eliminating repeated WindowServer IPC during multi-target checks.
+    func makeInitializationChecker() -> (LaunchTargetIdentity) -> Bool {
+        var cachedWindowPIDs: Set<pid_t>?
+        var cachedRunningApps: [NSRunningApplication]?
+        return { [weak self] target in
+            guard let self,
+                  let app = self.runningApplication(matching: target, snapshot: &cachedRunningApps),
+                  !app.isTerminated else {
+                return false
+            }
+            guard app.isFinishedLaunching else {
+                return true
+            }
+            guard app.activationPolicy == .regular, !app.isHidden else {
+                return false
+            }
+            let pids: Set<pid_t>
+            if let existing = cachedWindowPIDs {
+                pids = existing
+            } else {
+                let fetched = Self.onScreenRegularWindowPIDs()
+                cachedWindowPIDs = fetched
+                pids = fetched
+            }
+            return !pids.contains(app.processIdentifier)
         }
-        guard !app.isTerminated else {
-            return false
-        }
-        guard app.isFinishedLaunching else {
-            return true
-        }
-        guard app.activationPolicy == .regular else {
-            return false
-        }
-        return !app.isHidden && !Self.hasOnScreenWindow(pid: app.processIdentifier)
     }
 
     func activateRunningApplication(_ target: RunningAppIdentity,
@@ -155,6 +172,12 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
     }
 
     private func runningApplication(matching target: LaunchTargetIdentity) -> NSRunningApplication? {
+        var snapshot: [NSRunningApplication]?
+        return runningApplication(matching: target, snapshot: &snapshot)
+    }
+
+    private func runningApplication(matching target: LaunchTargetIdentity,
+                                    snapshot: inout [NSRunningApplication]?) -> NSRunningApplication? {
         if let pid = target.processIdentifier,
            let app = NSRunningApplication(processIdentifier: pid),
            !app.isTerminated {
@@ -172,36 +195,47 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
             }
         }
         if let targetPath = target.bundlePath {
-            return NSWorkspace.shared.runningApplications.first { app in
+            let apps: [NSRunningApplication]
+            if let existing = snapshot {
+                apps = existing
+            } else {
+                let loaded = NSWorkspace.shared.runningApplications
+                snapshot = loaded
+                apps = loaded
+            }
+            return apps.first { app in
                 !app.isTerminated && app.bundleURL?.standardizedFileURL.path == targetPath
             }
         }
         return nil
     }
 
-    private static func hasOnScreenWindow(pid: pid_t) -> Bool {
+    private static func onScreenRegularWindowPIDs() -> Set<pid_t> {
         guard let windowList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
         ) else {
-            return false
+            return []
         }
         let ownerKey = Unmanaged.passUnretained(kCGWindowOwnerPID).toOpaque()
         let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
         let count = CFArrayGetCount(windowList)
+        var pids = Set<pid_t>()
         for index in 0..<count {
             guard let rawDict = CFArrayGetValueAtIndex(windowList, index) else { continue }
             let dict = unsafeBitCast(rawDict, to: CFDictionary.self)
-            guard let rawOwner = CFDictionaryGetValue(dict, ownerKey) else { continue }
-            let ownerPID = (unsafeBitCast(rawOwner, to: CFNumber.self) as NSNumber).int32Value
-            guard ownerPID == pid else { continue }
             guard let rawLayer = CFDictionaryGetValue(dict, layerKey) else { continue }
             let layer = (unsafeBitCast(rawLayer, to: CFNumber.self) as NSNumber).intValue
-            if layer == 0 {
-                return true
-            }
+            guard layer == 0,
+                  let rawOwner = CFDictionaryGetValue(dict, ownerKey) else { continue }
+            let ownerPID = (unsafeBitCast(rawOwner, to: CFNumber.self) as NSNumber).int32Value
+            pids.insert(ownerPID)
         }
-        return false
+        return pids
+    }
+
+    private static func hasOnScreenWindow(pid: pid_t) -> Bool {
+        onScreenRegularWindowPIDs().contains(pid)
     }
 
     private static func activateDirectly(_ app: NSRunningApplication) -> Bool {
@@ -222,7 +256,7 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
         let runningApp = runningApplication(matching: target)
         if let runningApp,
            runningApp.isFinishedLaunching,
-           runningApp.isHidden || Self.hasOnScreenWindow(pid: runningApp.processIdentifier) {
+           runningApp.isHidden || (runningApp.activationPolicy == .regular && Self.hasOnScreenWindow(pid: runningApp.processIdentifier)) {
             if runningApp.isHidden { _ = runningApp.unhide() }
             if Self.activateDirectly(runningApp) {
                 pendingResolvedTarget = Self.validIdentity(for: runningApp)
