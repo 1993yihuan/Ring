@@ -381,9 +381,13 @@ final class RingMaterialView: NSView {
     /// frequency the noise is per-pixel on a 400 pt canvas, so one seeded random pass with
     /// the same ceiling reproduces what it looks like: a barely visible texture.
     private func makeGrainPatternColor(scale: CGFloat) -> CGColor? {
-        guard let tile = Self.sharedGrainTile else { return nil }
+        Self.makeGrainPatternColor(scale: scale)
+    }
+
+    static func makeGrainPatternColor(scale: CGFloat) -> CGColor? {
+        guard let tile = sharedGrainTile else { return nil }
         let safeScale = max(scale, 1)
-        let pointSide = CGFloat(Self.grainTileSide) / safeScale
+        let pointSide = CGFloat(grainTileSide) / safeScale
         let patternImage = NSImage(cgImage: tile, size: NSSize(width: pointSide, height: pointSide))
         return NSColor(patternImage: patternImage).cgColor
     }

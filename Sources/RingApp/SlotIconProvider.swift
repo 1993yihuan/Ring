@@ -79,6 +79,11 @@ final class SlotIconProvider {
             _ = self.returnToPreviousAppIcon(size: size)
             for action in actions {
                 _ = self.icon(for: action, size: size)
+                if case .folder(let folder) = action {
+                    for item in folder.items {
+                        _ = self.icon(for: item.action, size: size)
+                    }
+                }
             }
         }
     }
@@ -103,6 +108,108 @@ final class SlotIconProvider {
             return icon(forWebURL: web, size: size)
         case .systemAction(.lockScreen):
             return lockScreenIcon(size: size)
+        case .folder(let folder):
+            return icon(for: folder, size: size)
+        }
+    }
+
+    func icon(for leafAction: LeafSlotAction, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
+        icon(for: leafAction.asSlotAction, size: size)
+    }
+
+    func icon(for folder: SlotFolder, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
+        let side = max(min(size.width, size.height), 16)
+        let previewItems = Array(folder.items.prefix(4))
+        let itemsSignature = previewItems.map { folderCacheKey(for: $0.action) }.joined(separator: "|")
+        let key = "folder:\(Int(side.rounded())):\(itemsSignature)" as NSString
+
+        cacheLock.lock()
+        if let cached = generatedIconCache.object(forKey: key) {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let cellSide = max((side - side * 0.28 - side * 0.08) / 2, 8)
+        let miniIcons = previewItems.map {
+            icon(for: $0.action, size: CGSize(width: cellSide * 2, height: cellSide * 2))
+        }
+
+        let targetSize = NSSize(width: side, height: side)
+        let image = NSImage(size: targetSize, flipped: false) { rect in
+            let insetRect = rect.insetBy(dx: side * 0.03, dy: side * 0.03)
+            let cornerRadius = insetRect.width * 0.24
+            let backgroundPath = NSBezierPath(roundedRect: insetRect, xRadius: cornerRadius, yRadius: cornerRadius)
+
+            let topColor = NSColor(srgbRed: 0xEA / 255, green: 0xE4 / 255, blue: 0xDB / 255, alpha: 0.94)
+            let bottomColor = NSColor(srgbRed: 0xD8 / 255, green: 0xD1 / 255, blue: 0xC6 / 255, alpha: 0.96)
+            NSGradient(starting: topColor, ending: bottomColor)?.draw(in: backgroundPath, angle: -90)
+
+            NSColor.white.withAlphaComponent(0.62).setStroke()
+            backgroundPath.lineWidth = max(1, side * 0.02)
+            backgroundPath.stroke()
+
+            let outerStroke = NSColor(srgbRed: 0xB7 / 255, green: 0xAF / 255, blue: 0xA4 / 255, alpha: 0.55)
+            outerStroke.setStroke()
+            backgroundPath.lineWidth = max(0.75, side * 0.015)
+            backgroundPath.stroke()
+
+            if miniIcons.isEmpty {
+                let symbolConfig = NSImage.SymbolConfiguration(pointSize: side * 0.44, weight: .medium)
+                if let symbol = NSImage(systemSymbolName: "folder", accessibilityDescription: folder.displayName)?
+                    .withSymbolConfiguration(symbolConfig) {
+                    let tinted = NSImage(size: symbol.size, flipped: false) { symRect in
+                        symbol.draw(in: symRect)
+                        NSColor(srgbRed: 0x6E / 255, green: 0x68 / 255, blue: 0x62 / 255, alpha: 0.85).set()
+                        symRect.fill(using: .sourceAtop)
+                        return true
+                    }
+                    let drawRect = NSRect(x: (rect.width - symbol.size.width) / 2,
+                                          y: (rect.height - symbol.size.height) / 2,
+                                          width: symbol.size.width,
+                                          height: symbol.size.height)
+                    tinted.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+                }
+                return true
+            }
+
+            let padding = side * 0.14
+            let gap = side * 0.08
+            let itemSide = (side - padding * 2 - gap) / 2
+            let origins: [CGPoint] = [
+                CGPoint(x: padding, y: side - padding - itemSide),
+                CGPoint(x: padding + itemSide + gap, y: side - padding - itemSide),
+                CGPoint(x: padding, y: padding),
+                CGPoint(x: padding + itemSide + gap, y: padding)
+            ]
+
+            for (index, miniIcon) in miniIcons.enumerated() where origins.indices.contains(index) {
+                let cellRect = NSRect(origin: origins[index], size: CGSize(width: itemSide, height: itemSide))
+                NSGraphicsContext.saveGraphicsState()
+                let clipPath = NSBezierPath(roundedRect: cellRect, xRadius: itemSide * 0.24, yRadius: itemSide * 0.24)
+                clipPath.addClip()
+                miniIcon.draw(in: cellRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            return true
+        }
+
+        cacheLock.lock()
+        generatedIconCache.setObject(image, forKey: key)
+        cacheLock.unlock()
+        return image
+    }
+
+    private func folderCacheKey(for action: LeafSlotAction) -> String {
+        switch action {
+        case .app(let app):
+            return "a:\(app.bundleIdentifier ?? app.path)"
+        case .webURL(let web):
+            return "w:\(web.cachedIconFileName ?? web.urlString)"
+        case .file(let file):
+            return "f:\(file.path)"
+        case .systemAction(let kind):
+            return "s:\(kind.rawValue)"
         }
     }
 

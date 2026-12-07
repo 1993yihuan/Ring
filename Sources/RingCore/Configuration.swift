@@ -59,7 +59,7 @@ public enum SystemActionKind: String, Codable, Sendable, Equatable, CaseIterable
     }
 }
 
-public enum SlotAction: Codable, Sendable, Equatable {
+public enum LeafSlotAction: Codable, Sendable, Equatable {
     case app(AppReference)
     case webURL(WebURLReference)
     case file(FileReference)
@@ -75,6 +75,34 @@ public enum SlotAction: Codable, Sendable, Equatable {
             return reference.displayName
         case .systemAction(let kind):
             return kind.defaultDisplayName
+        }
+    }
+
+    public var asSlotAction: SlotAction {
+        switch self {
+        case .app(let reference):
+            return .app(reference)
+        case .webURL(let reference):
+            return .webURL(reference)
+        case .file(let reference):
+            return .file(reference)
+        case .systemAction(let kind):
+            return .systemAction(kind)
+        }
+    }
+
+    public init?(slotAction: SlotAction) {
+        switch slotAction {
+        case .app(let reference):
+            self = .app(reference)
+        case .webURL(let reference):
+            self = .webURL(reference)
+        case .file(let reference):
+            self = .file(reference)
+        case .systemAction(let kind):
+            self = .systemAction(kind)
+        case .folder:
+            return nil
         }
     }
 
@@ -123,6 +151,120 @@ public enum SlotAction: Codable, Sendable, Equatable {
         case .systemAction(let kind):
             try container.encode(ActionType.systemAction, forKey: .type)
             try container.encode(kind, forKey: .systemAction)
+        }
+    }
+}
+
+public struct FolderItem: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var action: LeafSlotAction
+
+    public init(id: UUID = UUID(), action: LeafSlotAction) {
+        self.id = id
+        self.action = action
+    }
+
+    public var displayName: String {
+        action.displayName
+    }
+}
+
+public struct SlotFolder: Codable, Sendable, Equatable, Identifiable {
+    public static let maxItemCount = 6
+
+    public var id: UUID
+    public var name: String
+    public var items: [FolderItem]
+
+    public init(id: UUID = UUID(), name: String, items: [FolderItem] = []) {
+        self.id = id
+        self.name = name
+        self.items = items
+    }
+
+    public var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var displayName: String {
+        trimmedName.isEmpty ? "文件夹" : trimmedName
+    }
+}
+
+public enum SlotAction: Codable, Sendable, Equatable {
+    case app(AppReference)
+    case webURL(WebURLReference)
+    case file(FileReference)
+    case systemAction(SystemActionKind)
+    case folder(SlotFolder)
+
+    public var displayName: String {
+        switch self {
+        case .app(let reference):
+            return reference.displayName
+        case .webURL(let reference):
+            return reference.displayName
+        case .file(let reference):
+            return reference.displayName
+        case .systemAction(let kind):
+            return kind.defaultDisplayName
+        case .folder(let folder):
+            return folder.displayName
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case app
+        case webURL
+        case file
+        case systemAction
+        case folder
+    }
+
+    private enum ActionType: String, Codable {
+        case app
+        case webURL
+        case file
+        case systemAction
+        case folder
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(ActionType.self, forKey: .type)
+        switch type {
+        case .app:
+            self = .app(try container.decode(AppReference.self, forKey: .app))
+        case .webURL:
+            self = .webURL(try container.decode(WebURLReference.self, forKey: .webURL))
+        case .file:
+            self = .file(try container.decode(FileReference.self, forKey: .file))
+        case .systemAction:
+            self = .systemAction(try container.decode(SystemActionKind.self, forKey: .systemAction))
+        case .folder:
+            self = .folder(try container.decode(SlotFolder.self, forKey: .folder))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .app(let reference):
+            try container.encode(ActionType.app, forKey: .type)
+            try container.encode(reference, forKey: .app)
+        case .webURL(let reference):
+            try container.encode(ActionType.webURL, forKey: .type)
+            try container.encode(reference, forKey: .webURL)
+        case .file(let reference):
+            try container.encode(ActionType.file, forKey: .type)
+            try container.encode(reference, forKey: .file)
+        case .systemAction(let kind):
+            try container.encode(ActionType.systemAction, forKey: .type)
+            try container.encode(kind, forKey: .systemAction)
+        case .folder(let folder):
+            try container.encode(ActionType.folder, forKey: .type)
+            try container.encode(folder, forKey: .folder)
         }
     }
 }
@@ -318,29 +460,49 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                 throw ConfigurationError.duplicateSlotID(slot.id)
             }
             guard let action = slot.action else { continue }
-            switch action {
-            case .app(let app):
-                if app.path.isEmpty { throw ConfigurationError.invalidReference("路径为空") }
-                if app.displayName.isEmpty { throw ConfigurationError.invalidReference("名称为空") }
-            case .webURL(let web):
-                if web.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    throw ConfigurationError.invalidReference("网址名称为空")
+            if let leaf = LeafSlotAction(slotAction: action) {
+                try Self.validateLeafAction(leaf)
+            } else if case .folder(let folder) = action {
+                if folder.trimmedName.isEmpty {
+                    throw ConfigurationError.invalidReference("文件夹名称为空")
                 }
-                if case .invalid(let reason) = WebURLValidator.validate(web.urlString) {
-                    throw ConfigurationError.invalidReference(reason)
+                if folder.items.count > SlotFolder.maxItemCount {
+                    throw ConfigurationError.invalidReference("文件夹项目数量不能超过 \(SlotFolder.maxItemCount) 项")
                 }
-                if let browser = web.preferredBrowser,
-                   browser.path.isEmpty || browser.displayName.isEmpty {
-                    throw ConfigurationError.invalidReference("指定浏览器无效")
+                var seenItemIDs = Set<UUID>()
+                for item in folder.items {
+                    guard seenItemIDs.insert(item.id).inserted else {
+                        throw ConfigurationError.duplicateSlotID(item.id)
+                    }
+                    try Self.validateLeafAction(item.action)
                 }
-            case .file(let file):
-                if file.path.isEmpty { throw ConfigurationError.invalidReference("文件路径为空") }
-                if file.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    throw ConfigurationError.invalidReference("文件名称为空")
-                }
-            case .systemAction:
-                break
             }
+        }
+    }
+
+    private static func validateLeafAction(_ action: LeafSlotAction) throws {
+        switch action {
+        case .app(let app):
+            if app.path.isEmpty { throw ConfigurationError.invalidReference("路径为空") }
+            if app.displayName.isEmpty { throw ConfigurationError.invalidReference("名称为空") }
+        case .webURL(let web):
+            if web.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw ConfigurationError.invalidReference("网址名称为空")
+            }
+            if case .invalid(let reason) = WebURLValidator.validate(web.urlString) {
+                throw ConfigurationError.invalidReference(reason)
+            }
+            if let browser = web.preferredBrowser,
+               browser.path.isEmpty || browser.displayName.isEmpty {
+                throw ConfigurationError.invalidReference("指定浏览器无效")
+            }
+        case .file(let file):
+            if file.path.isEmpty { throw ConfigurationError.invalidReference("文件路径为空") }
+            if file.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw ConfigurationError.invalidReference("文件名称为空")
+            }
+        case .systemAction:
+            break
         }
     }
 

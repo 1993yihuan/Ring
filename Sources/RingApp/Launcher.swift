@@ -51,7 +51,7 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
             }
             let bundle = Bundle(url: appURL)
             return LaunchTargetIdentity(bundleIdentifier: bundle?.bundleIdentifier, bundlePath: appURL.path)
-        case .systemAction:
+        case .systemAction, .folder:
             return nil
         }
     }

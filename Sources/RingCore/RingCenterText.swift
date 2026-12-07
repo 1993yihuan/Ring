@@ -100,4 +100,34 @@ public enum RingCenter {
             return RingCenterText(title: name, action: nil)
         }
     }
+
+    /// Copy shown in the ring center when hovering a folder slot in the main ring band.
+    public static func folderText(name: String,
+                                  itemCount: Int,
+                                  showCenterLabel: Bool = true) -> RingCenterText {
+        guard showCenterLabel else {
+            return RingCenterText(title: nil, action: nil)
+        }
+        let resolvedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = resolvedName.isEmpty ? "文件夹" : resolvedName
+        let subtitle = itemCount > 0 ? "\(itemCount) 项 · 向外滑选" : "空文件夹"
+        return RingCenterText(title: title, action: subtitle)
+    }
+
+    /// Copy shown in the ring center when hovering a focused child item in the outer sub-arc.
+    public static func subArcItemText(name: String,
+                                      mode: RingInputMode,
+                                      showCenterLabel: Bool = true,
+                                      hoverTitle: String? = nil) -> RingCenterText {
+        guard showCenterLabel else {
+            return RingCenterText(title: nil, action: nil)
+        }
+        let preferred = hoverTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = (preferred?.isEmpty == false) ? preferred! : name
+        guard !resolved.isEmpty else {
+            return RingCenterText(title: nil, action: nil)
+        }
+        let actionCopy = mode == .holdToLaunch ? "松手启动" : "点击启动"
+        return RingCenterText(title: resolved, action: actionCopy)
+    }
 }

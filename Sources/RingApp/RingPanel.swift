@@ -207,6 +207,13 @@ final class RingView: NSView {
     /// The whole pointer decision, pushed by the coordinator: the highlight and the
     /// centre copy are two facts of one value, so the view cannot pair a name with the
     /// wrong verb.
+    var overrideCenterText: RingCenterText? {
+        didSet {
+            guard oldValue != overrideCenterText else { return }
+            syncCenterText()
+        }
+    }
+
     var decision: RingPointerDecision? {
         didSet {
             guard oldValue != decision else { return }
@@ -348,6 +355,7 @@ final class RingView: NSView {
         self.itemHoverTitles = items.map(\.hoverTitle)
         self.mode = mode
         self.showCenterLabel = showCenterLabel
+        self.overrideCenterText = nil
         self.decision = decision
         if !canReuseIcons {
             rebuildIcons()
@@ -386,6 +394,14 @@ final class RingView: NSView {
     }
 
     private func syncCenterText() {
+        if let overrideCenterText {
+            guard showCenterLabel else {
+                centerView.text = nil
+                return
+            }
+            centerView.text = (overrideCenterText.title == nil && overrideCenterText.action == nil) ? nil : overrideCenterText
+            return
+        }
         guard let decision else {
             centerView.text = nil
             return

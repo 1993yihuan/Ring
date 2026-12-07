@@ -83,6 +83,14 @@ public final class PreviousAppTracker {
         return previous
     }
 
+    /// Resolves whether selecting a sub-arc leaf `action` while `frontmost` is active should
+    /// return to `previous`.
+    public func returnTarget(forLeaf action: LeafSlotAction,
+                             frontmost: RunningAppIdentity?,
+                             isEnabled: Bool) -> RunningAppIdentity? {
+        returnTarget(for: action.asSlotAction, frontmost: frontmost, isEnabled: isEnabled)
+    }
+
     public static func centerReturnLabel(for target: RunningAppIdentity) -> String {
         let name = target.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "返回上一个应用" : "返回 \(name)"

@@ -65,11 +65,18 @@ struct SlotRingPreview: View {
 
     private func primaryButtonTitle(for action: SlotAction) -> String {
         switch action {
-        case .webURL, .file:
+        case .webURL, .file, .folder:
             return "编辑"
         case .app, .systemAction:
             return "更换"
         }
+    }
+
+    private func centerSummary(for action: SlotAction) -> String {
+        if case .folder(let folder) = action {
+            return "\(folder.displayName) · \(folder.items.count) 项"
+        }
+        return action.displayName
     }
 
     var body: some View {
@@ -106,7 +113,7 @@ struct SlotRingPreview: View {
                     .frame(height: 16)
                     .padding(.bottom, 2)
 
-                Text(selected.action.displayName)
+                Text(centerSummary(for: selected.action))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(HTMLSpecs.textColor)
                     .lineLimit(1)

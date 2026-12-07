@@ -104,6 +104,23 @@ public final class RingSession {
         }
     }
 
+    /// Transitions a visible ring session directly into launching a leaf action selected from a
+    /// concentric outer-arc folder.
+    public func click(leafAction: LeafSlotAction, slotID: UUID) -> SlotClickOutcome {
+        switch phase {
+        case .hidden:
+            return .ignored
+        case .launching:
+            return .busy
+        case .visible:
+            launchGeneration &+= 1
+            let request = LaunchRequest(slotID: slotID, action: leafAction.asSlotAction)
+            phase = .launching(request.slotID)
+            launchCount += 1
+            return .launch(request)
+        }
+    }
+
     /// Settles only the matching in-flight launch generation so a late callback from an earlier
     /// launch cannot dismiss a newly opened ring or a subsequent launch.
     @discardableResult

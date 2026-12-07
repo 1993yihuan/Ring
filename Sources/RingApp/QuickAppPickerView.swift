@@ -11,23 +11,7 @@ struct PickerTarget: Identifiable, Equatable {
     var id: UUID { slotID }
 }
 
-private enum PickerTab: String, CaseIterable, Identifiable {
-    case apps
-    case webURL
-    case shortcut
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .apps: return "应用"
-        case .webURL: return "网址"
-        case .shortcut: return "快捷功能"
-        }
-    }
-}
-
-/// Unified 3-tab slot action picker ("应用" | "网址" | "快捷功能").
+/// Unified 4-tab slot action picker ("应用" | "网址" | "快捷功能" | "文件夹").
 /// Preserves the 520pt Spotlight-style light card aesthetic and full keyboard/IME support.
 struct QuickAppPickerView: View {
     let target: PickerTarget
@@ -63,6 +47,11 @@ struct QuickAppPickerView: View {
     @State private var shortcutError: String?
     @State private var isChooseFileHovered: Bool = false
     @State private var isLockScreenHovered: Bool = false
+
+    // Folder tab state
+    @State private var folderID: UUID = UUID()
+    @State private var folderName: String = ""
+    @State private var folderItems: [FolderItem] = []
 
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isURLFieldFocused: Bool
@@ -115,6 +104,12 @@ struct QuickAppPickerView: View {
         case .systemAction:
             self._selectedTab = State(initialValue: .shortcut)
             self._urlForm = State(initialValue: WebURLFormState())
+        case .folder(let folder):
+            self._selectedTab = State(initialValue: .folder)
+            self._urlForm = State(initialValue: WebURLFormState())
+            self._folderID = State(initialValue: folder.id)
+            self._folderName = State(initialValue: folder.name)
+            self._folderItems = State(initialValue: folder.items)
         case .app, .none:
             self._selectedTab = State(initialValue: .apps)
             self._urlForm = State(initialValue: WebURLFormState())
@@ -139,6 +134,17 @@ struct QuickAppPickerView: View {
                 webURLTabContent
             case .shortcut:
                 shortcutTabContent
+            case .folder:
+                FolderPickerTabView(iconProvider: iconProvider,
+                                    allCandidates: allCandidates,
+                                    folderID: $folderID,
+                                    folderName: $folderName,
+                                    folderItems: $folderItems,
+                                    onSave: { folder in
+                                        removeMonitor()
+                                        onSelectAction(.folder(folder))
+                                    },
+                                    onCancel: { closePicker() })
             }
         }
         .padding(1)
@@ -182,7 +188,7 @@ struct QuickAppPickerView: View {
                 isSearchFocused = true
             case .webURL:
                 isURLFieldFocused = true
-            case .shortcut:
+            case .shortcut, .folder:
                 isSearchFocused = false
                 isURLFieldFocused = false
             }
@@ -976,30 +982,19 @@ struct QuickAppPickerView: View {
 
     private func chooseFileOrFolder() {
         shortcutError = nil
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.treatsFilePackagesAsDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        // If user selected a .app bundle, convert cleanly into an .app slot.
-        if url.pathExtension.lowercased() == "app" {
-            let bundle = Bundle(url: url)
-            let appRef = AppReference(bundleIdentifier: bundle?.bundleIdentifier,
-                                      displayName: FileManager.default.displayName(atPath: url.path),
-                                      path: url.path)
+        guard let leaf = SlotFilePicker.pickLeafAction() else { return }
+        switch leaf {
+        case .app(let appRef):
             removeMonitor()
             onSelectAction(.app(appRef))
-            return
+        case .file(let fileRef):
+            selectedFilePath = fileRef.path
+            selectedFileIsDirectory = fileRef.isDirectory
+            fileDisplayName = fileRef.displayName
+            fileBookmarkData = fileRef.bookmarkData
+        case .webURL, .systemAction:
+            break
         }
-
-        var isDirObj: ObjCBool = false
-        FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirObj)
-        selectedFilePath = url.path
-        selectedFileIsDirectory = isDirObj.boolValue
-        fileDisplayName = FileManager.default.displayName(atPath: url.path)
-        fileBookmarkData = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
     private func saveFileShortcut() {
@@ -1089,43 +1084,30 @@ struct QuickAppPickerView: View {
                 return event
             }
 
-            if event.keyCode == 123 {
-                let count = filteredCandidates.count
-                if count > 0 {
-                    selectedIndex = max(selectedIndex - 1, 0)
-                }
+            let count = filteredCandidates.count
+            switch event.keyCode {
+            case 123 where count > 0:
+                selectedIndex = max(selectedIndex - 1, 0)
                 return nil
-            }
-            if event.keyCode == 124 {
-                let count = filteredCandidates.count
-                if count > 0 {
-                    selectedIndex = min(selectedIndex + 1, count - 1)
-                }
+            case 124 where count > 0:
+                selectedIndex = min(selectedIndex + 1, count - 1)
                 return nil
-            }
-            if event.keyCode == 125 {
-                let count = filteredCandidates.count
-                if count > 0 {
-                    selectedIndex = min(selectedIndex + Self.gridColumnCount, count - 1)
-                }
+            case 125 where count > 0:
+                selectedIndex = min(selectedIndex + Self.gridColumnCount, count - 1)
                 return nil
-            }
-            if event.keyCode == 126 {
-                let count = filteredCandidates.count
-                if count > 0 {
-                    selectedIndex = max(selectedIndex - Self.gridColumnCount, 0)
-                }
+            case 126 where count > 0:
+                selectedIndex = max(selectedIndex - Self.gridColumnCount, 0)
                 return nil
-            }
-            if event.keyCode == 36 || event.keyCode == 76 {
+            case 36, 76:
                 if filteredCandidates.indices.contains(selectedIndex) {
                     let chosen = filteredCandidates[selectedIndex]
                     removeMonitor()
                     onSelectAction(.app(chosen.toAppReference()))
                 }
                 return nil
+            default:
+                return event
             }
-            return event
         }
     }
 

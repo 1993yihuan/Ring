@@ -77,6 +77,12 @@ public final class SlotActionDispatcher {
             } else {
                 completion(nil)
             }
+        case .folder:
+            completion(nil)
         }
+    }
+
+    public func open(leafAction: LeafSlotAction, completion: @escaping (String?) -> Void) {
+        open(leafAction.asSlotAction, completion: completion)
     }
 }

@@ -12,18 +12,24 @@ struct SystemHapticFeedbackPerformer: RingHapticFeedbackPerforming {
 }
 
 final class AppCoordinator: NSObject, NSApplicationDelegate {
-    private let monitor = OptionPollingMonitor()
-    private let launcher = Launcher()
+    let monitor = OptionPollingMonitor()
+    let launcher = Launcher()
     /// The trigger: the saved choice, the sampler's target and the registered chord.
-    private var trigger: TriggerController?
+    var trigger: TriggerController?
     private let hotKey = HotKeyMonitor()
-    private var recognizer = OptionDoubleTapRecognizer()
+    var recognizer = OptionDoubleTapRecognizer()
     let session = RingSession()
-    private var hapticTracker = RingHapticFeedbackState()
-    private let hapticPerformer: any RingHapticFeedbackPerforming
-    private let panel = RingPanel()
-    private let overlay = RingOverlayPanel()
+    var hapticTracker = RingHapticFeedbackState()
+    let hapticPerformer: any RingHapticFeedbackPerforming
+    let panel = RingPanel()
+    let overlay = RingOverlayPanel()
     private var overlayView: RingOverlayView?
+    let subArcPanel = RingSubArcPanel()
+    var subArcView: RingSubArcView?
+    var subArcState = RingSubArcState.collapsed
+    var subArcDebounceWorkItem: DispatchWorkItem?
+    var latestPointerScreenLocation: CGPoint?
+    var activeFrontmostIdentity: RunningAppIdentity?
     /// The screen the ring was opened on: the only place a click may launch or cancel.
     var activeScreenFrame: CGRect?
     /// Which entry opened the ring. The Option gesture releases to launch; the menu entry
@@ -33,8 +39,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// stays until then so that release cannot reach the app behind it.
     private var keepingOverlayForRelease = false
     private let panelContainer = NSView()
-    private let materialView = RingMaterialView(frame: .zero)
-    private var ringView: RingView?
+    let materialView = RingMaterialView(frame: .zero)
+    var ringView: RingView?
     private lazy var settingsController = SettingsWindowController(
         storeProvider: { [weak self] in self?.store },
         configProvider: { [weak self] in self?.session.config ?? .empty() },
@@ -54,20 +60,20 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// button hands a right click to no menu of its own, so Ring has to open it here.
     private var statusRightClickMonitor: Any?
     private var store: SlotStore?
-    private var iconProvider: SlotIconProvider?
-    private var dataDirectory: URL?
+    var iconProvider: SlotIconProvider?
+    var dataDirectory: URL?
     /// The panel's own entrance and exit, with the generation that tells an old completion
     /// from the round now on screen.
     private var launch = RingLaunchState()
     /// Entrance timing captured when the active ring opens so entrance/exit stay paired.
     private var activeLaunchMilliseconds: Int = LauncherConfiguration.defaultEntranceDurationMilliseconds
-    private lazy var previousAppTracker = PreviousAppTracker(
+    lazy var previousAppTracker = PreviousAppTracker(
         ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
         ownBundleIdentifier: Bundle.main.bundleIdentifier
     )
     /// Per-slot return target resolved once when the ring opens so hover visuals and release action match.
-    private var activeReturnTargets: [RunningAppIdentity?] = []
-    private lazy var foregroundGuard = LaunchForegroundGuard(
+    var activeReturnTargets: [RunningAppIdentity?] = []
+    lazy var foregroundGuard = LaunchForegroundGuard(
         ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
         ownBundleIdentifier: Bundle.main.bundleIdentifier
     )
@@ -85,7 +91,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     /// Read on every use, so a preference changed while Ring runs applies to the next round
     /// (and to the animation already on screen, via the workspace notification).
-    private var reduceMotion: Bool {
+    var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
@@ -483,6 +489,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     func presentPanel(geometry: RingGeometry, initialMouse: CGPoint? = nil) {
+        resetSubArcSession()
         let view = ringView ?? RingView(frame: .zero)
         let resolver = iconProvider ?? SlotIconProvider(
             dataDirectory: dataDirectory ?? FileManager.default.homeDirectoryForCurrentUser
@@ -541,6 +548,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                      mode: inputMode,
                      showCenterLabel: session.config.showCenterLabelOnHover,
                      decision: initialDecision)
+        syncSubArcInitialPointer(initialDecision: initialDecision, initialMouse: initialMouse)
         let opening = launch.opening()
         if case .playEntrance(let generation) = opening {
             if let container = panelContainer.layer { RingLaunchLayerDriver.resetLayer(container) }
@@ -648,19 +656,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// overlay's newer position (or the other way round).
     func pointerMoved(to point: CGPoint, from source: RingPointerSource) {
         guard RingPointerRouting.acceptsMove(from: source, mode: inputMode, ringVisible: session.isVisible),
-              let decision = currentDecision(at: point) else { return }
-        show(decision: decision)
-        if hapticTracker.handlePointerUpdate(decision: decision,
-                                             slots: session.slots,
-                                             isRingVisible: session.isVisible,
-                                             isEnabled: session.config.hapticFeedbackEnabled) {
-            hapticPerformer.performAlignmentFeedback()
-        }
+              let geometry = ringView?.geometry else { return }
+        handlePointerMoveWithSubArc(at: point, geometry: geometry)
     }
 
     /// The highlight lives in two views: the icon that grows and the wash on the band. One
     /// call moves both, so they can never point at different slots.
-    private func show(decision: RingPointerDecision?) {
+    func show(decision: RingPointerDecision?) {
         if decision == nil {
             hapticTracker.reset()
         }
@@ -671,20 +673,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// The release decides from where the release happened. An unknown position can only
     /// cancel: a launch is never inferred from a stale highlight.
     func releaseSelection(at point: CGPoint) {
-        // The release point was captured with the release event; without a ring to judge
-        // it against there is nothing to launch. The ring's own circle and centre decide —
-        // the gesture is not clipped to the screen the ring was opened on.
-        guard let geometry = ringView?.geometry else {
-            cancelRing()
-            return
-        }
-        let filled = session.filledSlots
-        switch RingPointer.holdSelection(point, geometry: geometry, filled: filled).action {
-        case .launch(let index):
-            selectSlot(index)
-        case .cancel, .otherScreen:
-            cancelRing()
-        }
+        resolveAndExecuteRelease(at: point, keepOverlayForRelease: false)
     }
 
     /// A left press while the gesture is holding consumes the hold immediately using the click's
@@ -697,18 +686,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         recognizer.reset()
         trigger?.hotKeyCancelled(awaitingRelease: true)
         syncCombinationProbe()
-        guard let geometry = ringView?.geometry else {
-            session.cancel()
-            hidePanel(keepOverlayForRelease: true)
-            return
-        }
-        switch RingPointer.holdClickSelection(point, geometry: geometry, filled: session.filledSlots).action {
-        case .launch(let index):
-            selectSlot(index, keepOverlayForRelease: true)
-        case .cancel, .otherScreen:
-            session.cancel()
-            hidePanel(keepOverlayForRelease: true)
-        }
+        resolveAndExecuteRelease(at: point, keepOverlayForRelease: true)
     }
 
     /// Right or other mouse press while holding always cancels without launching, keeping the
@@ -759,18 +737,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             cancelRing()
             return
         }
-        guard let decision = currentDecision(at: point) else { return }
-        switch decision.action {
-        case .launch(let index):
-            selectSlot(index)
-        case .cancel:
-            cancelRing()
-        case .otherScreen:
-            break
-        }
+        resolveAndExecuteRelease(at: point, keepOverlayForRelease: false)
     }
 
-    private func currentDecision(at point: CGPoint) -> RingPointerDecision? {
+    func currentDecision(at point: CGPoint) -> RingPointerDecision? {
         guard let geometry = ringView?.geometry else { return nil }
         return RingPointer.decision(at: point,
                                     mode: inputMode,
@@ -788,11 +758,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// here would drop a highlight that the release would still act on.
     func pointerExitedOverlay() {
         guard inputMode == .angularClick else { return }
+        resetSubArcSession()
         clearHighlight()
     }
 
     private func resolvedReturnTargets(for slots: [Slot]) -> [RunningAppIdentity?] {
         let frontmost = NSWorkspace.shared.frontmostApplication.map(RunningAppIdentity.init(runningApplication:))
+        activeFrontmostIdentity = frontmost
         if let frontmost {
             previousAppTracker.recordActivation(frontmost)
         }
@@ -811,57 +783,63 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func selectSlot(_ index: Int, keepOverlayForRelease: Bool = false) {
+    func selectSlot(_ index: Int, keepOverlayForRelease: Bool = false) {
         let returnTarget = activeReturnTargets.indices.contains(index) ? activeReturnTargets[index] : nil
         switch session.click(slot: index) {
         case .launch(let request):
-            let launchGeneration = session.launchGeneration
-            let launchTarget = launcher.targetIdentity(for: request.action, returnTarget: returnTarget)
-            foregroundGuard.beginLaunch(generation: launchGeneration,
-                                        target: launchTarget,
-                                        at: now(),
-                                        isStillInitializing: launcher.makeInitializationChecker())
-            syncForegroundGuardRefreshTimer()
-            hidePanel(keepOverlayForRelease: keepOverlayForRelease)
-            let completeLaunch: (LaunchTargetIdentity?, String?) -> Void = { [weak self] resolvedTarget, error in
-                guard let self else { return }
-                let timestamp = self.now()
-                let isCurrent = self.session.launchFinished(generation: launchGeneration, error: error)
-                let guardDecision = self.foregroundGuard.launchDidComplete(
-                    generation: launchGeneration,
-                    resolvedTarget: resolvedTarget,
-                    error: error,
-                    at: timestamp,
-                    isStillInitializing: self.launcher.makeInitializationChecker())
-                self.applyForegroundGuardDecision(guardDecision, at: timestamp)
-                self.syncForegroundGuardRefreshTimer()
-                if let error {
-                    NSLog("Ring: %@", error)
-                    if isCurrent && !self.session.isVisible {
-                        self.presentErrorAlert(error)
-                    }
-                }
-            }
-            if let returnTarget {
-                launcher.activateRunningApplication(returnTarget, fallbackAction: request.action, completion: completeLaunch)
-                return
-            }
-            if case .systemAction(.lockScreen) = request.action {
-                recognizer.reset()
-                foregroundGuard.clearAll()
-                syncForegroundGuardRefreshTimer()
-                trigger?.hotKeyCancelled()
-                syncCombinationProbe()
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.launcher.launch(request.action, completion: completeLaunch)
-                }
-                return
-            }
-            launcher.launch(request.action, completion: completeLaunch)
+            executeLaunch(request, returnTarget: returnTarget, keepOverlayForRelease: keepOverlayForRelease)
         case .emptySlot, .busy, .ignored:
             hidePanel(keepOverlayForRelease: keepOverlayForRelease)
         }
+    }
+
+    func executeLaunch(_ request: LaunchRequest,
+                       returnTarget: RunningAppIdentity?,
+                       keepOverlayForRelease: Bool) {
+        let launchGeneration = session.launchGeneration
+        let launchTarget = launcher.targetIdentity(for: request.action, returnTarget: returnTarget)
+        foregroundGuard.beginLaunch(generation: launchGeneration,
+                                    target: launchTarget,
+                                    at: now(),
+                                    isStillInitializing: launcher.makeInitializationChecker())
+        syncForegroundGuardRefreshTimer()
+        hidePanel(keepOverlayForRelease: keepOverlayForRelease)
+        let completeLaunch: (LaunchTargetIdentity?, String?) -> Void = { [weak self] resolvedTarget, error in
+            guard let self else { return }
+            let timestamp = self.now()
+            let isCurrent = self.session.launchFinished(generation: launchGeneration, error: error)
+            let guardDecision = self.foregroundGuard.launchDidComplete(
+                generation: launchGeneration,
+                resolvedTarget: resolvedTarget,
+                error: error,
+                at: timestamp,
+                isStillInitializing: self.launcher.makeInitializationChecker())
+            self.applyForegroundGuardDecision(guardDecision, at: timestamp)
+            self.syncForegroundGuardRefreshTimer()
+            if let error {
+                NSLog("Ring: %@", error)
+                if isCurrent && !self.session.isVisible {
+                    self.presentErrorAlert(error)
+                }
+            }
+        }
+        if let returnTarget {
+            launcher.activateRunningApplication(returnTarget, fallbackAction: request.action, completion: completeLaunch)
+            return
+        }
+        if case .systemAction(.lockScreen) = request.action {
+            recognizer.reset()
+            foregroundGuard.clearAll()
+            syncForegroundGuardRefreshTimer()
+            trigger?.hotKeyCancelled()
+            syncCombinationProbe()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.launcher.launch(request.action, completion: completeLaunch)
+            }
+            return
+        }
+        launcher.launch(request.action, completion: completeLaunch)
     }
 
     private func applyForegroundGuardDecision(_ decision: LaunchForegroundGuard.CompletionDecision,
@@ -915,7 +893,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         syncCombinationProbe()
     }
 
-    private func hidePanel(keepOverlayForRelease: Bool = false) {
+    func hidePanel(keepOverlayForRelease: Bool = false) {
+        resetSubArcSession()
         if !keepOverlayForRelease {
             // The overlay goes at once so no click is caught; the plate fades out on its own.
             overlay.orderOut(nil)
@@ -924,6 +903,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         show(decision: nil)
         activeScreenFrame = nil
         activeReturnTargets = []
+        activeFrontmostIdentity = nil
         keepingOverlayForRelease = keepOverlayForRelease
         // Global pointer tracking exists only to follow the gesture across displays.
         monitor.forwardsPointerMoves = false
