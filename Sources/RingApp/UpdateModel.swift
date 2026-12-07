@@ -7,7 +7,8 @@ import RingCore
 protocol UpdateServicing: AnyObject {
     /// Whether the app should quit once an install has been handed to the helper.
     var quitsAfterInstall: Bool { get }
-    func fetchReleases(completion: @escaping (Result<[ReleaseInfo], UpdateFailure>) -> Void)
+    func fetchReleases(ifNoneMatch etag: String?,
+                       completion: @escaping (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void)
     /// Downloads, verifies and extracts. Returns a canceller while it is running.
     func prepare(_ candidate: UpdateCandidate,
                  progress: @escaping (Double) -> Void,
@@ -44,8 +45,9 @@ final class LiveUpdateService: UpdateServicing {
     /// Where downloads and staging live; exposed so a test can prove it is not the shared temp.
     var workRootURL: URL { workRoot }
 
-    func fetchReleases(completion: @escaping (Result<[ReleaseInfo], UpdateFailure>) -> Void) {
-        client.fetchReleases(completion: completion)
+    func fetchReleases(ifNoneMatch etag: String?,
+                       completion: @escaping (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void) {
+        client.fetchReleases(ifNoneMatch: etag, completion: completion)
     }
 
     func prepare(_ candidate: UpdateCandidate,
@@ -108,7 +110,14 @@ final class UpdateModel: ObservableObject {
         case failed(String)
     }
 
+    enum BackgroundCheckResult {
+        case modified(UpdateCheckOutcome, etag: String?)
+        case notModified(etag: String?)
+        case superseded
+    }
+
     @Published private(set) var phase: Phase = .idle
+    var onManualCheckCompleted: ((Result<(UpdateCheckOutcome, String?), UpdateFailure>) -> Void)?
     /// Exactly what the running bundle reports, shown as it is.
     let currentVersionText: String
     let currentVersion: SemanticVersion?
@@ -144,29 +153,92 @@ final class UpdateModel: ObservableObject {
     func check() {
         guard !isBusy else { return }
         guard let current = currentVersion else {
-            phase = .failed("当前版本号无法识别（\(currentVersionText)），已停止检查")
+            let message = "当前版本号无法识别（\(currentVersionText)），已停止检查"
+            phase = .failed(message)
+            onManualCheckCompleted?(.failure(.downloadFailed(message)))
             return
         }
         phase = .checking
         checkToken += 1
         let token = checkToken
-        service.fetchReleases { [weak self] result in
+        service.fetchReleases(ifNoneMatch: nil) { [weak self] result in
             Task { @MainActor in
                 guard let self, token == self.checkToken else { return }
                 switch result {
                 case .failure(let failure):
                     self.phase = .failed(failure.description)
-                case .success(let releases):
+                    self.onManualCheckCompleted?(.failure(failure))
+                case .success(.notModified):
+                    let failure = UpdateFailure.downloadFailed("GitHub 未返回版本列表")
+                    self.phase = .failed(failure.description)
+                    self.onManualCheckCompleted?(.failure(failure))
+                case .success(.modified(let releases, let etag)):
                     switch UpdatePolicy.select(current: current, releases: releases) {
                     case .failure(let failure):
                         self.phase = .failed(failure.description)
+                        self.onManualCheckCompleted?(.failure(failure))
                     case .success(.upToDate(let version)):
                         self.phase = .upToDate(version)
+                        self.onManualCheckCompleted?(.success((.upToDate(current: version), etag)))
                     case .success(.available(let candidate)):
                         self.phase = .available(candidate)
+                        self.onManualCheckCompleted?(.success((.available(candidate), etag)))
                     }
                 }
             }
+        }
+    }
+
+    func performBackgroundCheck(ifNoneMatch etag: String?,
+                                completion: @escaping (Result<BackgroundCheckResult, UpdateFailure>) -> Void) {
+        guard !isBusy, let current = currentVersion else {
+            completion(.success(.superseded))
+            return
+        }
+        let token = checkToken
+        service.fetchReleases(ifNoneMatch: etag) { [weak self] result in
+            Task { @MainActor in
+                guard let self else {
+                    completion(.success(.superseded))
+                    return
+                }
+                // Manual check or active download/install supersedes any in-flight background poll.
+                guard token == self.checkToken, !self.isBusy else {
+                    completion(.success(.superseded))
+                    return
+                }
+                switch result {
+                case .failure(let failure):
+                    completion(.failure(failure))
+                case .success(.notModified(let responseETag)):
+                    completion(.success(.notModified(etag: responseETag)))
+                case .success(.modified(let releases, let responseETag)):
+                    switch UpdatePolicy.select(current: current, releases: releases) {
+                    case .failure(let failure):
+                        completion(.failure(failure))
+                    case .success(.upToDate(let version)):
+                        self.phase = .upToDate(version)
+                        completion(.success(.modified(.upToDate(current: version), etag: responseETag)))
+                    case .success(.available(let candidate)):
+                        self.phase = .available(candidate)
+                        completion(.success(.modified(.available(candidate), etag: responseETag)))
+                    }
+                }
+            }
+        }
+    }
+
+    func restoreCachedCandidateIfNeeded(_ candidate: UpdateCandidate) {
+        guard !isBusy else { return }
+        switch phase {
+        case .idle, .upToDate, .failed:
+            phase = .available(candidate)
+        case .available(let existing):
+            if candidate.version > existing.version {
+                phase = .available(candidate)
+            }
+        case .checking, .downloading, .installing:
+            break
         }
     }
 

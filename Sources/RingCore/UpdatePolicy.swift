@@ -3,7 +3,7 @@ import Foundation
 /// A release version as the project tags them: three numbers, optionally written with a leading
 /// "v". Anything else is not a version this updater will compare, so a stray tag can never be
 /// treated as an update.
-public struct SemanticVersion: Comparable, Hashable, Sendable, CustomStringConvertible {
+public struct SemanticVersion: Comparable, Hashable, Codable, Sendable, CustomStringConvertible {
     public let major: Int
     public let minor: Int
     public let patch: Int
@@ -31,6 +31,20 @@ public struct SemanticVersion: Comparable, Hashable, Sendable, CustomStringConve
 
     public static func < (lhs: SemanticVersion, rhs: SemanticVersion) -> Bool {
         (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let parsed = SemanticVersion(string: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "无效语义化版本号：\(raw)")
+        }
+        self = parsed
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
     }
 }
 
@@ -83,7 +97,7 @@ public struct ReleaseInfo: Codable, Hashable, Sendable {
 }
 
 /// The update the user may install: one version, its notes and the one asset for this Mac.
-public struct UpdateCandidate: Hashable, Sendable {
+public struct UpdateCandidate: Codable, Hashable, Sendable {
     public var version: SemanticVersion
     public var notes: String
     public var asset: ReleaseAssetInfo

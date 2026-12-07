@@ -9,9 +9,18 @@ public enum StatusItemIcon {
     public static let fallbackCanvasSize = NSSize(width: 18, height: 18)
 
     public static func makeImage(
+        hasBadge: Bool = false,
         symbolLoader: (String, String?) -> NSImage? = { name, description in
             NSImage(systemSymbolName: name, accessibilityDescription: description)
         }
+    ) -> NSImage {
+        let base = makeBaseTemplateImage(symbolLoader: symbolLoader)
+        guard hasBadge else { return base }
+        return makeBadgedImage(from: base)
+    }
+
+    private static func makeBaseTemplateImage(
+        symbolLoader: (String, String?) -> NSImage?
     ) -> NSImage {
         if let base = symbolLoader(symbolName, "Ring") {
             let config = NSImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .medium)
@@ -23,6 +32,56 @@ public enum StatusItemIcon {
             }
         }
         return makeFallbackTemplateImage()
+    }
+
+    /// Renders the template ring via `NSColor.labelColor` inside a transparency layer so the ring
+    /// tracks light/dark menu bars dynamically while keeping the top-right update dot vivid red.
+    private static func makeBadgedImage(from base: NSImage) -> NSImage {
+        let targetSize = NSSize(
+            width: max(base.size.width, fallbackCanvasSize.width),
+            height: max(base.size.height, fallbackCanvasSize.height)
+        )
+        let image = NSImage(size: targetSize, flipped: false) { rect in
+            let ringSize = base.size
+            let ringRect = NSRect(
+                x: rect.midX - ringSize.width / 2,
+                y: rect.midY - ringSize.height / 2,
+                width: ringSize.width,
+                height: ringSize.height
+            )
+            if let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                base.draw(in: ringRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+                ctx.setBlendMode(.sourceIn)
+                NSColor.labelColor.setFill()
+                ctx.fill(rect)
+                ctx.endTransparencyLayer()
+            } else {
+                base.draw(in: ringRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            }
+
+            let dotDiameter: CGFloat = 5.5
+            let cutoutPadding: CGFloat = 1.0
+            let dotRect = NSRect(
+                x: rect.maxX - dotDiameter - 0.5,
+                y: rect.maxY - dotDiameter - 0.5,
+                width: dotDiameter,
+                height: dotDiameter
+            )
+            let cutoutRect = dotRect.insetBy(dx: -cutoutPadding, dy: -cutoutPadding)
+            if let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.saveGState()
+                ctx.setBlendMode(.clear)
+                ctx.fillEllipse(in: cutoutRect)
+                ctx.restoreGState()
+            }
+            NSColor(srgbRed: 1.0, green: 59.0 / 255.0, blue: 48.0 / 255.0, alpha: 1.0).setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = "Ring（有可用更新）"
+        return image
     }
 
     public static func makeFallbackTemplateImage(size: NSSize = fallbackCanvasSize) -> NSImage {

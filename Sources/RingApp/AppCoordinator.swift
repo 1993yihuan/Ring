@@ -37,6 +37,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private var ringView: RingView?
     private var settingsWindow: NSWindow?
     private var settingsModel: SettingsModel?
+    private let settingsNavigation = SettingsNavigationModel()
+    private var updateCoordinator: UpdateCoordinator?
     private var statusItem: NSStatusItem?
     /// Held so the right-click menu outlives the button's property, and so the listener
     /// title can still be updated while the menu is not owned by the status item.
@@ -126,6 +128,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
         }
 
+        let updater = UpdateCoordinator.makeStarted(
+            dataDirectory: dataDirectory,
+            isRingVisible: { [weak self] in self?.session.isVisible ?? false },
+            onPresentationChange: { [weak self] _ in self?.refreshMonitorStatus() }
+        )
+        self.updateCoordinator = updater
+
         syncStatusItemVisibility(show: session.config.showMenuBarIcon)
         installMonitor()
         if let frontmost = NSWorkspace.shared.frontmostApplication.map(RunningAppIdentity.init(runningApplication:)) {
@@ -197,6 +206,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updateCoordinator?.stop()
         foregroundGuardRefreshTimer?.invalidate()
         foregroundGuardRefreshTimer = nil
         monitor.stop()
@@ -246,6 +256,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// fire after it.
     @objc private func systemDidWake() {
         resetInteraction(reapplying: true)
+        updateCoordinator?.handleSystemDidWake()
     }
 
     @objc private func workspaceDidActivateApplication(_ notification: Notification) {
@@ -599,6 +610,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         if let container = panelContainer.layer {
             RingLaunchLayerDriver.resetLayer(container)
         }
+        updateCoordinator?.handleRingVisibilityDidChange()
     }
 
     // MARK: - Screen-wide selection
@@ -918,6 +930,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             // No ring is on screen any more: the next open states its own mode.
             inputMode = .angularClick
         }
+        if launch.phase == .hidden {
+            updateCoordinator?.handleRingVisibilityDidChange()
+        }
     }
 
     private func presentErrorAlert(_ message: String) {
@@ -965,26 +980,19 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.isVisible = true
         if let button = item.button {
-            button.image = StatusItemIcon.makeImage()
+            button.image = StatusItemIcon.makeImage(hasBadge: updateCoordinator?.presentation.showStatusBadge == true)
             button.imagePosition = .imageOnly
             button.imageScaling = .scaleProportionallyDown
             button.target = self
             button.action = #selector(statusItemLeftClick)
             button.sendAction(on: [.leftMouseUp])
         }
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ","))
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出 Ring", action: #selector(quit), keyEquivalent: "q"))
-        for menuItem in menu.items where menuItem.action != nil {
-            menuItem.target = self
-        }
         // A status item with a menu never sends its button's action: the system shows the
         // menu on either click. The button is therefore left without a menu, its action is
         // the left click, and the right click is opened by the match below. Measured against
         // a real status button: attaching the menu to the button as a view menu, or adding
         // .rightMouseUp to sendAction(on:), opens nothing on a right click.
-        statusMenu = menu
+        statusMenu = NSMenu()
         statusItem = item
         installStatusRightClickMonitor()
         refreshMonitorStatus()
@@ -1021,22 +1029,21 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// The menu no longer carries a listener entry, so its tool tip is the only place the
     /// trigger and the listener's health are stated.
     private func refreshMonitorStatus() {
-        // The status item names what really fires, not what the file wishes for.
         let name = trigger?.activeTitle ?? "双击 Option"
-        statusItem?.button?.toolTip = monitor.isRunning
-            ? "Ring：\(name) 监听运行中"
-            : "Ring：\(name) 监听不可用"
+        updateCoordinator?.applyStatusPresentation(
+            to: statusItem, menu: statusMenu, monitorRunning: monitor.isRunning, triggerName: name,
+            settingsTarget: self, openSettingsAction: #selector(openSettings),
+            openAboutAction: #selector(openAboutSettings), quitAction: #selector(quit)
+        )
     }
 
-    /// The left click is the button's only action; the menu is the right click's.
-    @objc private func statusItemLeftClick() {
-        openSettings()
-    }
+    @objc private func statusItemLeftClick() { openSettings() }
+    @objc private func openSettings() { showSettings(section: nil) }
+    @objc private func openAboutSettings() { showSettings(section: .about) }
 
-    @objc private func openSettings() {
-        if session.isVisible {
-            cancelRing()
-        }
+    private func showSettings(section: SettingsSection?) {
+        if let section { settingsNavigation.selection = section }
+        if session.isVisible { cancelRing() }
         if settingsWindow == nil {
             // No fallback to a system temporary directory: settings must write the real
             // project configuration or fail loudly, never outside the project.
@@ -1053,7 +1060,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                 presentErrorAlert("触发设置未就绪，无法打开设置。请重启 Ring。")
                 return
             }
-            let window = SettingsRootView(model: model, trigger: trigger).makeWindow()
+            let window = SettingsRootView(model: model, trigger: trigger, navigation: settingsNavigation, updateCoordinator: updateCoordinator).makeWindow()
             // A window the screen under it can hold, and a minimum that still fits there.
             // Reopening reuses this window, so the size the user dragged is kept.
             let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame

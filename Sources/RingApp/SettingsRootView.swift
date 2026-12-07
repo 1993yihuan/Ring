@@ -7,26 +7,30 @@ import SwiftUI
 struct SettingsRootView: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var trigger: TriggerController
+    @ObservedObject var navigation: SettingsNavigationModel
     @StateObject private var update: UpdateModel
     @StateObject private var loginItem: LoginItemController
-    @State private var selection: SettingsSection?
     private let version: String?
+    private let updateCoordinator: UpdateCoordinator?
 
     init(model: SettingsModel,
          trigger: TriggerController,
          initialSelection: SettingsSection = .ring,
          version: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
          update: UpdateModel? = nil,
-         loginItem: LoginItemController? = nil) {
+         loginItem: LoginItemController? = nil,
+         navigation: SettingsNavigationModel? = nil,
+         updateCoordinator: UpdateCoordinator? = nil) {
         self.model = model
         self.trigger = trigger
-        _selection = State(initialValue: initialSelection)
+        self.navigation = navigation ?? SettingsNavigationModel(selection: initialSelection)
         self.version = version
-        _update = StateObject(wrappedValue: update ?? UpdateModel())
+        self.updateCoordinator = updateCoordinator
+        _update = StateObject(wrappedValue: update ?? updateCoordinator?.updateModel ?? UpdateModel())
         _loginItem = StateObject(wrappedValue: loginItem ?? LoginItemController(service: SystemLoginItemService()))
     }
 
-    private var page: SettingsSection { selection ?? .ring }
+    private var page: SettingsSection { navigation.selection }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -74,13 +78,21 @@ struct SettingsRootView: View {
             // 侧边栏导航列表（使用 HTML 语义的高保真导航项，每行矩形完整支持 hover 高亮与点击，选中样式优先）
             VStack(spacing: 4) {
                 ForEach(SettingsSection.allCases) { section in
-                    SidebarNavItem(
-                        section: section,
-                        isSelected: (selection ?? .ring) == section,
-                        onSelect: {
-                            selection = section
-                        }
-                    )
+                    if section == .about, let updateCoordinator {
+                        SidebarAboutNavItem(
+                            section: section,
+                            isSelected: navigation.selection == section,
+                            updateCoordinator: updateCoordinator,
+                            onSelect: { navigation.selection = section }
+                        )
+                    } else {
+                        SidebarNavItem(
+                            section: section,
+                            isSelected: navigation.selection == section,
+                            hasBadge: false,
+                            onSelect: { navigation.selection = section }
+                        )
+                    }
                 }
             }
             .padding(.horizontal, 10)
@@ -123,14 +135,31 @@ struct SettingsRootView: View {
         case .general:
             GeneralSettingsPage(model: model, loginItem: loginItem)
         case .about:
-            AboutSettingsPage(update: update, version: version)
+            AboutSettingsPage(update: update, version: version, updateCoordinator: updateCoordinator)
         }
+    }
+}
+
+private struct SidebarAboutNavItem: View {
+    let section: SettingsSection
+    let isSelected: Bool
+    @ObservedObject var updateCoordinator: UpdateCoordinator
+    let onSelect: () -> Void
+
+    var body: some View {
+        SidebarNavItem(
+            section: section,
+            isSelected: isSelected,
+            hasBadge: updateCoordinator.presentation.showAboutBadge,
+            onSelect: onSelect
+        )
     }
 }
 
 private struct SidebarNavItem: View {
     let section: SettingsSection
     let isSelected: Bool
+    let hasBadge: Bool
     let onSelect: () -> Void
     @State private var isHovered: Bool = false
 
@@ -144,6 +173,12 @@ private struct SidebarNavItem: View {
                     Text(section.title)
                         .font(.system(size: 13, weight: .medium))
                     Spacer()
+                    if hasBadge {
+                        Circle()
+                            .fill(Color(red: 1.0, green: 59/255, blue: 48/255))
+                            .frame(width: 7, height: 7)
+                            .accessibilityLabel("有可用更新")
+                    }
                 }
                 .foregroundColor(isSelected ? HTMLSpecs.textColor : (isHovered ? HTMLSpecs.textColor : Color.black.opacity(0.65)))
                 .padding(.horizontal, 12)
@@ -474,189 +509,5 @@ struct GeneralSettingsPage: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loginItem.refresh()
         }
-    }
-}
-
-/// 关于页面展示当前版本和手动更新操作。
-struct AboutSettingsPage: View {
-    @ObservedObject var update: UpdateModel
-    let version: String?
-
-    init(update: UpdateModel, version: String? = nil) {
-        self.update = update
-        self.version = version
-    }
-
-    private var currentVersionText: String {
-        version ?? update.currentVersionText
-    }
-
-    private var versionSubtitleText: String {
-        let base = "版本 \(currentVersionText)"
-        if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, !build.isEmpty {
-            return "\(base) (\(build))"
-        }
-        return base
-    }
-
-    var body: some View {
-        GeometryReader { viewport in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
-                    identity
-                    HStack(spacing: 10) {
-                        actionButton
-                        Button("在访达中显示") {
-                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                        }
-                        .buttonStyle(AboutButtonStyle())
-                    }
-                    .padding(.top, 24)
-
-                    if !updateIsIdle {
-                        content.padding(.top, 12)
-                    }
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
-            }
-        }
-        .background(HTMLSpecs.windowBackground)
-    }
-
-    private var appIcon: NSImage {
-        // 1. 优先使用当前 App Bundle 在访达中的系统真实图标
-        let bundlePath = Bundle.main.bundleURL.path
-        if bundlePath.hasSuffix(".app") && FileManager.default.fileExists(atPath: bundlePath) {
-            return NSWorkspace.shared.icon(forFile: bundlePath)
-        }
-        // 2. 检查应用 Info.plist 中指定的 CFBundleIconFile
-        if let iconName = Bundle.main.infoDictionary?["CFBundleIconFile"] as? String {
-            let cleanName = iconName.replacingOccurrences(of: ".icns", with: "")
-            if let path = Bundle.main.path(forResource: cleanName, ofType: "icns"),
-               let img = NSImage(contentsOfFile: path) {
-                return img
-            }
-        }
-        // 3. 回退尝试寻找包内或同一构建目录下的 Ring.app
-        let candidateApp = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Ring.app").path
-        if FileManager.default.fileExists(atPath: candidateApp) {
-            return NSWorkspace.shared.icon(forFile: candidateApp)
-        }
-        // 4. 系统全局应用图标回退
-        if let appImg = NSApp?.applicationIconImage, appImg.isValid {
-            return appImg
-        }
-        return NSWorkspace.shared.icon(forFile: bundlePath)
-    }
-
-    private var identity: some View {
-        VStack(spacing: 0) {
-            Image(nsImage: appIcon)
-                .resizable()
-                .frame(width: 80, height: 80)
-                .accessibilityHidden(true)
-                .padding(.bottom, 16)
-
-            Text("Ring")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(HTMLSpecs.textColor)
-                .frame(height: 30)
-            Text(versionSubtitleText)
-                .font(.system(size: 13))
-                .foregroundStyle(HTMLSpecs.textSecondary)
-                .frame(minHeight: 19.5)
-                .padding(.top, 4)
-            Text("专为 macOS 打造的极速环形应用启动器，让高频应用切换如肌肉记忆般顺滑。")
-                .font(.system(size: 12.5))
-                .foregroundStyle(Color.black.opacity(0.60))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
-                .padding(.top, 12)
-        }
-    }
-
-    private var updateIsIdle: Bool {
-        if case .idle = update.phase { return true }
-        return false
-    }
-
-    @ViewBuilder
-    private var actionButton: some View {
-        switch update.phase {
-        case .idle:
-            Button("检查更新") { update.check() }
-                .buttonStyle(AboutButtonStyle(prominent: true))
-        case .upToDate:
-            Button("重新检查") { update.check() }
-                .buttonStyle(AboutButtonStyle())
-        case .available:
-            Button("立即更新") { update.downloadAndInstall() }
-                .buttonStyle(AboutButtonStyle(prominent: true))
-        case .downloading:
-            Button("取消下载") { update.cancelDownload() }
-                .buttonStyle(AboutButtonStyle())
-        case .failed:
-            Button("重新检查") { update.check() }
-                .buttonStyle(AboutButtonStyle())
-        case .checking, .installing:
-            EmptyView()
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch update.phase {
-        case .idle:
-            EmptyView()
-        case .checking:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("正在检查…").font(.system(size: 12.5))
-            }
-        case .upToDate(let version):
-            Text("已是最新版本（\(version.description)）")
-                .font(.system(size: 12.5))
-                .foregroundColor(Color.black.opacity(0.50))
-        case .available(let candidate):
-            Text("有新版本 \(candidate.version.description)").font(.system(size: 13, weight: .medium))
-            if !candidate.notes.isEmpty {
-                Text(candidate.notes)
-                    .font(.system(size: 11.5))
-                    .foregroundColor(Color.black.opacity(0.55))
-                    .frame(maxWidth: 360)
-            }
-        case .downloading(let progress):
-            ProgressView(value: progress)
-                .frame(maxWidth: 240)
-            Text("正在下载 \(Int((progress * 100).rounded()))%").font(.system(size: 12))
-        case .installing:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("正在安装，完成后将自动重启。").font(.system(size: 12))
-            }
-        case .failed(let message):
-            Text(message).font(.system(size: 12)).foregroundColor(.red)
-        }
-    }
-}
-
-private struct AboutButtonStyle: ButtonStyle {
-    var prominent = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(prominent ? Color.white : HTMLSpecs.textColor)
-            .padding(.horizontal, 16)
-            .frame(height: 32)
-            .background(prominent ? HTMLSpecs.accentBlue : Color.white, in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                if !prominent {
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
-                }
-            }
-            .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }

@@ -5,6 +5,11 @@ import RingCore
 /// Talks to the project's own GitHub releases: it reads published releases only, and it never
 /// hands the app a file it could not verify against the digest GitHub published.
 final class UpdateClient {
+    enum ReleasesFetchResponse: Sendable {
+        case modified(releases: [ReleaseInfo], etag: String?)
+        case notModified(etag: String?)
+    }
+
     private let session: URLSession
 
     init(session: URLSession = .shared) {
@@ -14,17 +19,54 @@ final class UpdateClient {
     /// The release list, not "/latest": the policy filters drafts and pre-releases itself, so the
     /// rule lives in one testable place instead of depending on an endpoint's semantics.
     func fetchReleases(completion: @escaping (Result<[ReleaseInfo], UpdateFailure>) -> Void) {
+        fetchReleases(ifNoneMatch: nil) { result in
+            switch result {
+            case .failure(let failure):
+                completion(.failure(failure))
+            case .success(.modified(let releases, _)):
+                completion(.success(releases))
+            case .success(.notModified):
+                completion(.failure(.downloadFailed("GitHub 未返回版本列表")))
+            }
+        }
+    }
+
+    func fetchReleases(ifNoneMatch etag: String?,
+                       completion: @escaping (Result<ReleasesFetchResponse, UpdateFailure>) -> Void) {
         var request = URLRequest(url: UpdatePolicy.releasesURL)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Ring-UpdateChecker", forHTTPHeaderField: "User-Agent")
+        if let etag, !etag.isEmpty {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        } else {
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
         request.timeoutInterval = 30
         session.dataTask(with: request) { data, response, error in
             if let error {
                 completion(.failure(.downloadFailed(error.localizedDescription)))
                 return
             }
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                completion(.failure(.downloadFailed("GitHub 返回 HTTP \(http.statusCode)")))
+            if let http = response as? HTTPURLResponse {
+                let responseETag = http.value(forHTTPHeaderField: "ETag")
+                if http.statusCode == 304 {
+                    completion(.success(.notModified(etag: responseETag ?? etag)))
+                    return
+                }
+                if !(200...299).contains(http.statusCode) {
+                    completion(.failure(.downloadFailed("GitHub 返回 HTTP \(http.statusCode)")))
+                    return
+                }
+                guard let data else {
+                    completion(.failure(.downloadFailed("没有收到数据")))
+                    return
+                }
+                do {
+                    let releases = try JSONDecoder().decode([ReleaseInfo].self, from: data)
+                    completion(.success(.modified(releases: releases, etag: responseETag)))
+                } catch {
+                    completion(.failure(.downloadFailed("Release 数据无法解析：\(error.localizedDescription)")))
+                }
                 return
             }
             guard let data else {
@@ -32,7 +74,8 @@ final class UpdateClient {
                 return
             }
             do {
-                completion(.success(try JSONDecoder().decode([ReleaseInfo].self, from: data)))
+                let releases = try JSONDecoder().decode([ReleaseInfo].self, from: data)
+                completion(.success(.modified(releases: releases, etag: nil)))
             } catch {
                 completion(.failure(.downloadFailed("Release 数据无法解析：\(error.localizedDescription)")))
             }
