@@ -1,68 +1,5 @@
 import AppKit
 import RingCore
-import SwiftUI
-
-struct RingPreviewHostRepresentable: NSViewRepresentable {
-    let slots: [Slot]
-    let iconProvider: SlotIconProvider
-    @Binding var selectedSlotIndex: Int?
-    var isPreviewAnimating: Bool
-    var clearEnlargementTrigger: UUID?
-    var previewBridge: RingPreviewAnimationBridge?
-    var onPreviewAnimatingChanged: ((Bool) -> Void)?
-    var onEmptySlotClicked: ((Int, UUID) -> Void)?
-    var onEditSlotClicked: ((Int, UUID) -> Void)?
-    var onDeleteSlotClicked: ((Int, UUID) -> Void)?
-    var onSwapSlots: ((Int, Int) -> Void)?
-
-    class Coordinator {
-        var lastClearTrigger: UUID?
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeNSView(context: Context) -> RingPreviewHostView {
-        let view = RingPreviewHostView()
-        view.iconProvider = iconProvider
-        previewBridge?.hostView = view
-        view.onPreviewAnimatingChanged = onPreviewAnimatingChanged
-        view.onEmptySlotClicked = onEmptySlotClicked
-        view.onEditSlotClicked = onEditSlotClicked
-        view.onDeleteSlotClicked = onDeleteSlotClicked
-        view.onSwapSlots = onSwapSlots
-        view.onSelectedSlotChanged = { idx in
-            DispatchQueue.main.async {
-                self.selectedSlotIndex = idx
-            }
-        }
-        view.setPreviewAnimating(isPreviewAnimating)
-        view.update(slots: slots)
-        return view
-    }
-
-    func updateNSView(_ nsView: RingPreviewHostView, context: Context) {
-        nsView.iconProvider = iconProvider
-        previewBridge?.hostView = nsView
-        nsView.onPreviewAnimatingChanged = onPreviewAnimatingChanged
-        nsView.onEmptySlotClicked = onEmptySlotClicked
-        nsView.onEditSlotClicked = onEditSlotClicked
-        nsView.onDeleteSlotClicked = onDeleteSlotClicked
-        nsView.onSwapSlots = onSwapSlots
-        nsView.onSelectedSlotChanged = { idx in
-            DispatchQueue.main.async {
-                self.selectedSlotIndex = idx
-            }
-        }
-        nsView.setPreviewAnimating(isPreviewAnimating)
-        if let trigger = clearEnlargementTrigger, trigger != context.coordinator.lastClearTrigger {
-            context.coordinator.lastClearTrigger = trigger
-            nsView.clearHoverEnlargement(animated: false)
-        }
-        nsView.update(slots: slots)
-    }
-}
 
 final class RingPreviewHostView: NSView {
     // 渲染图层结构
@@ -72,40 +9,40 @@ final class RingPreviewHostView: NSView {
     private let ringHighlightClipLayer = CALayer()
     private let ringHighlightLayer = CAShapeLayer()
     private let sectorLinesLayer = CAShapeLayer()
-    private let slotsContainerLayer = CALayer()
+    let slotsContainerLayer = CALayer()
     private let centerHubLayer = CALayer()
     private let centerHubInnerShadowLayer = CAShapeLayer()
 
     // 拖拽与高亮图层
-    private let focusHighlightLayer = CAShapeLayer()
-    private let targetHighlightLayer = CAShapeLayer()
-    private let dragGhostLayer = CALayer()
+    let focusHighlightLayer = CAShapeLayer()
+    let targetHighlightLayer = CAShapeLayer()
+    let dragGhostLayer = CALayer()
 
     var iconProvider: SlotIconProvider?
-    private(set) var slots: [Slot] = []
-    private(set) var focusedSlotIndex: Int?
-    private(set) var hoveredEnlargedSlotIndex: Int?
-    private(set) var hoveredEnlargedSlotID: UUID?
-    private(set) var hoveredEnlargedAction: SlotAction?
-    private(set) var isPreviewAnimating: Bool = false
-    private var previewState = RingLaunchPreviewState()
-    private var pendingHoldWorkItem: DispatchWorkItem?
-    private var accessibilityObserver: NSObjectProtocol?
+    var slots: [Slot] = []
+    var focusedSlotIndex: Int?
+    var hoveredEnlargedSlotIndex: Int?
+    var hoveredEnlargedSlotID: UUID?
+    var hoveredEnlargedAction: SlotAction?
+    var isPreviewAnimating: Bool = false
+    var previewState = RingLaunchPreviewState()
+    var pendingHoldTask: Task<Void, Never>?
+    private var hasRegisteredAccessibilityObserver: Bool = false
     private var trackingArea: NSTrackingArea?
-    private var isHoldingSlotCursor: Bool = false
-    private var lastKnownMouseLocalPoint: NSPoint?
+    var isHoldingSlotCursor: Bool = false
+    var lastKnownMouseLocalPoint: NSPoint?
 
     private var lastRenderedSlots: [Slot]?
     private var lastRenderedBoundsSize: CGSize?
     private var lastRenderedScale: CGFloat?
 
     // 拖拽状态（4pt 阈值与内部槽位身份隔离）
-    private var dragCandidateIndex: Int?
-    private var mouseDownPoint: NSPoint = .zero
-    private(set) var isDragging: Bool = false
-    private var pendingClickSlotIndex: Int?
-    private var lastClickedSlotIndex: Int?
-    private var lastClickTime: TimeInterval = 0
+    var dragCandidateIndex: Int?
+    var mouseDownPoint: NSPoint = .zero
+    var isDragging: Bool = false
+    var pendingClickSlotIndex: Int?
+    var lastClickedSlotIndex: Int?
+    var lastClickTime: TimeInterval = 0
 
     var onPreviewAnimatingChanged: ((Bool) -> Void)?
     var onEmptySlotClicked: ((Int, UUID) -> Void)?
@@ -125,9 +62,13 @@ final class RingPreviewHostView: NSView {
     }
 
     deinit {
-        pendingHoldWorkItem?.cancel()
-        if let accessibilityObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
+        pendingHoldTask?.cancel()
+        if hasRegisteredAccessibilityObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(
+                self,
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
         }
     }
 
@@ -142,140 +83,6 @@ final class RingPreviewHostView: NSView {
             focusedSlotIndex = nil
         }
         updateFocusAndHub()
-    }
-
-    func setPreviewAnimating(_ animating: Bool) {
-        guard isPreviewAnimating != animating else { return }
-        isPreviewAnimating = animating
-        if animating {
-            clearHoverEnlargement(animated: false)
-        }
-    }
-
-    func playPreviewAnimation(entranceMilliseconds: Int,
-                              reduceMotion: Bool) {
-        pendingHoldWorkItem?.cancel()
-        pendingHoldWorkItem = nil
-        clearHoverEnlargement(animated: false)
-
-        let spec = RingLaunchAnimation.spec(
-            entranceMilliseconds: entranceMilliseconds,
-            reduceMotion: reduceMotion)
-
-        switch previewState.start(spec: spec) {
-        case .immediateReset:
-            resetPreviewLayer()
-            setPreviewAnimating(false)
-            onPreviewAnimatingChanged?(false)
-        case .playEntrance(let generation):
-            setPreviewAnimating(true)
-            onPreviewAnimatingChanged?(true)
-            resetPreviewLayer()
-            playPreviewEntrance(spec: spec, generation: generation)
-        }
-    }
-
-    func cancelPreviewAnimation() {
-        pendingHoldWorkItem?.cancel()
-        pendingHoldWorkItem = nil
-        previewState.cancel()
-        resetPreviewLayer()
-        if isPreviewAnimating {
-            setPreviewAnimating(false)
-            onPreviewAnimatingChanged?(false)
-            reconcileCursorAfterLayoutOrSlotsChange()
-        }
-    }
-
-    private func resetPreviewLayer() {
-        guard let hostLayer = layer else { return }
-        RingLaunchLayerDriver.resetLayer(hostLayer)
-    }
-
-    private func playPreviewEntrance(spec: RingLaunchAnimationSpec, generation: Int) {
-        guard let hostLayer = layer else {
-            cancelPreviewAnimation()
-            return
-        }
-        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
-        RingLaunchLayerDriver.playGentleEntrance(on: hostLayer, centre: centre, spec: spec) { [weak self] in
-            self?.previewEntranceFinished(spec: spec, generation: generation)
-        }
-    }
-
-    private func previewEntranceFinished(spec: RingLaunchAnimationSpec, generation: Int) {
-        guard previewState.entranceFinished(generation: generation) == .advance(generation: generation) else { return }
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.previewHoldFinished(spec: spec, generation: generation)
-        }
-        pendingHoldWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + spec.previewHoldDuration, execute: workItem)
-    }
-
-    private func previewHoldFinished(spec: RingLaunchAnimationSpec, generation: Int) {
-        pendingHoldWorkItem = nil
-        guard previewState.holdFinished(generation: generation) == .advance(generation: generation),
-              let hostLayer = layer else { return }
-        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
-        RingLaunchLayerDriver.playGentleExit(on: hostLayer, centre: centre, spec: spec) { [weak self] in
-            self?.previewExitFinished(generation: generation)
-        }
-    }
-
-    private func previewExitFinished(generation: Int) {
-        guard previewState.exitFinished(generation: generation) == .advance(generation: generation) else { return }
-        resetPreviewLayer()
-        setPreviewAnimating(false)
-        onPreviewAnimatingChanged?(false)
-        reconcileCursorAfterLayoutOrSlotsChange()
-    }
-
-    func clearHoverEnlargement(animated: Bool = true) {
-        guard hoveredEnlargedSlotIndex != nil || hoveredEnlargedSlotID != nil || hoveredEnlargedAction != nil else { return }
-        hoveredEnlargedSlotIndex = nil
-        hoveredEnlargedSlotID = nil
-        hoveredEnlargedAction = nil
-        applyEnlargement(animated: animated)
-    }
-
-    private func setHoveredEnlargedSlotIndex(_ index: Int?) {
-        guard !isDragging, !isPreviewAnimating,
-              let index, slots.indices.contains(index), let action = slots[index].action else {
-            clearHoverEnlargement(animated: true)
-            return
-        }
-        if hoveredEnlargedSlotIndex == index && hoveredEnlargedSlotID == slots[index].id && hoveredEnlargedAction == action {
-            return
-        }
-        hoveredEnlargedSlotIndex = index
-        hoveredEnlargedSlotID = slots[index].id
-        hoveredEnlargedAction = action
-        applyEnlargement(animated: true)
-    }
-
-    private func applyEnlargement(animated: Bool = true) {
-        CATransaction.begin()
-        if animated {
-            CATransaction.setAnimationDuration(0.18)
-            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
-        } else {
-            CATransaction.setDisableActions(true)
-        }
-
-        let count = max(slots.count, 1)
-        for i in 0..<count {
-            guard let sublayers = slotsContainerLayer.sublayers,
-                  i < sublayers.count else { continue }
-            let slotLayer = sublayers[i]
-            if let enlarged = hoveredEnlargedSlotIndex, enlarged == i {
-                slotLayer.zPosition = 10
-                slotLayer.transform = CATransform3DMakeScale(1.5, 1.5, 1.0)
-            } else {
-                slotLayer.zPosition = 0
-                slotLayer.transform = CATransform3DIdentity
-            }
-        }
-        CATransaction.commit()
     }
 
     private func setupLayers() {
@@ -379,16 +186,20 @@ final class RingPreviewHostView: NSView {
         dragGhostLayer.isHidden = true
         layer?.addSublayer(dragGhostLayer)
 
-        if accessibilityObserver == nil {
-            accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-                self?.cancelPreviewAnimation()
-            }
+        if !hasRegisteredAccessibilityObserver {
+            hasRegisteredAccessibilityObserver = true
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self,
+                selector: #selector(handleAccessibilityDisplayOptionsChanged),
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
         }
+    }
+
+    @objc private func handleAccessibilityDisplayOptionsChanged() {
+        guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        cancelPreviewAnimation()
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -675,7 +486,7 @@ final class RingPreviewHostView: NSView {
         return CGRect(x: pt.x - hitSize / 2, y: pt.y - hitSize / 2, width: hitSize, height: hitSize)
     }
 
-    private func slotIndex(at localPoint: NSPoint) -> Int? {
+    func slotIndex(at localPoint: NSPoint) -> Int? {
         let count = max(slots.count, 1)
         for i in 0..<count {
             if slotHitRect(for: i).contains(localPoint) {
@@ -685,7 +496,7 @@ final class RingPreviewHostView: NSView {
         return nil
     }
 
-    private func isPointOverOccupiedSlot(_ localPoint: NSPoint) -> Bool {
+    func isPointOverOccupiedSlot(_ localPoint: NSPoint) -> Bool {
         guard bounds.contains(localPoint),
               let index = slotIndex(at: localPoint),
               slots.indices.contains(index),
@@ -695,12 +506,12 @@ final class RingPreviewHostView: NSView {
         return true
     }
 
-    private func currentLocalMousePoint() -> NSPoint? {
+    func currentLocalMousePoint() -> NSPoint? {
         guard let window else { return nil }
         return convert(window.mouseLocationOutsideOfEventStream, from: nil)
     }
 
-    private func syncCursor(at localPoint: NSPoint) {
+    func syncCursor(at localPoint: NSPoint) {
         if isDragging {
             NSCursor.closedHand.set()
             isHoldingSlotCursor = false
@@ -717,7 +528,7 @@ final class RingPreviewHostView: NSView {
         }
     }
 
-    private func reconcileCursorAfterLayoutOrSlotsChange() {
+    func reconcileCursorAfterLayoutOrSlotsChange() {
         guard !isDragging else { return }
         if let realPoint = currentLocalMousePoint(), bounds.contains(realPoint) {
             lastKnownMouseLocalPoint = realPoint
@@ -747,7 +558,7 @@ final class RingPreviewHostView: NSView {
         }
     }
 
-    private func updateFocusAndHub() {
+    func updateFocusAndHub() {
         guard let idx = focusedSlotIndex, slots.indices.contains(idx) else {
             focusHighlightLayer.isHidden = true
             return
@@ -775,274 +586,5 @@ final class RingPreviewHostView: NSView {
         focusHighlightLayer.frame = bounds
         focusHighlightLayer.path = CGPath(ellipseIn: rect, transform: nil)
         focusHighlightLayer.isHidden = false
-    }
-
-    // MARK: - 键盘导航全覆盖 (方向键/Tab/回车/Delete/Esc，支持 Tab 离环)
-
-    override func keyDown(with event: NSEvent) {
-        let count = slots.count
-        guard count > 0 else {
-            super.keyDown(with: event)
-            return
-        }
-
-        switch event.keyCode {
-        case 53: // Esc：清除焦点及点击选中详情回到空白
-            if isDragging {
-                cancelDrag()
-            } else {
-                focusedSlotIndex = nil
-                onSelectedSlotChanged?(nil)
-                updateFocusAndHub()
-            }
-        case 48: // Tab（仅移动键盘焦点，不触碰点击选中详情）
-            let shift = event.modifierFlags.contains(.shift)
-            let cur = focusedSlotIndex ?? 0
-            if shift {
-                if cur == 0 {
-                    window?.selectPreviousKeyView(self)
-                    return
-                }
-                let prev = cur - 1
-                focusedSlotIndex = prev
-                updateFocusAndHub()
-            } else {
-                if focusedSlotIndex == nil {
-                    focusedSlotIndex = 0
-                    updateFocusAndHub()
-                    return
-                }
-                if cur >= count - 1 {
-                    window?.selectNextKeyView(self)
-                    return
-                }
-                let next = cur + 1
-                focusedSlotIndex = next
-                updateFocusAndHub()
-            }
-        case 123, 126: // Left / Up (圆环内循环，仅移动焦点)
-            let cur = focusedSlotIndex ?? 0
-            let prev = (cur - 1 + count) % count
-            focusedSlotIndex = prev
-            updateFocusAndHub()
-        case 124, 125: // Right / Down (圆环内循环，仅移动焦点)
-            let cur = focusedSlotIndex
-            let next = cur.map { ($0 + 1) % count } ?? 0
-            focusedSlotIndex = next
-            updateFocusAndHub()
-        case 36, 76, 49: // Return / Enter / Space
-            if let idx = focusedSlotIndex, slots.indices.contains(idx) {
-                if slots[idx].isFilled {
-                    onEditSlotClicked?(idx, slots[idx].id)
-                } else {
-                    onEmptySlotClicked?(idx, slots[idx].id)
-                }
-            }
-        case 51, 117: // Backspace / Delete
-            if let idx = focusedSlotIndex, slots.indices.contains(idx), slots[idx].isFilled {
-                onDeleteSlotClicked?(idx, slots[idx].id)
-            }
-        default:
-            super.keyDown(with: event)
-        }
-    }
-
-    // MARK: - 悬停 1.5× 放大与未放大图标命中
-
-    private func iconHitRect(for index: Int) -> CGRect {
-        let pt = pointForSlot(at: index)
-        let iconInnerSize = (slots.count >= 7 ? 44.0 : 52.0) - 6.0
-        return CGRect(x: pt.x - iconInnerSize / 2, y: pt.y - iconInnerSize / 2, width: iconInnerSize, height: iconInnerSize)
-    }
-
-    private func hoveredFilledIconIndex(at localPoint: NSPoint) -> Int? {
-        guard !isDragging, !isPreviewAnimating, bounds.contains(localPoint) else { return nil }
-        for i in 0..<slots.count where slots[i].isFilled {
-            if iconHitRect(for: i).contains(localPoint) {
-                return i
-            }
-        }
-        return nil
-    }
-
-    private func updateHoverEnlargement(at localPoint: NSPoint) {
-        if let target = hoveredFilledIconIndex(at: localPoint) {
-            setHoveredEnlargedSlotIndex(target)
-        } else {
-            clearHoverEnlargement(animated: true)
-        }
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        let localPoint = convert(event.locationInWindow, from: nil)
-        lastKnownMouseLocalPoint = bounds.contains(localPoint) ? localPoint : nil
-        updateHoverEnlargement(at: localPoint)
-        syncCursor(at: localPoint)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        let localPoint = convert(event.locationInWindow, from: nil)
-        lastKnownMouseLocalPoint = bounds.contains(localPoint) ? localPoint : nil
-        updateHoverEnlargement(at: localPoint)
-        syncCursor(at: localPoint)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        clearHoverEnlargement(animated: true)
-        lastKnownMouseLocalPoint = nil
-        if !isDragging && isHoldingSlotCursor {
-            NSCursor.arrow.set()
-            isHoldingSlotCursor = false
-        }
-    }
-
-    // MARK: - 鼠标点击与安全拖拽
-
-    override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        let localPoint = convert(event.locationInWindow, from: nil)
-        mouseDownPoint = localPoint
-        isDragging = false
-
-        if let clicked = slotIndex(at: localPoint) {
-            focusedSlotIndex = clicked
-            updateFocusAndHub()
-            dragCandidateIndex = clicked
-            pendingClickSlotIndex = clicked
-
-            let now = ProcessInfo.processInfo.systemUptime
-            // 严格同一槽位双击校验，彻底避免跨槽快速点击误触发双击
-            if event.clickCount == 2 && lastClickedSlotIndex == clicked {
-                if slots[clicked].isFilled {
-                    onEditSlotClicked?(clicked, slots[clicked].id)
-                } else {
-                    onSelectedSlotChanged?(nil)
-                    onEmptySlotClicked?(clicked, slots[clicked].id)
-                }
-                lastClickedSlotIndex = nil
-                lastClickTime = 0
-                return
-            }
-            lastClickedSlotIndex = clicked
-            lastClickTime = now
-        } else {
-            dragCandidateIndex = nil
-            pendingClickSlotIndex = nil
-            lastClickedSlotIndex = nil
-            focusedSlotIndex = nil
-            updateFocusAndHub()
-            onSelectedSlotChanged?(nil)
-        }
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        // 空槽直接守卫，不激活拖拽状态
-        guard let source = dragCandidateIndex,
-              slots.indices.contains(source),
-              slots[source].isFilled else { return }
-        let localPoint = convert(event.locationInWindow, from: nil)
-
-        if !isDragging {
-            let dist = hypot(localPoint.x - mouseDownPoint.x, localPoint.y - mouseDownPoint.y)
-            if dist > 4.0 { // 严格 4pt 拖拽阈值
-                isDragging = true
-                clearHoverEnlargement(animated: false)
-                focusHighlightLayer.isHidden = true
-                if let action = slots[source].action {
-                    let resolver = iconProvider ?? SlotIconProvider(dataDirectory: FileManager.default.homeDirectoryForCurrentUser)
-                    dragGhostLayer.contents = resolver.icon(for: action, size: CGSize(width: 52, height: 52))
-                }
-                dragGhostLayer.frame = CGRect(x: localPoint.x - 26, y: localPoint.y - 26, width: 52, height: 52)
-                dragGhostLayer.isHidden = false
-                isHoldingSlotCursor = false
-                NSCursor.closedHand.set()
-                window?.invalidateCursorRects(for: self)
-            }
-        }
-
-        if isDragging {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            dragGhostLayer.position = localPoint
-            if let target = slotIndex(at: localPoint), target != source {
-                let count = max(slots.count, 1)
-                let side = HTMLSpecs.ringDiameter
-                let cx = (bounds.width - side) / 2 + side / 2
-                let cy = (bounds.height - side) / 2 + side / 2
-                let radius = HTMLSpecs.ringDiameter * HTMLSpecs.slotRadiusPercent
-                let iconSize: CGFloat = count >= 7 ? 44.0 : 52.0
-                let cornerRadius: CGFloat = count >= 7 ? 12.0 : 13.0
-
-                let angleDeg = (360.0 / Double(count)) * Double(target) - 90.0
-                let rad = angleDeg * .pi / 180.0
-                let posX = cx + radius * CGFloat(cos(rad))
-                let posY = cy + radius * CGFloat(sin(rad))
-                let rect = CGRect(x: posX - iconSize / 2, y: posY - iconSize / 2, width: iconSize, height: iconSize)
-
-                targetHighlightLayer.frame = bounds
-                targetHighlightLayer.path = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-                targetHighlightLayer.isHidden = false
-            } else {
-                targetHighlightLayer.isHidden = true
-            }
-            CATransaction.commit()
-        }
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        let localPoint = convert(event.locationInWindow, from: nil)
-        lastKnownMouseLocalPoint = bounds.contains(localPoint) ? localPoint : nil
-        if isDragging {
-            let source = dragCandidateIndex
-            let target = slotIndex(at: localPoint)
-            cancelDrag(restoringCursorAt: localPoint)
-            if let s = source, let t = target, s != t {
-                clearHoverEnlargement(animated: false)
-                onSwapSlots?(s, t)
-                focusedSlotIndex = t
-                updateFocusAndHub()
-            }
-            return
-        }
-
-        // 仅主动点击已填槽图标才选中并在中央显示详情（不维持放大）；空槽点击清空选中并直启选择器
-        if let clicked = pendingClickSlotIndex, clicked == slotIndex(at: localPoint) {
-            if slots[clicked].isFilled {
-                if iconHitRect(for: clicked).contains(localPoint) {
-                    onSelectedSlotChanged?(clicked)
-                } else {
-                    onSelectedSlotChanged?(nil)
-                }
-            } else {
-                onSelectedSlotChanged?(nil)
-                onEmptySlotClicked?(clicked, slots[clicked].id)
-            }
-        }
-        pendingClickSlotIndex = nil
-        dragCandidateIndex = nil
-    }
-
-    func cancelDrag() {
-        let restorePoint = currentLocalMousePoint().flatMap { bounds.contains($0) ? $0 : nil } ?? lastKnownMouseLocalPoint
-        cancelDrag(restoringCursorAt: restorePoint)
-    }
-
-    private func cancelDrag(restoringCursorAt localPoint: NSPoint?) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        isDragging = false
-        dragCandidateIndex = nil
-        dragGhostLayer.isHidden = true
-        targetHighlightLayer.isHidden = true
-        CATransaction.commit()
-        if let localPoint, isPointOverOccupiedSlot(localPoint) {
-            NSCursor.pointingHand.set()
-            isHoldingSlotCursor = true
-        } else {
-            NSCursor.arrow.set()
-            isHoldingSlotCursor = false
-        }
-        window?.invalidateCursorRects(for: self)
-        updateFocusAndHub()
     }
 }

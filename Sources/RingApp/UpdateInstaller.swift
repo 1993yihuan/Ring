@@ -7,7 +7,7 @@ import RingCore
 /// happened on disk, and only reports success when the new app is still running after a short
 /// confirmation window.
 enum UpdateInstaller {
-    struct Prepared {
+    struct Prepared: Sendable {
         var app: URL
         var facts: PackageFacts
         var staging: URL

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// A single application candidate presented in the quick app picker.
@@ -133,35 +132,40 @@ public final class QuickAppDiskScanCache: @unchecked Sendable {
                loader: () -> [QuickAppScanner.DiscoveredItem]) -> [QuickAppScanner.DiscoveredItem] {
         let key = CacheKey(paths: directories.map { $0.standardizedFileURL.path },
                            ownBundleIdentifier: ownBundleIdentifier)
-        let currentStamps = key.paths.map(Self.directoryStamp(atPath:))
         let currentNow = now()
 
         lock.lock()
-        if let entry = entries[key],
-           TimedStampPolicy.isValid(validatedAt: entry.cachedAt, now: currentNow, ttl: ttlSeconds),
-           entry.stamps == currentStamps {
-            let items = entry.items
-            lock.unlock()
-            return items
-        }
+        let existingEntry = entries[key]
+        let withinTTL = existingEntry.map {
+            TimedStampPolicy.isValid(validatedAt: $0.cachedAt, now: currentNow, ttl: ttlSeconds)
+        } ?? false
         lock.unlock()
 
+        let stampsBeforeLoad: [DirectoryStamp]
+        if let existingEntry, withinTTL {
+            let currentStamps = key.paths.map(Self.directoryStamp(atPath:))
+            if existingEntry.stamps == currentStamps {
+                return existingEntry.items
+            }
+            stampsBeforeLoad = currentStamps
+        } else {
+            stampsBeforeLoad = key.paths.map(Self.directoryStamp(atPath:))
+        }
+
         let loaded = loader()
-        let freshStamps = key.paths.map(Self.directoryStamp(atPath:))
         let recordedAt = now()
 
         lock.lock()
-        entries[key] = Entry(items: loaded, stamps: freshStamps, cachedAt: recordedAt)
+        entries[key] = Entry(items: loaded, stamps: stampsBeforeLoad, cachedAt: recordedAt)
         lock.unlock()
         return loaded
     }
 
     private static func directoryStamp(atPath path: String) -> DirectoryStamp {
-        guard FileManager.default.fileExists(atPath: path) else {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else {
             return DirectoryStamp(path: path, exists: false, modificationDate: nil)
         }
-        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
-        let modDate = attrs?[.modificationDate] as? Date
+        let modDate = attrs[.modificationDate] as? Date
         return DirectoryStamp(path: path, exists: true, modificationDate: modDate)
     }
 }
@@ -170,11 +174,14 @@ public final class QuickAppDiskScanCache: @unchecked Sendable {
 public struct QuickAppScanner: Sendable {
     public var standardDirectories: [URL]
     public var diskCache: QuickAppDiskScanCache?
+    public var runningApplicationsProvider: @Sendable (_ ownBundleIdentifier: String?) -> [DiscoveredItem]
 
     public init(standardDirectories: [URL] = QuickAppScanner.defaultDirectories,
-                diskCache: QuickAppDiskScanCache? = .shared) {
+                diskCache: QuickAppDiskScanCache? = .shared,
+                runningApplicationsProvider: @escaping @Sendable (_ ownBundleIdentifier: String?) -> [DiscoveredItem] = { _ in [] }) {
         self.standardDirectories = standardDirectories
         self.diskCache = diskCache
+        self.runningApplicationsProvider = runningApplicationsProvider
     }
 
     public static var defaultDirectories: [URL] {
@@ -207,28 +214,9 @@ public struct QuickAppScanner: Sendable {
     }
 
     public func scanRunningApplications(
-        ownProcessIdentifier: Int32 = ProcessInfo.processInfo.processIdentifier,
         ownBundleIdentifier: String? = Bundle.main.bundleIdentifier
     ) -> [DiscoveredItem] {
-        var items: [DiscoveredItem] = []
-        let normalizedOwnBundleID = Self.normalizedNonEmpty(ownBundleIdentifier)
-        for app in NSWorkspace.shared.runningApplications {
-            guard app.activationPolicy == .regular,
-                  app.processIdentifier != ownProcessIdentifier,
-                  let bundleURL = app.bundleURL,
-                  bundleURL.pathExtension == "app" else { continue }
-            if let normalizedOwnBundleID,
-               let appBundleID = Self.normalizedNonEmpty(app.bundleIdentifier),
-               appBundleID == normalizedOwnBundleID {
-                continue
-            }
-            let name = app.localizedName ?? FileManager.default.displayName(atPath: bundleURL.path)
-            items.append(DiscoveredItem(name: name,
-                                       path: bundleURL.path,
-                                       bundleIdentifier: app.bundleIdentifier,
-                                       isRunning: true))
-        }
-        return items
+        runningApplicationsProvider(Self.normalizedNonEmpty(ownBundleIdentifier))
     }
 
     public func scanDiskApplications(
@@ -259,8 +247,7 @@ public struct QuickAppScanner: Sendable {
 
             while let fileURL = enumerator.nextObject() as? URL {
                 if fileURL.pathExtension == "app" {
-                    let bundle = Bundle(url: fileURL)
-                    let bundleID = bundle?.bundleIdentifier
+                    let bundleID = Self.readBundleIdentifier(at: fileURL)
                     if let normalizedOwnBundleID,
                        let candidateID = Self.normalizedNonEmpty(bundleID),
                        candidateID == normalizedOwnBundleID {
@@ -275,6 +262,17 @@ public struct QuickAppScanner: Sendable {
             }
         }
         return items
+    }
+
+    static func readBundleIdentifier(at appURL: URL) -> String? {
+        let infoPlistURL = appURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Info.plist", isDirectory: false)
+        if let data = try? Data(contentsOf: infoPlistURL),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+            return normalizedNonEmpty(plist["CFBundleIdentifier"] as? String)
+        }
+        return normalizedNonEmpty(Bundle(url: appURL)?.bundleIdentifier)
     }
 
     private static func normalizedNonEmpty(_ value: String?) -> String? {

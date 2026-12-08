@@ -8,7 +8,9 @@ import UniformTypeIdentifiers
 /// Never performs network requests; web icons are read synchronously from `<dataDir>/favicon-cache/`.
 /// Maintains bounded in-memory caches validated against filesystem inode/mtime stamps so deleted,
 /// replaced, or updated apps/files/favicons invalidate immediately without stale icons.
-final class SlotIconProvider {
+/// `cacheLock` guards `deepLinkHandlerCache`, `CachedFileIcon.validatedAt`, and cache mutations
+/// across `prewarmQueue` and the main thread; `NSCache` instances are thread-safe.
+final class SlotIconProvider: @unchecked Sendable {
     private struct FileStamp: Equatable {
         let inode: UInt64
         let mtimeSec: Int
@@ -38,7 +40,7 @@ final class SlotIconProvider {
 
     let dataDirectory: URL
     private let stampTTL: TimeInterval
-    private let now: () -> TimeInterval
+    private let now: @Sendable () -> TimeInterval
     private let prewarmQueue = DispatchQueue(label: "com.jusda.ring.icon-prewarm", qos: .utility)
 
     private let cacheLock = NSLock()
@@ -53,7 +55,7 @@ final class SlotIconProvider {
 
     init(dataDirectory: URL,
          stampTTL: TimeInterval = defaultStampTTL,
-         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+         now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.dataDirectory = dataDirectory
         self.stampTTL = max(0, stampTTL)
         self.now = now

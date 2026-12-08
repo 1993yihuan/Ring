@@ -52,19 +52,20 @@ enum SystemActionRunner {
 
     // MARK: - Apple Shortcuts Scanning & Execution
 
-    static func scanShortcuts(completion: @escaping (Result<[AppleShortcutCandidate], ShortcutScanError>) -> Void) {
+    static func scanShortcuts(completion: @escaping @MainActor @Sendable (Result<[AppleShortcutCandidate], ShortcutScanError>) -> Void) {
         workerQueue.async {
             let outcome = runShortcutListSync()
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 completion(outcome)
             }
         }
     }
 
-    static func runShortcut(_ reference: ShortcutReference, completion: @escaping (String?) -> Void) {
+    static func runShortcut(_ reference: ShortcutReference,
+                            completion: @escaping @MainActor @Sendable (String?) -> Void) {
         workerQueue.async {
             let errorMessage = runShortcutSync(reference)
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 completion(errorMessage)
             }
         }
@@ -150,10 +151,15 @@ enum SystemActionRunner {
 
     // MARK: - System Actions
 
-    static func executeSystemAction(_ kind: SystemActionKind, completion: @escaping (String?) -> Void) {
+    static func executeSystemAction(_ kind: SystemActionKind,
+                                    completion: @escaping @MainActor @Sendable (String?) -> Void) {
         switch kind {
         case .lockScreen:
-            runPmset(argument: "displaysleepnow", kind: .lockScreen, completion: completion)
+            // Production dispatch handles `.lockScreen` in `SlotActionDispatcher` via `ScreenLocking`
+            // (two-stage private framework lock with display-sleep fallback).
+            Task { @MainActor in
+                completion(SlotActionDispatchError.lockScreenFailed("锁定屏幕须通过 ScreenLocking 派发").description)
+            }
         case .screenshotArea:
             workerQueue.async {
                 let errorMessage: String?
@@ -172,18 +178,18 @@ enum SystemActionRunner {
                 } catch {
                     errorMessage = SlotActionDispatchError.systemActionFailed(.screenshotArea, error.localizedDescription).description
                 }
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     completion(errorMessage)
                 }
             }
         case .toggleAppearance:
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 completion(toggleAppearanceSync())
             }
         case .toggleMute:
             workerQueue.async {
                 let errorMessage = toggleMuteSync()
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     completion(errorMessage)
                 }
             }
@@ -196,7 +202,7 @@ enum SystemActionRunner {
 
     private static func runPmset(argument: String,
                                  kind: SystemActionKind,
-                                 completion: @escaping (String?) -> Void) {
+                                 completion: @escaping @MainActor @Sendable (String?) -> Void) {
         workerQueue.async {
             let errorMessage: String?
             do {
@@ -213,7 +219,7 @@ enum SystemActionRunner {
             } catch {
                 errorMessage = SlotActionDispatchError.systemActionFailed(kind, error.localizedDescription).description
             }
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 completion(errorMessage)
             }
         }
@@ -353,13 +359,13 @@ enum SystemActionRunner {
 
         readGroup.enter()
         DispatchQueue.global(qos: .userInitiated).async {
-            stdoutBox.set(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
+            stdoutBox.set(readAvailableDataSafely(from: stdoutPipe.fileHandleForReading))
             readGroup.leave()
         }
 
         readGroup.enter()
         DispatchQueue.global(qos: .userInitiated).async {
-            stderrBox.set(stderrPipe.fileHandleForReading.readDataToEndOfFile())
+            stderrBox.set(readAvailableDataSafely(from: stderrPipe.fileHandleForReading))
             readGroup.leave()
         }
 
@@ -373,6 +379,9 @@ enum SystemActionRunner {
                     kill(process.processIdentifier, SIGKILL)
                     _ = terminationSemaphore.wait(timeout: .now() + 1.0)
                 }
+                // Force EOF on inherited grandchild descriptors so reader threads exit cleanly.
+                try? stdoutPipe.fileHandleForReading.close()
+                try? stderrPipe.fileHandleForReading.close()
             }
         } else {
             terminationSemaphore.wait()
@@ -386,6 +395,14 @@ enum SystemActionRunner {
                              stdout: stdout,
                              stderr: stderr,
                              timedOut: timedOut)
+    }
+
+    private static func readAvailableDataSafely(from handle: FileHandle) -> Data {
+        var collected = Data()
+        while let chunk = try? handle.read(upToCount: 8192), !chunk.isEmpty {
+            collected.append(chunk)
+        }
+        return collected
     }
 
     private static func failureDetail(from result: ProcessResult) -> String {

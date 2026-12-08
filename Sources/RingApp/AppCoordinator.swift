@@ -11,6 +11,7 @@ struct SystemHapticFeedbackPerformer: RingHapticFeedbackPerforming {
     }
 }
 
+@MainActor
 final class AppCoordinator: NSObject, NSApplicationDelegate {
     let monitor = OptionPollingMonitor()
     let launcher = Launcher()
@@ -23,11 +24,12 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     let hapticPerformer: any RingHapticFeedbackPerforming
     let panel = RingPanel()
     let overlay = RingOverlayPanel()
-    private var overlayView: RingOverlayView?
+    var overlayView: RingOverlayView?
     let subArcPanel = RingSubArcPanel()
     var subArcView: RingSubArcView?
     var subArcState = RingSubArcState.collapsed
-    var subArcDebounceWorkItem: DispatchWorkItem?
+    var subArcPresentationSnapshot: SubArcPresentationSnapshot?
+    var subArcDebounceTask: Task<Void, Never>?
     var latestPointerScreenLocation: CGPoint?
     var activeFrontmostIdentity: RunningAppIdentity?
     /// The screen the ring was opened on: the only place a click may launch or cancel.
@@ -37,11 +39,11 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     var inputMode: RingInputMode = .angularClick
     /// A click collapsed the gesture but its release has not been consumed yet: the overlay
     /// stays until then so that release cannot reach the app behind it.
-    private var keepingOverlayForRelease = false
-    private let panelContainer = NSView()
+    var keepingOverlayForRelease = false
+    let panelContainer = NSView()
     let materialView = RingMaterialView(frame: .zero)
     var ringView: RingView?
-    private lazy var settingsController = SettingsWindowController(
+    lazy var settingsController = SettingsWindowController(
         storeProvider: { [weak self] in self?.store },
         configProvider: { [weak self] in self?.session.config ?? .empty() },
         triggerProvider: { [weak self] in self?.trigger },
@@ -51,22 +53,22 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         onMissingDependency: { [weak self] message in self?.presentErrorAlert(message) },
         onWillOpen: { [weak self] in if self?.session.isVisible == true { self?.cancelRing() } }
     )
-    private var updateCoordinator: UpdateCoordinator?
-    private var statusItem: NSStatusItem?
+    var updateCoordinator: UpdateCoordinator?
+    var statusItem: NSStatusItem?
     /// Held so the right-click menu outlives the button's property, and so the listener
     /// title can still be updated while the menu is not owned by the status item.
-    private var statusMenu: NSMenu?
+    var statusMenu: NSMenu?
     /// Matches a right click on the status button before it is dispatched. A status item's
     /// button hands a right click to no menu of its own, so Ring has to open it here.
-    private var statusRightClickMonitor: Any?
+    var statusRightClickMonitor: Any?
     private var store: SlotStore?
     var iconProvider: SlotIconProvider?
     var dataDirectory: URL?
     /// The panel's own entrance and exit, with the generation that tells an old completion
     /// from the round now on screen.
-    private var launch = RingLaunchState()
+    var launch = RingLaunchState()
     /// Entrance timing captured when the active ring opens so entrance/exit stay paired.
-    private var activeLaunchMilliseconds: Int = LauncherConfiguration.defaultEntranceDurationMilliseconds
+    var activeLaunchMilliseconds: Int = LauncherConfiguration.defaultEntranceDurationMilliseconds
     lazy var previousAppTracker = PreviousAppTracker(
         ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
         ownBundleIdentifier: Bundle.main.bundleIdentifier
@@ -77,7 +79,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
         ownBundleIdentifier: Bundle.main.bundleIdentifier
     )
-    private var foregroundGuardRefreshTimer: Timer?
+    var foregroundGuardRefreshTimer: Timer?
 
     private static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
     private static let screenUnlockedNotification = Notification.Name("com.apple.screenIsUnlocked")
@@ -87,7 +89,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         super.init()
     }
 
-    private func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+    func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Read on every use, so a preference changed while Ring runs applies to the next round
     /// (and to the animation already on screen, via the workspace notification).
@@ -364,7 +366,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     /// The sampler reads the keyboard only while a combination session (or the tail of one)
     /// is open; the controller is the single source of that answer.
-    private func syncCombinationProbe() {
+    func syncCombinationProbe() {
         monitor.combinationProbe = trigger?.combinationProbe
     }
 
@@ -446,587 +448,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         if health != .running, session.isVisible { cancelRing() }
     }
 
-    // MARK: - Ring panel
-
-    func showRing(mode: RingInputMode) {
-        guard session.trigger() else { return }
-        foregroundGuard.ringDidOpen()
-        syncForegroundGuardRefreshTimer()
-        hapticTracker.reset()
-        // The mode belongs to this visible ring, so it is set only once the ring is really
-        // up. A refused trigger (ring already visible) returns above and changes nothing.
-        inputMode = mode
-        keepingOverlayForRelease = false
-        guard let current = currentGeometry() else {
-            // Nothing was shown, so no global pointer work may keep running for a ring that
-            // does not exist.
-            monitor.forwardsPointerMoves = false
-            session.cancel()
-            inputMode = .angularClick
-            NSLog("Ring: 当前屏幕区域无法容纳环形")
-            return
-        }
-        // Only now that the ring is really up: the gesture follows the pointer on every
-        // display, the menu entry stays on its own screen.
-        monitor.forwardsPointerMoves = (mode == .holdToLaunch)
-        activeScreenFrame = current.frame
-        presentPanel(geometry: current.geometry, initialMouse: current.mouse)
-        presentOverlay(on: current.frame)
-    }
-
-    /// The screen under the pointer at open time decides both where the ring is drawn and
-    /// which screen may launch: another screen never starts anything.
-    private func currentGeometry() -> (frame: CGRect, geometry: RingGeometry, mouse: CGPoint)? {
-        let screens = NSScreen.screens
-        let mouse = NSEvent.mouseLocation
-        let frames = screens.map(\.frame)
-        guard let index = RingLayout.screenIndex(for: mouse, screens: frames),
-              let geometry = RingLayout.geometry(slotCount: session.slots.count,
-                                                 mouse: mouse,
-                                                 screens: frames,
-                                                 visibleFrames: screens.map(\.visibleFrame)) else { return nil }
-        return (screens[index].frame, geometry, mouse)
-    }
-
-    func presentPanel(geometry: RingGeometry, initialMouse: CGPoint? = nil) {
-        resetSubArcSession()
-        let view = ringView ?? RingView(frame: .zero)
-        let resolver = iconProvider ?? SlotIconProvider(
-            dataDirectory: dataDirectory ?? FileManager.default.homeDirectoryForCurrentUser
-        )
-        let returnTargets = resolvedReturnTargets(for: session.slots)
-        activeReturnTargets = returnTargets
-        let returnIcon: NSImage? = returnTargets.contains(where: { $0 != nil })
-            ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))
-            : nil
-        let items = zip(session.slots, returnTargets).map { slot, returnTarget in
-            RingView.Item(name: slot.displayName,
-                          icon: slot.action.map { resolver.icon(for: $0, size: CGSize(width: 64, height: 64)) },
-                          isFilled: slot.isFilled,
-                          hoverIcon: returnTarget != nil ? returnIcon : nil,
-                          hoverTitle: returnTarget.map { PreviousAppTracker.centerReturnLabel(for: $0) })
-        }
-        ringView = view
-
-        panel.setFrame(geometry.panelFrame, display: true)
-        if panel.contentView !== panelContainer {
-            // One layer-backed container holds both views, so entrance/exit can animate the
-            // whole picture at once. The material is its own view: the website's band and its
-            // hairlines, all clipped to a ring so the middle and the outside are clear.
-            panelContainer.wantsLayer = true
-            panelContainer.layer?.masksToBounds = false
-            panelContainer.addSubview(materialView)
-            view.autoresizingMask = [.width, .height]
-            panelContainer.addSubview(view)
-            panel.contentView = panelContainer
-        }
-        panelContainer.frame = NSRect(origin: .zero, size: geometry.panelFrame.size)
-        panelContainer.layer?.masksToBounds = false
-        materialView.frame = panelContainer.bounds
-        view.frame = panelContainer.bounds
-        // This one entry point serves the Option gesture, the menu item and a quick reopen
-        // alike. The icons are complete before the window is ordered front; the plate starts
-        // at the entrance's first frame, and only the plate itself then moves.
-        let initialDecision = initialMouse.flatMap {
-            RingPointer.decision(at: $0,
-                                 mode: inputMode,
-                                 activeScreenFrame: activeScreenFrame,
-                                 geometry: geometry,
-                                 filled: session.filledSlots)
-        }
-        hapticTracker.reset()
-        if let initialDecision {
-            _ = hapticTracker.handlePointerUpdate(decision: initialDecision,
-                                                  slots: session.slots,
-                                                  isRingVisible: true,
-                                                  isEnabled: false)
-        }
-        materialView.selectedSlot = initialDecision?.slot
-        materialView.prepare(geometry: geometry)
-        view.present(geometry: geometry,
-                     items: items,
-                     mode: inputMode,
-                     showCenterLabel: session.config.showCenterLabelOnHover,
-                     decision: initialDecision)
-        syncSubArcInitialPointer(initialDecision: initialDecision, initialMouse: initialMouse)
-        let opening = launch.opening()
-        if case .playEntrance(let generation) = opening {
-            if let container = panelContainer.layer { RingLaunchLayerDriver.resetLayer(container) }
-            beginEntrance(generation: generation)
-        }
-        panel.ignoresMouseEvents = false
-        panel.orderFrontRegardless()
-    }
-
-    /// Entrance driven from the shared `RingLaunchAnimation.spec`: centered scale + fade on
-    /// `panelContainer`. Configuration is sampled per opening so an active ring never jumps.
-    private func beginEntrance(generation: Int) {
-        guard let geometry = ringView?.geometry,
-              let container = panelContainer.layer else {
-            settleEntrance(generation: generation)
-            return
-        }
-        let milliseconds = session.config.entranceDurationMilliseconds
-        activeLaunchMilliseconds = milliseconds
-
-        let spec = RingLaunchAnimation.spec(
-            entranceMilliseconds: milliseconds,
-            reduceMotion: reduceMotion)
-        let centre = CGPoint(x: geometry.plateRect.midX, y: geometry.plateRect.midY)
-        RingLaunchLayerDriver.playGentleEntrance(on: container, centre: centre, spec: spec) { [weak self] in
-            self?.finishEntrance(generation: generation)
-        }
-    }
-
-    private func finishEntrance(generation: Int) {
-        settleEntrance(generation: generation)
-    }
-
-    // MARK: - Entrance and exit
-
-    /// Only the round that asked for this entrance may settle it.
-    @discardableResult
-    private func settleEntrance(generation: Int) -> Bool {
-        launch.entranceFinished(generation: generation) == .settled
-    }
-
-    /// Input ends before this returns. What is left is the exit animation, owned here, so no
-    /// caller has to add its own delay to hide the panel.
-    private func beginExit() {
-        switch launch.closing() {
-        case .ignored:
-            // Nothing is fading: an already hidden panel has nothing to take off screen
-            // again, and a running fade owns the panel until its own completion.
-            if launch.phase == .hidden { panel.orderOut(nil) }
-        case .playExit(let generation):
-            // A closing plate must not swallow a click meant for what is underneath.
-            panel.ignoresMouseEvents = true
-            guard let container = panelContainer.layer else {
-                exitSettled(generation: generation)
-                return
-            }
-            let spec = RingLaunchAnimation.spec(
-                entranceMilliseconds: activeLaunchMilliseconds,
-                reduceMotion: reduceMotion)
-            let plate = ringView?.geometry?.plateRect
-            let centre = plate.map { CGPoint(x: $0.midX, y: $0.midY) }
-                ?? CGPoint(x: container.bounds.midX, y: container.bounds.midY)
-            RingLaunchLayerDriver.playGentleExit(on: container, centre: centre, spec: spec) { [weak self] in
-                self?.exitSettled(generation: generation)
-            }
-        }
-    }
-
-    /// An exit completion from an earlier round is ignored here, so it can never hide the ring
-    /// that took its place.
-    private func exitSettled(generation: Int) {
-        guard launch.exitFinished(generation: generation) == .settled else { return }
-        panel.orderOut(nil)
-        if let container = panelContainer.layer {
-            RingLaunchLayerDriver.resetLayer(container)
-        }
-        updateCoordinator?.handleRingVisibilityDidChange()
-    }
-
-    // MARK: - Screen-wide selection
-
-    /// The ring's screen becomes the input surface. It draws nothing: the visible ring
-    /// keeps the geometry RingLayout gave it, and the panel never activates Ring.
-    private func presentOverlay(on screenFrame: CGRect) {
-        let view = overlayView ?? RingOverlayView()
-        view.reset()
-        view.onMove = { [weak self] point in self?.pointerMoved(to: point, from: .overlay) }
-        view.onLeftPress = { [weak self] point in self?.overlayLeftPressed(at: point) }
-        view.onCancelPress = { [weak self] in self?.overlayCancelPressed() }
-        view.onRelease = { [weak self] point in self?.overlayReleased(at: point) }
-        view.onCancelRelease = { [weak self] in self?.overlayCancelReleased() }
-        view.onAbortedPress = { [weak self] in self?.overlayAbortedPress() }
-        view.onPointerExit = { [weak self] in self?.pointerExitedOverlay() }
-        if overlay.contentView !== view {
-            overlay.contentView = view
-        }
-        overlay.setFrame(screenFrame, display: false)
-        overlayView = view
-        overlay.orderFrontRegardless()
-        view.frame = NSRect(origin: .zero, size: screenFrame.size)
-    }
-
-    /// One move, from one named source. `RingPointerRouting` decides whether that source may
-    /// drive the highlight in the current mode, so a queued global move cannot overwrite the
-    /// overlay's newer position (or the other way round).
-    func pointerMoved(to point: CGPoint, from source: RingPointerSource) {
-        guard RingPointerRouting.acceptsMove(from: source, mode: inputMode, ringVisible: session.isVisible),
-              let geometry = ringView?.geometry else { return }
-        handlePointerMoveWithSubArc(at: point, geometry: geometry)
-    }
-
-    /// The highlight lives in two views: the icon that grows and the wash on the band. One
-    /// call moves both, so they can never point at different slots.
-    func show(decision: RingPointerDecision?) {
-        if decision == nil {
-            hapticTracker.reset()
-        }
-        ringView?.decision = decision
-        materialView.selectedSlot = decision?.slot
-    }
-
-    /// The release decides from where the release happened. An unknown position can only
-    /// cancel: a launch is never inferred from a stale highlight.
-    func releaseSelection(at point: CGPoint) {
-        resolveAndExecuteRelease(at: point, keepOverlayForRelease: false)
-    }
-
-    /// A left press while the gesture is holding consumes the hold immediately using the click's
-    /// exact screen point and the same `holdSelection` rule as hover/release: whenever a configured
-    /// slot is selected (including outer sectors), launch or switch at once; otherwise cancel.
-    /// The overlay stays until the matching release has been consumed so the release cannot click
-    /// through to windows behind it.
-    func overlayLeftPressed(at point: CGPoint) {
-        guard inputMode == .holdToLaunch, session.isVisible else { return }
-        recognizer.reset()
-        trigger?.hotKeyCancelled(awaitingRelease: true)
-        syncCombinationProbe()
-        resolveAndExecuteRelease(at: point, keepOverlayForRelease: true)
-    }
-
-    /// Right or other mouse press while holding always cancels without launching, keeping the
-    /// overlay until that button's release is consumed.
-    func overlayCancelPressed() {
-        guard inputMode == .holdToLaunch, session.isVisible else { return }
-        recognizer.reset()
-        trigger?.hotKeyCancelled(awaitingRelease: true)
-        syncCombinationProbe()
-        session.cancel()
-        hidePanel(keepOverlayForRelease: true)
-    }
-
-    private func overlayReleased(at point: CGPoint) {
-        if keepingOverlayForRelease {
-            finishKeptOverlay()
-            return
-        }
-        pointerClicked(at: point)
-    }
-
-    private func overlayCancelReleased() {
-        if keepingOverlayForRelease {
-            finishKeptOverlay()
-            return
-        }
-        cancelRing()
-    }
-
-    private func overlayAbortedPress() {
-        if keepingOverlayForRelease {
-            finishKeptOverlay()
-            return
-        }
-        cancelRing()
-    }
-
-    private func finishKeptOverlay() {
-        keepingOverlayForRelease = false
-        overlay.orderOut(nil)
-        inputMode = .angularClick
-        monitor.forwardsPointerMoves = false
-    }
-
-    private func pointerClicked(at point: CGPoint) {
-        if inputMode == .holdToLaunch {
-            // The gesture commits on release; a click means the user is not doing that.
-            cancelRing()
-            return
-        }
-        resolveAndExecuteRelease(at: point, keepOverlayForRelease: false)
-    }
-
-    func currentDecision(at point: CGPoint) -> RingPointerDecision? {
-        guard let geometry = ringView?.geometry else { return nil }
-        return RingPointer.decision(at: point,
-                                    mode: inputMode,
-                                    activeScreenFrame: activeScreenFrame,
-                                    geometry: geometry,
-                                    filled: session.filledSlots)
-    }
-
-    private func clearHighlight() {
-        show(decision: nil)
-    }
-
-    /// Leaving the overlay matters only for the menu entry, which is limited to this screen.
-    /// The gesture keeps following the pointer through the global move events, so clearing
-    /// here would drop a highlight that the release would still act on.
-    func pointerExitedOverlay() {
-        guard inputMode == .angularClick else { return }
-        resetSubArcSession()
-        clearHighlight()
-    }
-
-    private func resolvedReturnTargets(for slots: [Slot]) -> [RunningAppIdentity?] {
-        let frontmost = NSWorkspace.shared.frontmostApplication.map(RunningAppIdentity.init(runningApplication:))
-        activeFrontmostIdentity = frontmost
-        if let frontmost {
-            previousAppTracker.recordActivation(frontmost)
-        }
-        if let previous = previousAppTracker.previous {
-            let running = NSRunningApplication(processIdentifier: previous.processIdentifier)
-            if running == nil || running?.isTerminated == true {
-                previousAppTracker.recordTermination(processIdentifier: previous.processIdentifier)
-            }
-        }
-        let isEnabled = session.config.returnToPreviousAppEnabled
-        return slots.map { slot in
-            guard let action = slot.action else { return nil }
-            return previousAppTracker.returnTarget(for: action,
-                                                   frontmost: frontmost,
-                                                   isEnabled: isEnabled)
-        }
-    }
-
-    func selectSlot(_ index: Int, keepOverlayForRelease: Bool = false) {
-        let returnTarget = activeReturnTargets.indices.contains(index) ? activeReturnTargets[index] : nil
-        switch session.click(slot: index) {
-        case .launch(let request):
-            executeLaunch(request, returnTarget: returnTarget, keepOverlayForRelease: keepOverlayForRelease)
-        case .emptySlot, .busy, .ignored:
-            hidePanel(keepOverlayForRelease: keepOverlayForRelease)
-        }
-    }
-
-    func executeLaunch(_ request: LaunchRequest,
-                       returnTarget: RunningAppIdentity?,
-                       keepOverlayForRelease: Bool) {
-        let launchGeneration = session.launchGeneration
-        let launchTarget = launcher.targetIdentity(for: request.action, returnTarget: returnTarget)
-        foregroundGuard.beginLaunch(generation: launchGeneration,
-                                    target: launchTarget,
-                                    at: now(),
-                                    isStillInitializing: launcher.makeInitializationChecker())
-        syncForegroundGuardRefreshTimer()
-        hidePanel(keepOverlayForRelease: keepOverlayForRelease)
-        let completeLaunch: (LaunchTargetIdentity?, String?) -> Void = { [weak self] resolvedTarget, error in
-            guard let self else { return }
-            let timestamp = self.now()
-            let isCurrent = self.session.launchFinished(generation: launchGeneration, error: error)
-            let guardDecision = self.foregroundGuard.launchDidComplete(
-                generation: launchGeneration,
-                resolvedTarget: resolvedTarget,
-                error: error,
-                at: timestamp,
-                isStillInitializing: self.launcher.makeInitializationChecker())
-            self.applyForegroundGuardDecision(guardDecision, at: timestamp)
-            self.syncForegroundGuardRefreshTimer()
-            if let error {
-                NSLog("Ring: %@", error)
-                if isCurrent && !self.session.isVisible {
-                    self.presentErrorAlert(error)
-                }
-            }
-        }
-        if let returnTarget {
-            launcher.activateRunningApplication(returnTarget, fallbackAction: request.action, completion: completeLaunch)
-            return
-        }
-        if case .systemAction(let kind) = request.action, kind.requiresPreLaunchTriggerReset {
-            recognizer.reset()
-            foregroundGuard.clearAll()
-            syncForegroundGuardRefreshTimer()
-            trigger?.hotKeyCancelled()
-            syncCombinationProbe()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.launcher.launch(request.action, completion: completeLaunch)
-            }
-            return
-        }
-        launcher.launch(request.action, completion: completeLaunch)
-    }
-
-    private func applyForegroundGuardDecision(_ decision: LaunchForegroundGuard.CompletionDecision,
-                                              at timestamp: TimeInterval) {
-        switch decision {
-        case .ensureCurrentTargetFrontmost(let target):
-            let frontmostIdentity = NSWorkspace.shared.frontmostApplication.map {
-                LaunchTargetIdentity(runningApp: RunningAppIdentity(runningApplication: $0))
-            }
-            if frontmostIdentity.map({ !target.matches($0) }) ?? true {
-                _ = launcher.activateTarget(target)
-            }
-        case .restoreIfFrontmost(let thief, let target):
-            guard let frontmost = NSWorkspace.shared.frontmostApplication else { return }
-            let frontIdentity = LaunchTargetIdentity(runningApp: RunningAppIdentity(runningApplication: frontmost))
-            guard thief.matches(frontIdentity) else { return }
-            let activated = launcher.activateTarget(target)
-            foregroundGuard.recordCorrectionAttempt(succeeded: activated, at: timestamp)
-        case .ignore:
-            break
-        }
-    }
-
-    private func syncForegroundGuardRefreshTimer() {
-        if foregroundGuard.isGuarding {
-            guard foregroundGuardRefreshTimer == nil else { return }
-            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                self.foregroundGuard.refresh(at: self.now(), isStillInitializing: self.launcher.makeInitializationChecker())
-                if !self.foregroundGuard.isGuarding {
-                    self.foregroundGuardRefreshTimer?.invalidate()
-                    self.foregroundGuardRefreshTimer = nil
-                }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            foregroundGuardRefreshTimer = timer
-        } else {
-            foregroundGuardRefreshTimer?.invalidate()
-            foregroundGuardRefreshTimer = nil
-        }
-    }
-
-    /// Idempotent: closing an already hidden ring only re-hides the windows, so callers
-    /// (Esc, overlay, outside click, a slot-count change) never leave the panel behind.
-    func cancelRing() {
-        recognizer.reset()
-        // A combination session ends here too, without a launch.
-        trigger?.hotKeyCancelled()
-        session.cancel()
-        hidePanel()
-        syncCombinationProbe()
-    }
-
-    func hidePanel(keepOverlayForRelease: Bool = false) {
-        resetSubArcSession()
-        if !keepOverlayForRelease {
-            // The overlay goes at once so no click is caught; the plate fades out on its own.
-            overlay.orderOut(nil)
-        }
-        beginExit()
-        show(decision: nil)
-        activeScreenFrame = nil
-        activeReturnTargets = []
-        activeFrontmostIdentity = nil
-        keepingOverlayForRelease = keepOverlayForRelease
-        // Global pointer tracking exists only to follow the gesture across displays.
-        monitor.forwardsPointerMoves = false
-        if !keepOverlayForRelease {
-            // No ring is on screen any more: the next open states its own mode.
-            inputMode = .angularClick
-        }
-        if launch.phase == .hidden {
-            updateCoordinator?.handleRingVisibilityDidChange()
-        }
-    }
-
-    private func presentErrorAlert(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = "无法执行操作"
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "好")
-        alert.runModal()
-    }
-
-    // MARK: - Status item
-
-    func syncStatusItemVisibility(show: Bool) {
-        switch StatusItemVisibilityPolicy.action(show: show, hasStatusItem: statusItem != nil) {
-        case .build:
-            buildStatusItem()
-        case .ensureVisible:
-            statusItem?.isVisible = true
-            installStatusRightClickMonitor()
-            refreshMonitorStatus()
-        case .remove:
-            removeStatusItem()
-        case .noop:
-            if statusRightClickMonitor != nil {
-                removeStatusItem()
-            }
-        }
-    }
-
-    func removeStatusItem() {
-        if let statusRightClickMonitor {
-            NSEvent.removeMonitor(statusRightClickMonitor)
-        }
-        statusRightClickMonitor = nil
-        if let statusItem {
-            NSStatusBar.system.removeStatusItem(statusItem)
-        }
-        statusItem = nil
-        statusMenu = nil
-    }
-
-    private func buildStatusItem() {
-        removeStatusItem()
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.isVisible = true
-        if let button = item.button {
-            button.image = StatusItemIcon.makeImage(hasBadge: updateCoordinator?.presentation.showStatusBadge == true)
-            button.imagePosition = .imageOnly
-            button.imageScaling = .scaleProportionallyDown
-            button.target = self
-            button.action = #selector(statusItemLeftClick)
-            button.sendAction(on: [.leftMouseUp])
-        }
-        // A status item with a menu never sends its button's action: the system shows the
-        // menu on either click. The button is therefore left without a menu, its action is
-        // the left click, and the right click is opened by the match below. Measured against
-        // a real status button: attaching the menu to the button as a view menu, or adding
-        // .rightMouseUp to sendAction(on:), opens nothing on a right click.
-        statusMenu = NSMenu()
-        statusItem = item
-        installStatusRightClickMonitor()
-        refreshMonitorStatus()
-    }
-
-    /// Only this process's right clicks, only in the status bar's own window, only inside the
-    /// button: anything else is returned unchanged and keeps its normal path.
-    private func installStatusRightClickMonitor() {
-        guard statusRightClickMonitor == nil else { return }
-        statusRightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
-            // The window is bound here, not compared later: two nil windows are equal, so a
-            // button that is not attached to a status bar window, or an event that has no
-            // window, would otherwise be taken for the button's own click.
-            guard let self,
-                  let button = self.statusItem?.button,
-                  let statusWindow = button.window,
-                  let menu = self.statusMenu
-            else { return event }
-            let point = button.convert(event.locationInWindow, from: nil)
-            guard StatusItemRightClick.belongs(windowMatches: event.window === statusWindow,
-                                               point: point,
-                                               buttonBounds: button.bounds)
-            else { return event }
-            // The real flip decides which edge is the bottom: a flipped button grows down, so
-            // its maxY is the edge the menu opens under.
-            let menuEdge = button.isFlipped ? button.bounds.maxY : button.bounds.minY
-            // Menu tracking runs its own loop: the click must not continue to the button, or
-            // the button would see it again while the menu is open.
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: menuEdge), in: button)
-            return nil
-        }
-    }
-
-    /// The menu no longer carries a listener entry, so its tool tip is the only place the
-    /// trigger and the listener's health are stated.
-    private func refreshMonitorStatus() {
-        let name = trigger?.activeTitle ?? "双击 Option"
-        updateCoordinator?.applyStatusPresentation(
-            to: statusItem, menu: statusMenu, monitorRunning: monitor.isRunning, triggerName: name,
-            settingsTarget: self, openSettingsAction: #selector(openSettings),
-            openAboutAction: #selector(openAboutSettings), quitAction: #selector(quit)
-        )
-    }
-
-    @objc private func statusItemLeftClick() { settingsController.open() }
-    @objc private func openSettings() { settingsController.open() }
-    @objc private func openAboutSettings() { settingsController.open(section: .about) }
-
     func applyConfiguration(_ config: LauncherConfiguration) {
+        let previousConfig = session.config
         let countChanged = config.visibleSlotCount != session.visibleSlotCount
         session.update(config: config)
-        iconProvider?.invalidateCache()
-        iconProvider?.prewarm(slots: Array(config.slots.prefix(config.visibleSlotCount)))
+        let cachePlan = SlotIconCacheChangePolicy.plan(previous: previousConfig, next: session.config)
+        if cachePlan.shouldInvalidateAll { iconProvider?.invalidateCache() }
+        if cachePlan.needsPrewarm { iconProvider?.prewarm(slots: cachePlan.slotsToPrewarm) }
         ringView?.showCenterLabel = config.showCenterLabelOnHover
         syncStatusItemVisibility(show: config.showMenuBarIcon)
         // A visible ring was drawn for the old count: close it instead of pairing
@@ -1034,7 +462,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         if countChanged { cancelRing() }
     }
 
-    @objc private func quit() {
+    @objc func quit() {
         NSApp.terminate(nil)
     }
 }

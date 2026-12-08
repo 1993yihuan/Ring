@@ -1,9 +1,8 @@
 #!/bin/bash
 # Enforces four architectural guardrails so codebase weeds cannot grow back:
 #   1. RingCore framework boundary: only approved core frameworks are allowed, and
-#      AppKit usage is frozen to the existing 3-file allowlist (never SwiftUI).
-#   2. Single-file line-count ratchet: new/regular Swift files stay <= 800 lines,
-#      and legacy large files have explicit ceilings that may only go down.
+#      AppKit usage is frozen to the existing 2-file allowlist (never SwiftUI).
+#   2. Single-file line-count limit: all Swift files stay <= 800 lines.
 #   3. Shared ring material theme: warm ceramic plate palette stays exclusively in
 #      Sources/RingApp/RingMaterialTheme.swift instead of being duplicated across views.
 #   4. SlotAction <-> README.md doc sync: every SlotAction case in Configuration.swift
@@ -25,20 +24,12 @@ violation() {
     violations=$((violations + 1))
 }
 
-# Explicit ceilings for legacy large files (ratchet: shrink over time, never grow).
+# All legacy large files have been split; enforce the 800-line ceiling uniformly.
 max_lines_for() {
-    local rel="$1"
-    case "$rel" in
-        Sources/RingApp/RingPreviewHostView.swift) echo 1050 ;;
-        Sources/RingApp/AppCoordinator.swift)      echo 1045 ;;
-        Sources/RingApp/QuickAppPickerView.swift)  echo 1125 ;;
-        Tests/RingCoreTests/TriggerTests.swift)    echo 915 ;;
-        Tests/RingCoreTests/RingCoreTests.swift)   echo 3255 ;;
-        *)                                         echo "$DEFAULT_MAX_LINES" ;;
-    esac
+    echo "$DEFAULT_MAX_LINES"
 }
 
-# Approved frameworks for RingCore. AppKit is strictly frozen to the 3 legacy files below.
+# Approved frameworks for RingCore. AppKit is strictly frozen to the 2 legacy files below.
 is_allowed_ringcore_import() {
     local module="$1" file_base="$2"
     case "$module" in
@@ -46,7 +37,7 @@ is_allowed_ringcore_import() {
             return 0 ;;
         AppKit)
             case "$file_base" in
-                QuickAppPickerModel.swift|RingLaunchLayerDriver.swift|StatusItemIcon.swift)
+                RingLaunchLayerDriver.swift|StatusItemIcon.swift)
                     return 0 ;;
                 *)
                     return 1 ;;

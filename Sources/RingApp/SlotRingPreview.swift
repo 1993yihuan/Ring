@@ -2,6 +2,7 @@ import AppKit
 import RingCore
 import SwiftUI
 
+@MainActor
 final class RingPreviewAnimationBridge: ObservableObject {
     weak var hostView: RingPreviewHostView?
 
@@ -195,5 +196,67 @@ private struct CenterHubCapsuleButton: View {
         .onHover { isHovered = $0 }
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(accessibilityHint)
+    }
+}
+
+struct RingPreviewHostRepresentable: NSViewRepresentable {
+    let slots: [Slot]
+    let iconProvider: SlotIconProvider
+    @Binding var selectedSlotIndex: Int?
+    var isPreviewAnimating: Bool
+    var clearEnlargementTrigger: UUID?
+    var previewBridge: RingPreviewAnimationBridge?
+    var onPreviewAnimatingChanged: ((Bool) -> Void)?
+    var onEmptySlotClicked: ((Int, UUID) -> Void)?
+    var onEditSlotClicked: ((Int, UUID) -> Void)?
+    var onDeleteSlotClicked: ((Int, UUID) -> Void)?
+    var onSwapSlots: ((Int, Int) -> Void)?
+
+    class Coordinator {
+        var lastClearTrigger: UUID?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> RingPreviewHostView {
+        let view = RingPreviewHostView()
+        view.iconProvider = iconProvider
+        previewBridge?.hostView = view
+        view.onPreviewAnimatingChanged = onPreviewAnimatingChanged
+        view.onEmptySlotClicked = onEmptySlotClicked
+        view.onEditSlotClicked = onEditSlotClicked
+        view.onDeleteSlotClicked = onDeleteSlotClicked
+        view.onSwapSlots = onSwapSlots
+        view.onSelectedSlotChanged = { idx in
+            DispatchQueue.main.async {
+                self.selectedSlotIndex = idx
+            }
+        }
+        view.setPreviewAnimating(isPreviewAnimating)
+        view.update(slots: slots)
+        return view
+    }
+
+    func updateNSView(_ nsView: RingPreviewHostView, context: Context) {
+        nsView.iconProvider = iconProvider
+        previewBridge?.hostView = nsView
+        nsView.onPreviewAnimatingChanged = onPreviewAnimatingChanged
+        nsView.onEmptySlotClicked = onEmptySlotClicked
+        nsView.onEditSlotClicked = onEditSlotClicked
+        nsView.onDeleteSlotClicked = onDeleteSlotClicked
+        nsView.onSwapSlots = onSwapSlots
+        nsView.onSelectedSlotChanged = { idx in
+            DispatchQueue.main.async {
+                self.selectedSlotIndex = idx
+            }
+        }
+        nsView.setPreviewAnimating(isPreviewAnimating)
+        if let trigger = clearEnlargementTrigger, trigger != context.coordinator.lastClearTrigger {
+            context.coordinator.lastClearTrigger = trigger
+            nsView.clearHoverEnlargement(animated: false)
+        }
+        nsView.update(slots: slots)
     }
 }

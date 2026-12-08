@@ -4,7 +4,8 @@ import Darwin
 import Foundation
 import RingCore
 
-final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLocking, SystemActionExecuting, ShortcutLaunching {
+@MainActor
+final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunching, @preconcurrency FileLaunching, @preconcurrency ScreenLocking, @preconcurrency SystemActionExecuting, @preconcurrency ShortcutLaunching {
     private static let loginFrameworkPath = "/System/Library/PrivateFrameworks/login.framework/Versions/A/login"
     private lazy var dispatcher = SlotActionDispatcher(appLauncher: self,
                                                        webURLLauncher: self,
@@ -15,6 +16,28 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
     /// Carries the resolved running-app identity produced by the synchronous or async launcher
     /// callback running on the main thread right before `completion` is invoked.
     private var pendingResolvedTarget: LaunchTargetIdentity?
+    private var pendingErrorCallbacks: [UUID: (String?) -> Void] = [:]
+    private var pendingTargetCallbacks: [UUID: (LaunchTargetIdentity?, String?) -> Void] = [:]
+
+    private func registerErrorCallback(_ completion: @escaping (String?) -> Void) -> UUID {
+        let id = UUID()
+        pendingErrorCallbacks[id] = completion
+        return id
+    }
+
+    private func completeErrorCallback(id: UUID, error: String?) {
+        pendingErrorCallbacks.removeValue(forKey: id)?(error)
+    }
+
+    private func registerTargetCallback(_ completion: @escaping (LaunchTargetIdentity?, String?) -> Void) -> UUID {
+        let id = UUID()
+        pendingTargetCallbacks[id] = completion
+        return id
+    }
+
+    private func completeTargetCallback(id: UUID, target: LaunchTargetIdentity?, error: String?) {
+        pendingTargetCallbacks.removeValue(forKey: id)?(target, error)
+    }
 
     func open(_ action: SlotAction, completion: @escaping (String?) -> Void) {
         dispatcher.open(action, completion: completion)
@@ -131,27 +154,33 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
             }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
+            let callbackID = registerTargetCallback(completion)
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] openedApp, error in
-                DispatchQueue.main.async {
-                    if let error {
+                let openedPID = openedApp?.processIdentifier
+                let errorDescription = error?.localizedDescription
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let errorDescription {
                         if let runningApp = NSRunningApplication(processIdentifier: target.processIdentifier),
                            !runningApp.isTerminated {
                             if runningApp.isHidden { _ = runningApp.unhide() }
                             if Self.activateDirectly(runningApp) {
-                                completion(Self.validIdentity(for: runningApp), nil)
+                                self.completeTargetCallback(id: callbackID, target: Self.validIdentity(for: runningApp), error: nil)
                             } else {
-                                completion(nil, SlotActionDispatchError.openFailed(error.localizedDescription).description)
+                                self.completeTargetCallback(id: callbackID, target: nil, error: SlotActionDispatchError.openFailed(errorDescription).description)
                             }
-                        } else if let self {
-                            self.launch(fallbackAction, completion: completion)
                         } else {
-                            completion(nil, SlotActionDispatchError.openFailed(error.localizedDescription).description)
+                            let fallback = self.pendingTargetCallbacks.removeValue(forKey: callbackID)
+                            if let fallback {
+                                self.launch(fallbackAction, completion: fallback)
+                            }
                         }
                         return
                     }
-                    let resolved = (openedApp ?? NSRunningApplication(processIdentifier: target.processIdentifier))
-                        .flatMap { Self.validIdentity(for: $0) }
-                    completion(resolved, nil)
+                    let appForIdentity = openedPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+                        ?? NSRunningApplication(processIdentifier: target.processIdentifier)
+                    let resolved = appForIdentity.flatMap { Self.validIdentity(for: $0) }
+                    self.completeTargetCallback(id: callbackID, target: resolved, error: nil)
                 }
             }
             return
@@ -276,12 +305,21 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
         // before completion; AppCoordinator activates only if this launch is still current.
         // Windowless already-running apps keep `activates = true` for reliable reopen behavior.
         configuration.activates = isRunningWindowlessReopen
+        let callbackID = registerErrorCallback(completion)
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] app, error in
-            DispatchQueue.main.async {
-                if let app, let identity = Self.validIdentity(for: app) {
-                    self?.pendingResolvedTarget = identity
+            let appPID = app?.processIdentifier
+            let errorDescription = error?.localizedDescription
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let appPID,
+                   let running = NSRunningApplication(processIdentifier: appPID),
+                   let identity = Self.validIdentity(for: running) {
+                    self.pendingResolvedTarget = identity
                 }
-                completion(error.map { SlotActionDispatchError.openFailed($0.localizedDescription).description })
+                self.completeErrorCallback(
+                    id: callbackID,
+                    error: errorDescription.map { SlotActionDispatchError.openFailed($0).description }
+                )
             }
         }
     }
@@ -300,12 +338,21 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
             }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
+            let callbackID = registerErrorCallback(completion)
             NSWorkspace.shared.open([url], withApplicationAt: browserURL, configuration: configuration) { [weak self] app, error in
-                DispatchQueue.main.async {
-                    if let app, let identity = Self.validIdentity(for: app) {
-                        self?.pendingResolvedTarget = identity
+                let appPID = app?.processIdentifier
+                let errorDescription = error?.localizedDescription
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let appPID,
+                       let running = NSRunningApplication(processIdentifier: appPID),
+                       let identity = Self.validIdentity(for: running) {
+                        self.pendingResolvedTarget = identity
                     }
-                    completion(error.map { SlotActionDispatchError.openFailed($0.localizedDescription).description })
+                    self.completeErrorCallback(
+                        id: callbackID,
+                        error: errorDescription.map { SlotActionDispatchError.openFailed($0).description }
+                    )
                 }
             }
             return
@@ -363,11 +410,17 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
     }
 
     func executeSystemAction(_ kind: SystemActionKind, completion: @escaping (String?) -> Void) {
-        SystemActionRunner.executeSystemAction(kind, completion: completion)
+        let callbackID = registerErrorCallback(completion)
+        SystemActionRunner.executeSystemAction(kind) { [weak self] error in
+            self?.completeErrorCallback(id: callbackID, error: error)
+        }
     }
 
     func runShortcut(_ reference: ShortcutReference, completion: @escaping (String?) -> Void) {
-        SystemActionRunner.runShortcut(reference, completion: completion)
+        let callbackID = registerErrorCallback(completion)
+        SystemActionRunner.runShortcut(reference) { [weak self] error in
+            self?.completeErrorCallback(id: callbackID, error: error)
+        }
     }
 
     func reference(for url: URL) -> AppReference? {
@@ -380,7 +433,7 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
     }
 
     /// Discovers installed web browsers capable of opening HTTPS URLs, deduplicated by path.
-    static func installedBrowsers() -> [AppReference] {
+    nonisolated static func installedBrowsers() -> [AppReference] {
         guard let probeURL = URL(string: "https://example.com") else { return [] }
         let urls = NSWorkspace.shared.urlsForApplications(toOpen: probeURL)
         var byPath: [String: AppReference] = [:]

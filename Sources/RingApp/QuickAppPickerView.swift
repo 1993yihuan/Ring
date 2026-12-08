@@ -27,6 +27,7 @@ struct QuickAppPickerView: View {
     // Apps tab state
     @State private var searchText: String = ""
     @State private var allCandidates: [QuickAppCandidate] = []
+    @State private var filteredCandidates: [QuickAppCandidate] = []
     @State private var selectedIndex: Int = 0
     @State private var hoveredCandidateID: String?
     @State private var isLoadingApps: Bool = true
@@ -37,7 +38,7 @@ struct QuickAppPickerView: View {
     @State private var previewFavicon: NSImage?
     @State private var fetchTask: Task<Void, Never>?
     @State private var installedBrowsers: [AppReference] = []
-    @State private var hasRequestedInstalledBrowsers: Bool = false
+    @State private var isLoadingInstalledBrowsers: Bool = false
 
     // Shortcut (Apple Shortcuts / System Actions / File & Folder) tab state
     @State private var shortcutDraft: ShortcutDraft
@@ -73,7 +74,7 @@ struct QuickAppPickerView: View {
     )
 
     init(target: PickerTarget,
-         scanner: QuickAppScanner = QuickAppScanner(),
+         scanner: QuickAppScanner = .live(),
          iconProvider: SlotIconProvider,
          metadataFetcher: WebMetadataFetcher,
          initialCandidates: [QuickAppCandidate]? = nil,
@@ -90,6 +91,7 @@ struct QuickAppPickerView: View {
 
         if let initial = initialCandidates {
             self._allCandidates = State(initialValue: initial)
+            self._filteredCandidates = State(initialValue: QuickAppFilter.filter(candidates: initial, query: ""))
             self._isLoadingApps = State(initialValue: false)
         }
 
@@ -128,8 +130,14 @@ struct QuickAppPickerView: View {
         }
     }
 
-    private var filteredCandidates: [QuickAppCandidate] {
-        QuickAppFilter.filter(candidates: allCandidates, query: searchText)
+    private func updateFilteredCandidates(for query: String, candidates: [QuickAppCandidate], resetSelection: Bool) {
+        let updated = QuickAppFilter.filter(candidates: candidates, query: query)
+        filteredCandidates = updated
+        if resetSelection || updated.isEmpty {
+            selectedIndex = 0
+        } else {
+            selectedIndex = min(max(selectedIndex, 0), updated.count - 1)
+        }
     }
 
     var body: some View {
@@ -325,14 +333,14 @@ struct QuickAppPickerView: View {
                 .textFieldStyle(.plain)
                 .focused($isSearchFocused)
                 .font(.system(size: 13))
-                .onChange(of: searchText) { _ in
-                    selectedIndex = 0
+                .onChange(of: searchText) { newQuery in
+                    updateFilteredCandidates(for: newQuery, candidates: allCandidates, resetSelection: true)
                 }
 
             if !searchText.isEmpty {
                 Button {
                     searchText = ""
-                    selectedIndex = 0
+                    updateFilteredCandidates(for: "", candidates: allCandidates, resetSelection: true)
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Color.black.opacity(0.35))
@@ -560,25 +568,30 @@ struct QuickAppPickerView: View {
         let initialCandidates = scanner.processDiscovered(running: runningItems, installed: [])
         if !initialCandidates.isEmpty {
             self.allCandidates = initialCandidates
+            self.updateFilteredCandidates(for: self.searchText, candidates: initialCandidates, resetSelection: false)
         }
 
+        let scanner = self.scanner
+        let iconProvider = self.iconProvider
         DispatchQueue.global(qos: .userInitiated).async {
-            let fullCandidates = self.scanner.scan(running: runningItems)
-            self.iconProvider.prewarm(candidates: Array(fullCandidates.prefix(18)))
+            let fullCandidates = scanner.scan(running: runningItems)
+            iconProvider.prewarm(candidates: Array(fullCandidates.prefix(18)))
             DispatchQueue.main.async {
                 self.allCandidates = fullCandidates
+                self.updateFilteredCandidates(for: self.searchText, candidates: fullCandidates, resetSelection: false)
                 self.isLoadingApps = false
             }
         }
     }
 
     private func loadInstalledBrowsers() {
-        guard !hasRequestedInstalledBrowsers && installedBrowsers.isEmpty else { return }
-        hasRequestedInstalledBrowsers = true
+        guard !isLoadingInstalledBrowsers && installedBrowsers.isEmpty else { return }
+        isLoadingInstalledBrowsers = true
         DispatchQueue.global(qos: .userInitiated).async {
             let browsers = Launcher.installedBrowsers()
             DispatchQueue.main.async {
-                if self.installedBrowsers.isEmpty {
+                self.isLoadingInstalledBrowsers = false
+                if self.installedBrowsers.isEmpty && !browsers.isEmpty {
                     self.installedBrowsers = browsers
                 }
             }

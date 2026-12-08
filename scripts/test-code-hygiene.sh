@@ -61,11 +61,11 @@ mkdir -p "$f3/Sources/RingApp" "$f3/Tests/RingCoreTests"
 awk 'BEGIN { for (i=1; i<=805; i++) print "// line " i }' > "$f3/Sources/RingApp/BloatedView.swift"
 expect_refusal "新建常规文件超过 800 行" "$f3/Sources" "$f3/Tests"
 
-# 5. 历史大文件 RingCoreTests.swift 超出收紧后的棘轮上限 -> 拒绝。
+# 5. 已拆分的 RingCoreTests.swift 超过 800 行 -> 拒绝。
 f4="$WORK/oversized-legacy-test"
 mkdir -p "$f4/Sources/RingCore" "$f4/Tests/RingCoreTests"
-awk 'BEGIN { for (i=1; i<=3258; i++) print "// line " i }' > "$f4/Tests/RingCoreTests/RingCoreTests.swift"
-expect_refusal "历史大文件 RingCoreTests.swift 继续膨胀" "$f4/Sources" "$f4/Tests"
+awk 'BEGIN { for (i=1; i<=805; i++) print "// line " i }' > "$f4/Tests/RingCoreTests/RingCoreTests.swift"
+expect_refusal "RingCoreTests.swift 超过 800 行" "$f4/Sources" "$f4/Tests"
 
 # 6. 非 RingMaterialTheme.swift 文件重复硬编码暖纸色板 -> 拒绝。
 f5="$WORK/duplicated-palette"
@@ -98,6 +98,12 @@ public enum SlotAction: Codable, Sendable, Equatable {
 EOF
 printf '# Ring\n- **应用**\n' > "$f7/README.md"
 expect_refusal "SlotAction 新增未登记槽位类型" "$f7/Sources" "$f7/Tests" "$f7/README.md"
+
+# 9. QuickAppPickerModel.swift 已移出 AppKit 白名单，引入 AppKit -> 拒绝。
+f8="$WORK/quick-app-picker-appkit"
+mkdir -p "$f8/Sources/RingCore" "$f8/Tests/RingCoreTests"
+printf 'import AppKit\nimport Foundation\n' > "$f8/Sources/RingCore/QuickAppPickerModel.swift"
+expect_refusal "QuickAppPickerModel.swift 引入 AppKit" "$f8/Sources" "$f8/Tests"
 
 rm -rf "$WORK"
 

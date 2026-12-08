@@ -326,4 +326,69 @@ final class QuickAppPickerTests: XCTestCase {
         let discovered = scanner.scanDiskApplications(ownBundleIdentifier: "com.jusda.ring.demo")
         XCTAssertEqual(discovered.map(\.bundleIdentifier), ["com.example.helper"])
     }
+
+    func testInjectedRunningApplicationsProviderDefaultsEmptyAndForwardsNormalizedBundleID() throws {
+        let defaultScanner = QuickAppScanner(standardDirectories: [], diskCache: nil)
+        XCTAssertTrue(defaultScanner.scanRunningApplications().isEmpty)
+
+        let testDir = testScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: testDir) }
+
+        let appsDir = testDir.appendingPathComponent("Applications", isDirectory: true)
+        let helperApp = appsDir.appendingPathComponent("Alpha.app/Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: helperApp, withIntermediateDirectories: true)
+        let helperPlist = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "com.example.alpha"],
+            format: .xml,
+            options: 0
+        )
+        try helperPlist.write(to: helperApp.appendingPathComponent("Info.plist"))
+
+        let scanner = QuickAppScanner(
+            standardDirectories: [appsDir],
+            diskCache: nil,
+            runningApplicationsProvider: { ownBundleID in
+                let allRunning = [
+                    QuickAppScanner.DiscoveredItem(
+                        name: "Ring",
+                        path: "/Applications/Ring.app",
+                        bundleIdentifier: "com.jusda.ring.demo",
+                        isRunning: true
+                    ),
+                    QuickAppScanner.DiscoveredItem(
+                        name: "Zeta",
+                        path: "/Applications/Zeta.app",
+                        bundleIdentifier: "com.example.zeta",
+                        isRunning: true
+                    )
+                ]
+                guard let ownBundleID else { return allRunning }
+                return allRunning.filter { $0.bundleIdentifier != ownBundleID }
+            }
+        )
+
+        let trimmedResult = scanner.scanRunningApplications(ownBundleIdentifier: "  com.jusda.ring.demo  ")
+        XCTAssertEqual(trimmedResult.map(\.name), ["Zeta"])
+
+        let blankResult = scanner.scanRunningApplications(ownBundleIdentifier: "   ")
+        XCTAssertEqual(blankResult.map(\.name), ["Ring", "Zeta"])
+
+        let scanScanner = QuickAppScanner(
+            standardDirectories: [appsDir],
+            diskCache: nil,
+            runningApplicationsProvider: { _ in
+                [
+                    QuickAppScanner.DiscoveredItem(
+                        name: "Zeta",
+                        path: "/Applications/Zeta.app",
+                        bundleIdentifier: "com.example.zeta",
+                        isRunning: true
+                    )
+                ]
+            }
+        )
+        let merged = scanScanner.scan()
+        XCTAssertEqual(merged.map(\.name), ["Zeta", "Alpha"])
+        XCTAssertEqual(merged.map(\.isRunning), [true, false])
+    }
 }

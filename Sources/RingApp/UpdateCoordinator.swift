@@ -4,6 +4,7 @@ import RingCore
 
 /// Coordinates background update checks, persistent reminder/skip state, status/Dock/sidebar
 /// badges, and the lightweight update prompt window without bloating `AppCoordinator`.
+@MainActor
 final class UpdateCoordinator: ObservableObject {
     let updateModel: UpdateModel
     @Published private(set) var state: UpdateReminderState
@@ -36,7 +37,7 @@ final class UpdateCoordinator: ObservableObject {
          nowProvider: @escaping () -> Date = { Date() }) {
         let store = UpdateReminderStore(directory: dataDirectory)
         self.store = store
-        let resolvedModel = MainActor.assumeIsolated { updateModel ?? UpdateModel() }
+        let resolvedModel = updateModel ?? UpdateModel()
         self.updateModel = resolvedModel
         self.isRingVisible = isRingVisible
         self.nowProvider = nowProvider
@@ -47,7 +48,7 @@ final class UpdateCoordinator: ObservableObject {
             NSLog("Ring: 更新提醒状态读取失败，使用默认配置：%@", "\(error)")
             loaded = .empty
         }
-        let currentVersion = MainActor.assumeIsolated { resolvedModel.currentVersion }
+        let currentVersion = resolvedModel.currentVersion
         let reconciled = UpdateReminderPolicy.reconciledState(
             forCurrentVersion: currentVersion,
             state: loaded
@@ -78,9 +79,7 @@ final class UpdateCoordinator: ObservableObject {
 
     func start() {
         if let cached = state.cachedCandidate {
-            MainActor.assumeIsolated {
-                updateModel.restoreCachedCandidateIfNeeded(cached)
-            }
+            updateModel.restoreCachedCandidateIfNeeded(cached)
         }
         refreshPresentation(allowPrompt: false)
 
@@ -89,7 +88,7 @@ final class UpdateCoordinator: ObservableObject {
             withTimeInterval: UpdateReminderSettings.defaultLaunchDelaySeconds,
             repeats: false
         ) { [weak self] _ in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 self?.evaluateBackgroundCheck(allowPrompt: true)
             }
         }
@@ -99,7 +98,7 @@ final class UpdateCoordinator: ObservableObject {
             withTimeInterval: 60 * 60,
             repeats: true
         ) { [weak self] _ in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 self?.evaluateBackgroundCheck(allowPrompt: true)
             }
         }
@@ -161,9 +160,7 @@ final class UpdateCoordinator: ObservableObject {
         state = UpdateReminderPolicy.clearingSkippedVersion(state: state)
         persistState()
         if let cached = state.cachedCandidate {
-            MainActor.assumeIsolated {
-                updateModel.restoreCachedCandidateIfNeeded(cached)
-            }
+            updateModel.restoreCachedCandidateIfNeeded(cached)
         }
         refreshPresentation(allowPrompt: false)
     }
@@ -230,32 +227,30 @@ final class UpdateCoordinator: ObservableObject {
     // MARK: - Private
 
     private func bindUpdateModel() {
-        MainActor.assumeIsolated {
-            updateModel.onManualCheckCompleted = { [weak self] result in
-                guard let self else { return }
-                let now = self.nowProvider()
-                let currentVersion = MainActor.assumeIsolated { self.updateModel.currentVersion }
-                switch result {
-                case .success(let (outcome, etag)):
-                    self.state = UpdateReminderPolicy.recordingManualSuccess(
-                        state: self.state,
-                        outcome: outcome,
-                        etag: etag,
-                        currentVersion: currentVersion,
-                        now: now
-                    )
-                    self.persistState()
-                    self.refreshPresentation(allowPrompt: false)
-                case .failure:
-                    break
-                }
+        updateModel.onManualCheckCompleted = { [weak self] result in
+            guard let self else { return }
+            let now = self.nowProvider()
+            let currentVersion = self.updateModel.currentVersion
+            switch result {
+            case .success(let (outcome, etag)):
+                self.state = UpdateReminderPolicy.recordingManualSuccess(
+                    state: self.state,
+                    outcome: outcome,
+                    etag: etag,
+                    currentVersion: currentVersion,
+                    now: now
+                )
+                self.persistState()
+                self.refreshPresentation(allowPrompt: false)
+            case .failure:
+                break
             }
         }
     }
 
     private func evaluateBackgroundCheck(allowPrompt: Bool) {
         let now = nowProvider()
-        let currentVersion = MainActor.assumeIsolated { updateModel.currentVersion }
+        let currentVersion = updateModel.currentVersion
         let reconciled = UpdateReminderPolicy.reconciledState(
             forCurrentVersion: currentVersion,
             state: state
@@ -265,7 +260,7 @@ final class UpdateCoordinator: ObservableObject {
             persistState()
         }
 
-        let isBusy = MainActor.assumeIsolated { updateModel.isBusy }
+        let isBusy = updateModel.isBusy
         guard !isBusy, !isBackgroundCheckInFlight else { return }
         guard UpdateReminderPolicy.shouldRunBackgroundCheck(now: now, state: state) else {
             refreshPresentation(allowPrompt: allowPrompt)
@@ -273,50 +268,46 @@ final class UpdateCoordinator: ObservableObject {
         }
 
         isBackgroundCheckInFlight = true
-        MainActor.assumeIsolated {
-            updateModel.performBackgroundCheck(ifNoneMatch: state.etag) { [weak self] result in
-                guard let self else { return }
-                defer { self.isBackgroundCheckInFlight = false }
-                let checkedAt = self.nowProvider()
-                let current = MainActor.assumeIsolated { self.updateModel.currentVersion }
-                switch result {
-                case .success(.superseded):
-                    return
-                case .failure:
-                    self.state = UpdateReminderPolicy.recordingBackgroundFailure(state: self.state, now: checkedAt)
-                    self.persistState()
-                case .success(.notModified(let etag)):
-                    self.state = UpdateReminderPolicy.recordingBackgroundNotModified(
-                        state: self.state,
-                        etag: etag,
-                        currentVersion: current,
-                        now: checkedAt
-                    )
-                    self.persistState()
-                    if let cached = self.state.cachedCandidate {
-                        MainActor.assumeIsolated {
-                            self.updateModel.restoreCachedCandidateIfNeeded(cached)
-                        }
-                    }
-                    self.refreshPresentation(allowPrompt: allowPrompt)
-                case .success(.modified(let outcome, let etag)):
-                    self.state = UpdateReminderPolicy.recordingBackgroundSuccess(
-                        state: self.state,
-                        outcome: outcome,
-                        etag: etag,
-                        currentVersion: current,
-                        now: checkedAt
-                    )
-                    self.persistState()
-                    self.refreshPresentation(allowPrompt: allowPrompt)
+        updateModel.performBackgroundCheck(ifNoneMatch: state.etag) { [weak self] result in
+            guard let self else { return }
+            defer { self.isBackgroundCheckInFlight = false }
+            let checkedAt = self.nowProvider()
+            let current = self.updateModel.currentVersion
+            switch result {
+            case .success(.superseded):
+                return
+            case .failure:
+                self.state = UpdateReminderPolicy.recordingBackgroundFailure(state: self.state, now: checkedAt)
+                self.persistState()
+            case .success(.notModified(let etag)):
+                self.state = UpdateReminderPolicy.recordingBackgroundNotModified(
+                    state: self.state,
+                    etag: etag,
+                    currentVersion: current,
+                    now: checkedAt
+                )
+                self.persistState()
+                if let cached = self.state.cachedCandidate {
+                    self.updateModel.restoreCachedCandidateIfNeeded(cached)
                 }
+                self.refreshPresentation(allowPrompt: allowPrompt)
+            case .success(.modified(let outcome, let etag)):
+                self.state = UpdateReminderPolicy.recordingBackgroundSuccess(
+                    state: self.state,
+                    outcome: outcome,
+                    etag: etag,
+                    currentVersion: current,
+                    now: checkedAt
+                )
+                self.persistState()
+                self.refreshPresentation(allowPrompt: allowPrompt)
             }
         }
     }
 
     private func refreshPresentation(allowPrompt: Bool) {
         let candidate = activeCandidateFromModelOrCache()
-        let currentVersion = MainActor.assumeIsolated { updateModel.currentVersion }
+        let currentVersion = updateModel.currentVersion
         let next = UpdateReminderPolicy.presentation(
             for: candidate,
             currentVersion: currentVersion,
@@ -335,11 +326,11 @@ final class UpdateCoordinator: ObservableObject {
     }
 
     private func activeCandidateFromModelOrCache() -> UpdateCandidate? {
-        let modelCandidate: UpdateCandidate? = MainActor.assumeIsolated {
-            if case .available(let candidate) = updateModel.phase {
-                return candidate
-            }
-            return nil
+        let modelCandidate: UpdateCandidate?
+        if case .available(let candidate) = updateModel.phase {
+            modelCandidate = candidate
+        } else {
+            modelCandidate = nil
         }
         return modelCandidate ?? state.cachedCandidate
     }

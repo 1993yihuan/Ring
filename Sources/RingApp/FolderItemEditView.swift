@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Shared file/bundle picker for both the "快捷功能" tab and "文件夹" child-item builder.
+@MainActor
 enum SlotFilePicker {
     static func pickLeafAction() -> LeafSlotAction? {
         let panel = NSOpenPanel()
@@ -31,7 +32,13 @@ enum SlotFilePicker {
         return .file(ref)
     }
 
-    static func pickAppReference() -> AppReference? {
+    enum AppPickResult {
+        case selected(AppReference)
+        case invalidExtension
+        case cancelled
+    }
+
+    static func pickAppResult() -> AppPickResult {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -39,12 +46,19 @@ enum SlotFilePicker {
         panel.treatsFilePackagesAsDirectories = false
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        guard url.pathExtension.lowercased() == "app" else { return nil }
+        guard panel.runModal() == .OK, let url = panel.url else { return .cancelled }
+        guard url.pathExtension.lowercased() == "app" else { return .invalidExtension }
         let bundle = Bundle(url: url)
-        return AppReference(bundleIdentifier: bundle?.bundleIdentifier,
-                            displayName: FileManager.default.displayName(atPath: url.path),
-                            path: url.path)
+        return .selected(AppReference(bundleIdentifier: bundle?.bundleIdentifier,
+                                      displayName: FileManager.default.displayName(atPath: url.path),
+                                      path: url.path))
+    }
+
+    static func pickAppReference() -> AppReference? {
+        if case .selected(let reference) = pickAppResult() {
+            return reference
+        }
+        return nil
     }
 }
 

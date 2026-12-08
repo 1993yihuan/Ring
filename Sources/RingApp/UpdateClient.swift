@@ -4,7 +4,7 @@ import RingCore
 
 /// Talks to the project's own GitHub releases: it reads published releases only, and it never
 /// hands the app a file it could not verify against the digest GitHub published.
-final class UpdateClient {
+final class UpdateClient: Sendable {
     enum ReleasesFetchResponse: Sendable {
         case modified(releases: [ReleaseInfo], etag: String?)
         case notModified(etag: String?)
@@ -18,7 +18,7 @@ final class UpdateClient {
 
     /// The release list, not "/latest": the policy filters drafts and pre-releases itself, so the
     /// rule lives in one testable place instead of depending on an endpoint's semantics.
-    func fetchReleases(completion: @escaping (Result<[ReleaseInfo], UpdateFailure>) -> Void) {
+    func fetchReleases(completion: @escaping @Sendable (Result<[ReleaseInfo], UpdateFailure>) -> Void) {
         fetchReleases(ifNoneMatch: nil) { result in
             switch result {
             case .failure(let failure):
@@ -32,7 +32,7 @@ final class UpdateClient {
     }
 
     func fetchReleases(ifNoneMatch etag: String?,
-                       completion: @escaping (Result<ReleasesFetchResponse, UpdateFailure>) -> Void) {
+                       completion: @escaping @Sendable (Result<ReleasesFetchResponse, UpdateFailure>) -> Void) {
         var request = URLRequest(url: UpdatePolicy.releasesURL)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Ring-UpdateChecker", forHTTPHeaderField: "User-Agent")
@@ -82,7 +82,8 @@ final class UpdateClient {
         }.resume()
     }
 
-    final class Download {
+    /// Thread-safe handle to an active download; `cancel()` delegates to thread-safe URLSession APIs.
+    final class Download: @unchecked Sendable {
         private let task: URLSessionDownloadTask
         private let session: URLSession
         init(task: URLSessionDownloadTask, session: URLSession) {
@@ -99,8 +100,8 @@ final class UpdateClient {
     /// leaves nothing behind.
     func download(_ candidate: UpdateCandidate,
                   into directory: URL,
-                  progress: @escaping (Double) -> Void,
-                  completion: @escaping (Result<URL, UpdateFailure>) -> Void) -> Download? {
+                  progress: @escaping @Sendable (Double) -> Void,
+                  completion: @escaping @Sendable (Result<URL, UpdateFailure>) -> Void) -> Download? {
         guard let url = candidate.asset.downloadURL else {
             completion(.failure(.downloadFailed("下载地址无效")))
             return nil
@@ -138,18 +139,19 @@ final class UpdateClient {
     }
 }
 
-private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+/// Thread-safe URLSession download delegate; `lock` guards single-shot `finished` completion.
+private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let destination: URL
     private let expectedDigest: String
-    private let progress: (Double) -> Void
-    private let completion: (Result<URL, UpdateFailure>) -> Void
+    private let progress: @Sendable (Double) -> Void
+    private let completion: @Sendable (Result<URL, UpdateFailure>) -> Void
     private var finished = false
     private let lock = NSLock()
 
     init(destination: URL,
          expectedDigest: String,
-         progress: @escaping (Double) -> Void,
-         completion: @escaping (Result<URL, UpdateFailure>) -> Void) {
+         progress: @escaping @Sendable (Double) -> Void,
+         completion: @escaping @Sendable (Result<URL, UpdateFailure>) -> Void) {
         self.destination = destination
         self.expectedDigest = expectedDigest
         self.progress = progress

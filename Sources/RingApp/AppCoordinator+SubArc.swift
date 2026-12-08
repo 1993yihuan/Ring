@@ -5,9 +5,10 @@ import RingCore
 
 extension AppCoordinator {
     func resetSubArcSession() {
-        subArcDebounceWorkItem?.cancel()
-        subArcDebounceWorkItem = nil
+        subArcDebounceTask?.cancel()
+        subArcDebounceTask = nil
         subArcState.collapse()
+        subArcPresentationSnapshot = nil
         ringView?.overrideCenterText = nil
         subArcView?.resetAnimations()
         subArcPanel.orderOut(nil)
@@ -42,8 +43,8 @@ extension AppCoordinator {
                                                 visibleSlotCount: session.config.visibleSlotCount)
 
         if stepResult.shouldCancelPendingDebounce {
-            subArcDebounceWorkItem?.cancel()
-            subArcDebounceWorkItem = nil
+            subArcDebounceTask?.cancel()
+            subArcDebounceTask = nil
         }
 
         let previousExpandedSlot = subArcState.expandedFolderSlot
@@ -117,10 +118,14 @@ extension AppCoordinator {
     }
 
     private func scheduleFolderDebounce(forSlot slotIndex: Int) {
-        subArcDebounceWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.subArcDebounceWorkItem = nil
+        subArcDebounceTask?.cancel()
+        let delayNanoseconds = UInt64(max(0, RingSubArcPointer.antiSweepDebounceDuration) * 1_000_000_000)
+        subArcDebounceTask = Task { @MainActor [weak self] in
+            if delayNanoseconds > 0 {
+                try? await Task.sleep(nanoseconds: delayNanoseconds)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.subArcDebounceTask = nil
             guard self.session.isVisible,
                   self.subArcState.pendingFolderSlot == slotIndex,
                   let geometry = self.ringView?.geometry else {
@@ -162,9 +167,6 @@ extension AppCoordinator {
                 self.hapticPerformer.performAlignmentFeedback()
             }
         }
-        subArcDebounceWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + RingSubArcPointer.antiSweepDebounceDuration,
-                                      execute: workItem)
     }
 
     private func activeSubArcVisibleFrame(for ringCenter: CGPoint) -> CGRect? {
@@ -176,54 +178,82 @@ extension AppCoordinator {
     }
 
     private func syncSubArcPanelPresentation(wasExpanded: Bool) {
-        guard session.isVisible,
-              let folderSlot = subArcState.expandedFolderSlot,
-              let subGeometry = subArcState.geometry,
-              session.slots.indices.contains(folderSlot),
-              case .folder(let folder)? = session.slots[folderSlot].action,
-              !folder.items.isEmpty else {
+        let nextPayload: (snapshot: SubArcPresentationSnapshot, folder: SlotFolder, returnTargets: [RunningAppIdentity?])?
+        if session.isVisible,
+           let folderSlot = subArcState.expandedFolderSlot,
+           let subGeometry = subArcState.geometry,
+           session.slots.indices.contains(folderSlot),
+           case .folder(let folder)? = session.slots[folderSlot].action,
+           !folder.items.isEmpty {
+            let returnTargets = folder.items.map { resolvedReturnTarget(for: $0.action) }
+            let signatures = zip(folder.items, returnTargets).map { item, returnTarget in
+                SubArcPresentationItemSignature(displayName: item.displayName,
+                                                 action: item.action,
+                                                 showsReturnIcon: returnTarget != nil)
+            }
+            let shadowMargin = 36 * subGeometry.unit
+            let frame = subGeometry.boundingRect(margin: shadowMargin)
+            let snapshot = SubArcPresentationSnapshot(folderSlot: folderSlot,
+                                                      geometry: subGeometry,
+                                                      panelFrame: frame,
+                                                      items: signatures)
+            nextPayload = (snapshot, folder, returnTargets)
+        } else {
+            nextPayload = nil
+        }
+
+        let plan = SubArcPresentationSync.plan(previousSnapshot: subArcPresentationSnapshot,
+                                               wasExpanded: wasExpanded,
+                                               isPanelVisible: subArcPanel.isVisible,
+                                               nextSnapshot: nextPayload?.snapshot,
+                                               focusedItemIndex: subArcState.focusedItemIndex)
+
+        switch plan {
+        case .hide:
+            subArcPresentationSnapshot = nil
             if subArcPanel.isVisible {
                 subArcView?.resetAnimations()
                 subArcPanel.orderOut(nil)
             }
-            return
-        }
+        case .updateFocusOnly(let focusedItemIndex):
+            subArcView?.focusedItemIndex = focusedItemIndex
+        case .rebuild(let snapshot, let focusedItemIndex, let playExpandAnimation):
+            guard let nextPayload else { return }
+            let resolver = iconProvider ?? SlotIconProvider(
+                dataDirectory: dataDirectory ?? FileManager.default.homeDirectoryForCurrentUser
+            )
+            let hasReturnTarget = nextPayload.returnTargets.contains(where: { $0 != nil })
+            let returnIcon: NSImage? = (session.config.returnToPreviousAppEnabled && hasReturnTarget)
+                ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))
+                : nil
 
-        let resolver = iconProvider ?? SlotIconProvider(
-            dataDirectory: dataDirectory ?? FileManager.default.homeDirectoryForCurrentUser
-        )
-        let returnIcon: NSImage? = session.config.returnToPreviousAppEnabled
-            ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))
-            : nil
-
-        let items = folder.items.map { item in
-            let returnTarget = resolvedReturnTarget(for: item.action)
-            return RingSubArcView.Item(
-                name: item.displayName,
-                icon: resolver.icon(for: item.action, size: CGSize(width: 64, height: 64)),
-                hoverIcon: returnTarget != nil ? returnIcon : nil)
-        }
-
-        let shadowMargin = 36 * subGeometry.unit
-        let frame = subGeometry.boundingRect(margin: shadowMargin)
-        let view = subArcView ?? RingSubArcView(frame: .zero)
-        subArcView = view
-        if subArcPanel.contentView !== view {
-            subArcPanel.contentView = view
-        }
-        subArcPanel.setFrame(frame, display: true)
-        view.frame = NSRect(origin: .zero, size: frame.size)
-        view.prepare(geometry: subGeometry,
-                     panelOrigin: frame.origin,
-                     items: items,
-                     focusedIndex: subArcState.focusedItemIndex)
-
-        if !wasExpanded || !subArcPanel.isVisible {
-            subArcPanel.order(.above, relativeTo: panel.windowNumber)
-            if overlay.isVisible {
-                overlay.order(.above, relativeTo: subArcPanel.windowNumber)
+            let items = zip(nextPayload.folder.items, nextPayload.returnTargets).map { item, returnTarget in
+                RingSubArcView.Item(
+                    name: item.displayName,
+                    icon: resolver.icon(for: item.action, size: CGSize(width: 64, height: 64)),
+                    hoverIcon: returnTarget != nil ? returnIcon : nil)
             }
-            view.playExpandAnimation(reduceMotion: reduceMotion)
+
+            let view = subArcView ?? RingSubArcView(frame: .zero)
+            subArcView = view
+            if subArcPanel.contentView !== view {
+                subArcPanel.contentView = view
+            }
+            subArcPanel.setFrame(snapshot.panelFrame, display: false)
+            view.frame = NSRect(origin: .zero, size: snapshot.panelFrame.size)
+            view.prepare(geometry: snapshot.geometry,
+                         panelOrigin: snapshot.panelFrame.origin,
+                         items: items,
+                         focusedIndex: focusedItemIndex)
+            subArcPresentationSnapshot = snapshot
+
+            if playExpandAnimation {
+                subArcPanel.order(.above, relativeTo: panel.windowNumber)
+                if overlay.isVisible {
+                    overlay.order(.above, relativeTo: subArcPanel.windowNumber)
+                }
+                view.playExpandAnimation(reduceMotion: reduceMotion)
+            }
         }
     }
 

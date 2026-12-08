@@ -5,6 +5,7 @@ import SwiftUI
 /// Manages the Settings window lifecycle, remembers its last user-adjusted frame across
 /// delayed teardown, and releases the SwiftUI view hierarchy + `SettingsModel` after the window
 /// stays closed for 30 seconds so idle background RAM stays lean.
+@MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let defaultReleaseDelaySeconds: TimeInterval = 30.0
 
@@ -132,7 +133,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private func scheduleDeferredRelease() {
         cancelDeferredRelease()
         let item = DispatchWorkItem { [weak self] in
-            self?.attemptDeferredRelease()
+            MainActor.assumeIsolated {
+                self?.attemptDeferredRelease()
+            }
         }
         releaseWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + releaseDelaySeconds, execute: item)

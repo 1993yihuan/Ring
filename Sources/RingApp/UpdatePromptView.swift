@@ -2,6 +2,7 @@ import AppKit
 import RingCore
 import SwiftUI
 
+@MainActor
 enum AppIconLoader {
     static func currentAppIcon() -> NSImage {
         let bundlePath = Bundle.main.bundleURL.path
@@ -180,6 +181,7 @@ struct UpdatePromptView: View {
     }
 }
 
+@MainActor
 final class UpdatePromptWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var displayedVersion: SemanticVersion?
@@ -268,23 +270,20 @@ final class UpdatePromptWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        MainActor.assumeIsolated {
-            if case .installing = updateModel.phase {
-                return false
-            }
-            return true
+        if case .installing = updateModel.phase {
+            return false
         }
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let version = displayedVersion else { return }
-        let isActivelyUpdating = MainActor.assumeIsolated {
-            switch updateModel.phase {
-            case .downloading, .installing:
-                return true
-            case .idle, .checking, .upToDate, .available, .failed:
-                return false
-            }
+        let isActivelyUpdating: Bool
+        switch updateModel.phase {
+        case .downloading, .installing:
+            isActivelyUpdating = true
+        case .idle, .checking, .upToDate, .available, .failed:
+            isActivelyUpdating = false
         }
         guard UpdateReminderPolicy.shouldRecordRemindLaterOnWindowClose(
             isProgrammaticClose: isProgrammaticClose,

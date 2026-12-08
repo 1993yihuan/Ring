@@ -15,8 +15,20 @@ let package = Package(
                 .enableExperimentalFeature("StrictConcurrency")
             ]
         ),
-        .executableTarget(name: "RingApp", dependencies: ["RingCore"]),
-        .testTarget(name: "RingCoreTests", dependencies: ["RingCore"])
+        .executableTarget(
+            name: "RingApp",
+            dependencies: ["RingCore"],
+            swiftSettings: [
+                .enableExperimentalFeature("StrictConcurrency")
+            ]
+        ),
+        .testTarget(
+            name: "RingCoreTests",
+            dependencies: ["RingCore"],
+            swiftSettings: [
+                .enableExperimentalFeature("StrictConcurrency")
+            ]
+        )
     ],
     swiftLanguageModes: [.v5]
 )

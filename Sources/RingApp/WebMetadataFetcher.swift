@@ -11,12 +11,13 @@ struct FetchedWebMetadata {
 
 /// Fetches page `<title>` and best favicon asynchronously for the settings URL form.
 /// Never called during ring invocation; writes normalized PNG icons into `<dataDir>/favicon-cache/`.
-final class WebMetadataFetcher {
+final class WebMetadataFetcher: Sendable {
     private static let maxHTMLBytes = 512 * 1024
     private static let maxIconBytes = 1024 * 1024
     private static let requestTimeout: TimeInterval = 5.0
 
     private let cacheDirectory: URL
+    private let delegate: SessionDelegate
     private let session: URLSession
 
     init(dataDirectory: URL) {
@@ -28,12 +29,18 @@ final class WebMetadataFetcher {
         configuration.httpAdditionalHeaders = [
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Ring/1.0"
         ]
-        self.session = URLSession(configuration: configuration)
+        let delegate = SessionDelegate()
+        self.delegate = delegate
+        self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    }
+
+    deinit {
+        session.invalidateAndCancel()
     }
 
     @discardableResult
     func fetch(for rawURLString: String,
-               completion: @escaping @MainActor (String, FetchedWebMetadata?) -> Void) -> Task<Void, Never>? {
+               completion: @escaping @MainActor @Sendable (String, FetchedWebMetadata?) -> Void) -> Task<Void, Never>? {
         guard case .valid(let normalized, let isWebPage) = WebURLValidator.validate(rawURLString),
               isWebPage,
               let url = URL(string: normalized) else {
@@ -41,10 +48,11 @@ final class WebMetadataFetcher {
             return nil
         }
 
-        return Task.detached(priority: .userInitiated) { [session, cacheDirectory] in
+        return Task.detached(priority: .userInitiated) { [session, delegate, cacheDirectory] in
             let metadata = await Self.performFetch(url: url,
                                                    requestedURL: normalized,
                                                    session: session,
+                                                   delegate: delegate,
                                                    cacheDirectory: cacheDirectory)
             await MainActor.run {
                 guard !Task.isCancelled else { return }
@@ -56,10 +64,14 @@ final class WebMetadataFetcher {
     private static func performFetch(url: URL,
                                      requestedURL: String,
                                      session: URLSession,
+                                     delegate: SessionDelegate,
                                      cacheDirectory: URL) async -> FetchedWebMetadata? {
         var parsed = WebHTMLMetadata(title: nil, iconCandidates: [])
 
-        if let (htmlData, finalURL) = await downloadBoundedData(from: url, maxBytes: maxHTMLBytes, session: session) {
+        if let (htmlData, finalURL) = await downloadBoundedData(from: url,
+                                                                maxBytes: maxHTMLBytes,
+                                                                session: session,
+                                                                delegate: delegate) {
             if let html = decodeHTMLString(from: htmlData) {
                 parsed = WebHTMLMetadataParser.parse(html: html, baseURL: finalURL)
             }
@@ -79,7 +91,10 @@ final class WebMetadataFetcher {
         var savedImage: NSImage?
         for iconURL in parsed.iconCandidates {
             if Task.isCancelled { return nil }
-            guard let (iconData, _) = await downloadBoundedData(from: iconURL, maxBytes: maxIconBytes, session: session),
+            guard let (iconData, _) = await downloadBoundedData(from: iconURL,
+                                                                maxBytes: maxIconBytes,
+                                                                session: session,
+                                                                delegate: delegate),
                   let normalized = normalizePNGIcon(from: iconData) else {
                 continue
             }
@@ -101,28 +116,154 @@ final class WebMetadataFetcher {
 
     private static func downloadBoundedData(from url: URL,
                                             maxBytes: Int,
-                                            session: URLSession) async -> (Data, URL)? {
+                                            session: URLSession,
+                                            delegate: SessionDelegate) async -> (Data, URL)? {
+        guard !Task.isCancelled else { return nil }
+
         var request = URLRequest(url: url)
         request.timeoutInterval = requestTimeout
 
-        do {
-            let (bytes, response) = try await session.bytes(for: request)
-            if let http = response as? HTTPURLResponse, !(200..<400).contains(http.statusCode) {
-                return nil
-            }
-            var data = Data()
-            data.reserveCapacity(min(maxBytes, 32 * 1024))
-            for try await byte in bytes {
-                if Task.isCancelled { return nil }
-                data.append(byte)
-                if data.count >= maxBytes {
-                    break
+        let dataTask = session.dataTask(with: request)
+        let taskID = dataTask.taskIdentifier
+        delegate.register(taskID: taskID, requestURL: url, maxBytes: maxBytes, task: dataTask)
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let shouldStart = delegate.attachContinuation(continuation,
+                                                              to: taskID,
+                                                              taskAlreadyCancelled: Task.isCancelled)
+                if shouldStart {
+                    dataTask.resume()
+                } else {
+                    continuation.resume(returning: nil)
                 }
             }
-            let finalURL = response.url ?? url
-            return (data, finalURL)
-        } catch {
-            return nil
+        } onCancel: {
+            delegate.cancelByCaller(taskID: taskID)
+        }
+    }
+
+    private final class SessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private struct DownloadState {
+            let requestURL: URL
+            var finalURL: URL
+            var buffer: BoundedByteBuffer
+            var cancelledForSizeLimit = false
+            var rejectedByResponse = false
+            var continuation: CheckedContinuation<(Data, URL)?, Never>?
+            weak var task: URLSessionDataTask?
+        }
+
+        private let lock = NSLock()
+        private var states: [Int: DownloadState] = [:]
+
+        func register(taskID: Int, requestURL: URL, maxBytes: Int, task: URLSessionDataTask) {
+            lock.lock()
+            states[taskID] = DownloadState(requestURL: requestURL,
+                                           finalURL: requestURL,
+                                           buffer: BoundedByteBuffer(maxBytes: maxBytes),
+                                           task: task)
+            lock.unlock()
+        }
+
+        func attachContinuation(_ continuation: CheckedContinuation<(Data, URL)?, Never>,
+                                to taskID: Int,
+                                taskAlreadyCancelled: Bool) -> Bool {
+            lock.lock()
+            if taskAlreadyCancelled {
+                let removed = states.removeValue(forKey: taskID)
+                lock.unlock()
+                removed?.task?.cancel()
+                return false
+            }
+            guard var state = states[taskID] else {
+                lock.unlock()
+                return false
+            }
+            state.continuation = continuation
+            states[taskID] = state
+            lock.unlock()
+            return true
+        }
+
+        func cancelByCaller(taskID: Int) {
+            lock.lock()
+            let removed = states.removeValue(forKey: taskID)
+            lock.unlock()
+
+            removed?.task?.cancel()
+            removed?.continuation?.resume(returning: nil)
+        }
+
+        func urlSession(_ session: URLSession,
+                        dataTask: URLSessionDataTask,
+                        didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            if let http = response as? HTTPURLResponse,
+               !BoundedHTTPResponsePolicy.isAcceptableStatusCode(http.statusCode) {
+                lock.lock()
+                if var state = states[dataTask.taskIdentifier] {
+                    state.rejectedByResponse = true
+                    states[dataTask.taskIdentifier] = state
+                }
+                lock.unlock()
+                completionHandler(.cancel)
+                return
+            }
+
+            lock.lock()
+            if var state = states[dataTask.taskIdentifier] {
+                state.finalURL = response.url ?? state.requestURL
+                states[dataTask.taskIdentifier] = state
+            }
+            lock.unlock()
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            var taskToCancel: URLSessionDataTask?
+            lock.lock()
+            if var state = states[dataTask.taskIdentifier],
+               !state.rejectedByResponse,
+               !state.cancelledForSizeLimit {
+                if state.buffer.append(data) {
+                    state.cancelledForSizeLimit = true
+                    taskToCancel = state.task
+                }
+                states[dataTask.taskIdentifier] = state
+            }
+            lock.unlock()
+            taskToCancel?.cancel()
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            lock.lock()
+            let removed = states.removeValue(forKey: task.taskIdentifier)
+            lock.unlock()
+
+            guard let state = removed, let continuation = state.continuation else {
+                return
+            }
+            if state.rejectedByResponse {
+                continuation.resume(returning: nil)
+            } else if state.cancelledForSizeLimit {
+                continuation.resume(returning: (state.buffer.data, state.finalURL))
+            } else if error != nil {
+                continuation.resume(returning: nil)
+            } else {
+                continuation.resume(returning: (state.buffer.data, state.finalURL))
+            }
+        }
+
+        func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
+            lock.lock()
+            let remaining = Array(states.values)
+            states.removeAll()
+            lock.unlock()
+
+            for state in remaining {
+                state.continuation?.resume(returning: nil)
+            }
         }
     }
 

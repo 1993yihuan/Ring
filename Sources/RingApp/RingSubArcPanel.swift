@@ -158,14 +158,21 @@ final class RingSubArcView: NSView {
             preparedItems != items ||
             preparedScale != scale
 
+        if !needsRebuild, self.panelOrigin == panelOrigin, self.focusedItemIndex == focusedIndex {
+            return
+        }
+
+        let originChanged = self.panelOrigin != panelOrigin
         self.geometry = geometry
         self.panelOrigin = panelOrigin
         self.items = items
         self.focusedItemIndex = focusedIndex
 
         guard needsRebuild else {
-            layoutWash(animate: false)
-            applyAllHoverStates()
+            if originChanged {
+                layoutWash(animate: false)
+                applyAllHoverStates()
+            }
             return
         }
 

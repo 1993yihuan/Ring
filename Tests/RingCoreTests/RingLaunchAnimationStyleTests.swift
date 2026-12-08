@@ -171,6 +171,7 @@ final class RingLaunchGentleAnimationTests: XCTestCase {
 
     // MARK: - 3. Centered Scale Transform Invariant Point
 
+    @MainActor
     func testCenteredScaleTransformKeepsCentreFixedWithZeroAnchorPoint() {
         let centres = [CGPoint(x: 106, y: 106), CGPoint(x: 162, y: 162), CGPoint(x: 123, y: 217)]
         for centre in centres {

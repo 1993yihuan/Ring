@@ -4,21 +4,24 @@ import RingCore
 
 /// What the updater can do for one release candidate. The live implementation talks to GitHub and
 /// installs; a test can pass its own so the states are exercised without a network or an install.
-protocol UpdateServicing: AnyObject {
+protocol UpdateServicing: AnyObject, Sendable {
     /// Whether the app should quit once an install has been handed to the helper.
     var quitsAfterInstall: Bool { get }
     func fetchReleases(ifNoneMatch etag: String?,
-                       completion: @escaping (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void)
+                       completion: @escaping @Sendable (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void)
     /// Downloads, verifies and extracts. Returns a canceller while it is running.
     func prepare(_ candidate: UpdateCandidate,
-                 progress: @escaping (Double) -> Void,
-                 completion: @escaping (Result<UpdateInstaller.Prepared, UpdateFailure>) -> Void) -> (() -> Void)?
+                 progress: @escaping @Sendable (Double) -> Void,
+                 completion: @escaping @Sendable (Result<UpdateInstaller.Prepared, UpdateFailure>) -> Void) -> (@Sendable () -> Void)?
     func install(_ prepared: UpdateInstaller.Prepared, target: URL) -> Result<Void, UpdateFailure>
 }
 
-final class LiveUpdateService: UpdateServicing {
+/// Thread-safe live updater; `downloadLock` synchronizes access to the active `Download` handle
+/// across the caller thread and `URLSession` delegate callbacks.
+final class LiveUpdateService: UpdateServicing, @unchecked Sendable {
     let quitsAfterInstall = true
     private let client = UpdateClient()
+    private let downloadLock = NSLock()
     private var download: UpdateClient.Download?
     private let workRoot: URL
     /// The bundle this process started from, captured at launch and never refreshed.
@@ -46,13 +49,13 @@ final class LiveUpdateService: UpdateServicing {
     var workRootURL: URL { workRoot }
 
     func fetchReleases(ifNoneMatch etag: String?,
-                       completion: @escaping (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void) {
+                       completion: @escaping @Sendable (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void) {
         client.fetchReleases(ifNoneMatch: etag, completion: completion)
     }
 
     func prepare(_ candidate: UpdateCandidate,
-                 progress: @escaping (Double) -> Void,
-                 completion: @escaping (Result<UpdateInstaller.Prepared, UpdateFailure>) -> Void) -> (() -> Void)? {
+                 progress: @escaping @Sendable (Double) -> Void,
+                 completion: @escaping @Sendable (Result<UpdateInstaller.Prepared, UpdateFailure>) -> Void) -> (@Sendable () -> Void)? {
         let staging = workRoot.appendingPathComponent("staging", isDirectory: true)
         try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         let download = client.download(candidate, into: workRoot.appendingPathComponent("download", isDirectory: true),
@@ -76,13 +79,23 @@ final class LiveUpdateService: UpdateServicing {
                         completion(.failure(.invalidPackage(problems.joined(separator: "；"))))
                         return
                     }
+                    self.downloadLock.lock()
                     self.download = nil
+                    self.downloadLock.unlock()
                     completion(.success(prepared))
                 }
             }
         }
+        downloadLock.lock()
         self.download = download
-        return { [weak self] in self?.download?.cancel() }
+        downloadLock.unlock()
+        return { [weak self] in
+            guard let self else { return }
+            self.downloadLock.lock()
+            let activeDownload = self.download
+            self.downloadLock.unlock()
+            activeDownload?.cancel()
+        }
     }
 
     func install(_ prepared: UpdateInstaller.Prepared, target: URL) -> Result<Void, UpdateFailure> {
@@ -190,7 +203,7 @@ final class UpdateModel: ObservableObject {
     }
 
     func performBackgroundCheck(ifNoneMatch etag: String?,
-                                completion: @escaping (Result<BackgroundCheckResult, UpdateFailure>) -> Void) {
+                                completion: @escaping @MainActor @Sendable (Result<BackgroundCheckResult, UpdateFailure>) -> Void) {
         guard !isBusy, let current = currentVersion else {
             completion(.success(.superseded))
             return
@@ -274,19 +287,19 @@ final class UpdateModel: ObservableObject {
                     // so the window keeps responding while it works.
                     let service = self.service
                     let target = self.target
-                    Task.detached {
-                        let outcome = service.install(prepared, target: target)
-                        await MainActor.run {
-                            guard currentAttempt == self.attempt else { return }
-                            switch outcome {
-                            case .failure(let failure):
-                                self.phase = .failed(failure.description)
-                            case .success:
-                                if service.quitsAfterInstall {
-                                    // The helper waits for this process to exit, then swaps the
-                                    // bundle and confirms the new app is running.
-                                    NSApp.terminate(nil)
-                                }
+                    Task { @MainActor [weak self] in
+                        let outcome = await Task.detached {
+                            service.install(prepared, target: target)
+                        }.value
+                        guard let self, currentAttempt == self.attempt else { return }
+                        switch outcome {
+                        case .failure(let failure):
+                            self.phase = .failed(failure.description)
+                        case .success:
+                            if service.quitsAfterInstall {
+                                // The helper waits for this process to exit, then swaps the
+                                // bundle and confirms the new app is running.
+                                NSApp.terminate(nil)
                             }
                         }
                     }

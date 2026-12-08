@@ -6,6 +6,7 @@ import RingCore
 /// Passive global modifier sampler for whichever double tap is configured: the two physical
 /// Option keys by default, the two Command keys when that is chosen. No keyboard event tap,
 /// no input monitoring permission and no accessibility permission.
+@MainActor
 final class OptionPollingMonitor {
     enum Health: Equatable { case stopped, running, unavailable }
 
@@ -78,7 +79,11 @@ final class OptionPollingMonitor {
         // Mouse only; the overlay handles clicks delivered to Ring itself.
         guard let mouse = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown],
-            handler: { [weak self] _ in self?.onMouseDown?(NSEvent.mouseLocation) }
+            handler: { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.onMouseDown?(NSEvent.mouseLocation)
+                }
+            }
         ) else {
             record("mouse monitor unavailable")
             setHealth(.unavailable)
@@ -87,12 +92,18 @@ final class OptionPollingMonitor {
         mouseMonitor = mouse
         globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: .flagsChanged,
-            handler: { [weak self] _ in self?.handleFlagsChanged() }
+            handler: { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handleFlagsChanged()
+                }
+            }
         )
         localFlagsMonitor = NSEvent.addLocalMonitorForEvents(
             matching: .flagsChanged,
             handler: { [weak self] event in
-                self?.handleFlagsChanged()
+                MainActor.assumeIsolated {
+                    self?.handleFlagsChanged()
+                }
                 return event
             }
         )
@@ -150,7 +161,11 @@ final class OptionPollingMonitor {
         timer?.invalidate()
         timer = nil
         guard let interval = nextMode.interval else { return }
-        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.poll() }
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.poll()
+            }
+        }
         newTimer.tolerance = nextMode.tolerance
         RunLoop.main.add(newTimer, forMode: .common)
         self.timer = newTimer
@@ -245,7 +260,7 @@ final class OptionPollingMonitor {
     }
 }
 
-extension OptionPollingMonitor: TapKeySink {
+extension OptionPollingMonitor: @preconcurrency TapKeySink {
     /// A sleep, a new binding or a session change starts over: the next sample is a baseline.
     public func resetSamplingBaseline() {
         pollState.reset()

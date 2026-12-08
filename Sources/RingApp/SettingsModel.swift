@@ -1,10 +1,10 @@
 import AppKit
 import RingCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 // MARK: - SettingsModel (完整的配置与插槽持久化)
 
+@MainActor
 final class SettingsModel: ObservableObject {
     @Published var slots: [Slot]
     @Published var visibleSlotCount: Int
@@ -67,22 +67,14 @@ final class SettingsModel: ObservableObject {
     }
 
     func chooseAppCustom(forSlotID targetSlotID: UUID) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard url.pathExtension == "app" else {
+        switch SlotFilePicker.pickAppResult() {
+        case .selected(let reference):
+            assignAction(.app(reference), toSlotID: targetSlotID)
+        case .invalidExtension:
             lastError = "仅支持 .app 应用包"
-            return
+        case .cancelled:
+            break
         }
-        let bundle = Bundle(url: url)
-        let reference = AppReference(bundleIdentifier: bundle?.bundleIdentifier,
-                                     displayName: FileManager.default.displayName(atPath: url.path),
-                                     path: url.path)
-        assignAction(.app(reference), toSlotID: targetSlotID)
     }
 
     func removeAction(at index: Int) {
