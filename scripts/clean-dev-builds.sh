@@ -2,7 +2,8 @@
 # Safely cleans stale development/verification artifacts inside <project>/build.
 #
 # Defaults to dry-run (read-only preview). Pass --apply to actually delete.
-# Permanently protects build/Ring.app and core SwiftPM/module caches.
+# Permanently protects build/Ring.app, core SwiftPM/module caches, and any
+# candidate directory currently executing a live process.
 # Historical Ring.app.pre-* / Ring.app.backup-* copies are also kept unless
 # --include-backups is explicitly passed.
 #
@@ -58,7 +59,34 @@ is_protected() {
     esac
 }
 
+if [ -n "${RING_CLEAN_PROCESS_LIST+x}" ]; then
+    process_snapshot="$RING_CLEAN_PROCESS_LIST"
+else
+    process_snapshot="$(ps -axww -o pid=,command= 2>/dev/null || true)"
+fi
+
+running_pid_inside() {
+    local target="$1"
+    local canonical=""
+    if [ -d "$target" ]; then
+        canonical="$(cd "$target" 2>/dev/null && pwd -P || true)"
+    fi
+    printf '%s\n' "$process_snapshot" | awk -v p1="${target%/}/" -v p2="${canonical:+${canonical%/}/}" -v self="$$" '
+        {
+            pid = $1
+            if (pid == "" || pid == self) next
+            cmd = $0
+            sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", cmd)
+            if (index(cmd, p1) > 0 || (p2 != "" && index(cmd, p2) > 0)) {
+                print pid
+                exit 0
+            }
+        }
+    '
+}
+
 candidates=()
+active_skipped=()
 protected_count=0
 total_kb=0
 
@@ -67,6 +95,12 @@ while IFS= read -r name; do
     if is_protected "$name"; then
         protected_count=$((protected_count + 1))
     else
+        live_pid="$(running_pid_inside "$BUILD_DIR/$name")"
+        if [ -n "$live_pid" ]; then
+            protected_count=$((protected_count + 1))
+            active_skipped+=("${name}（运行中 PID ${live_pid}）")
+            continue
+        fi
         candidates+=("$name")
         kb="$(du -sk "$BUILD_DIR/$name" 2>/dev/null | awk '{print $1+0}')"
         total_kb=$((total_kb + kb))
@@ -86,18 +120,29 @@ format_size() {
 
 size_human="$(format_size "$total_kb")"
 
+report_active_skipped() {
+    if [ "${#active_skipped[@]}" -gt 0 ]; then
+        echo "已自动跳过正在运行的目录（避免删除运行中的程序包）："
+        for item in "${active_skipped[@]}"; do
+            printf '  [SKIP] %s\n' "$item"
+        done
+    fi
+}
+
 if [ "${#candidates[@]}" -eq 0 ]; then
-    echo "无需清理：${BUILD_DIR} 中没有过期开发/验证条目（已保护 ${protected_count} 项）。"
+    echo "无需清理：${BUILD_DIR} 中没有可安全删除的过期开发/验证条目（已保护 ${protected_count} 项）。"
+    report_active_skipped
     exit 0
 fi
 
 if [ "$mode" = "dry-run" ]; then
     echo "[DRY-RUN] 目标目录：${BUILD_DIR}"
-    echo "[DRY-RUN] 可清理 ${#candidates[@]} 项（约 ${size_human}），已保护 ${protected_count} 项（始终保护 Ring.app 与主缓存；--include-backups=${include_backups}）"
+    echo "[DRY-RUN] 可清理 ${#candidates[@]} 项（约 ${size_human}），已保护 ${protected_count} 项（始终保护 Ring.app、主缓存与运行中程序；--include-backups=${include_backups}）"
     for name in "${candidates[@]}"; do
         item_kb="$(du -sk "$BUILD_DIR/$name" 2>/dev/null | awk '{print $1+0}')"
         printf '  %10s  %s\n' "$(format_size "$item_kb")" "$name"
     done
+    report_active_skipped
     echo "确认无误后可追加 --apply 执行清理。"
 else
     echo "[APPLY] 正在清理 ${BUILD_DIR} 中的 ${#candidates[@]} 项（约 ${size_human}）……"
@@ -121,4 +166,5 @@ else
         fi
     done
     echo "[APPLY] 已清理 ${#candidates[@]} 项（释放约 ${size_human}），已保护 ${protected_count} 项（含 Ring.app）。"
+    report_active_skipped
 fi

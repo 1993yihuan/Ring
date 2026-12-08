@@ -46,14 +46,6 @@ final class RingSubArcView: NSView {
         }
     }
 
-    private enum Palette {
-        static let bandTop = NSColor(srgbRed: 0xF6 / 255, green: 0xF2 / 255, blue: 0xEC / 255, alpha: 1)
-        static let bandMid = NSColor(srgbRed: 0xEE / 255, green: 0xE9 / 255, blue: 0xE1 / 255, alpha: 1)
-        static let bandBottom = NSColor(srgbRed: 0xE3 / 255, green: 0xDD / 255, blue: 0xD4 / 255, alpha: 1)
-        static let bezel = NSColor(srgbRed: 0xC9 / 255, green: 0xC3 / 255, blue: 0xB9 / 255, alpha: 1)
-        static let shadow = NSColor(srgbRed: 48 / 255, green: 42 / 255, blue: 36 / 255, alpha: 1)
-    }
-
     private let contentRoot = CALayer()
     private let farShadow = CAShapeLayer()
     private let nearShadow = CAShapeLayer()
@@ -117,37 +109,26 @@ final class RingSubArcView: NSView {
         contentRoot.masksToBounds = false
         layer?.addSublayer(contentRoot)
 
-        for caster in [farShadow, nearShadow] {
-            caster.fillColor = Palette.bandMid.cgColor
-            caster.strokeColor = nil
-            caster.shadowColor = Palette.shadow.cgColor
+        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
+                               (nearShadow, RingMaterialTheme.nearShadow)] {
+            RingMaterialTheme.configureShadowCaster(caster, spec: spec)
             contentRoot.addSublayer(caster)
         }
-        farShadow.shadowOffset = CGSize(width: 0, height: -14)
-        farShadow.shadowRadius = 12
-        farShadow.shadowOpacity = 0.10
-        nearShadow.shadowOffset = CGSize(width: 0, height: -3)
-        nearShadow.shadowRadius = 3
-        nearShadow.shadowOpacity = 0.05
 
         material.mask = materialMask
         contentRoot.addSublayer(material)
-        tint.type = .axial
-        tint.colors = [Palette.bandTop.cgColor, Palette.bandMid.cgColor, Palette.bandBottom.cgColor]
-        tint.locations = [0, 0.48, 1]
-        tint.startPoint = CGPoint(x: 0.32, y: 1)
-        tint.endPoint = CGPoint(x: 0.68, y: 0)
+        RingMaterialTheme.configureTintLayer(tint)
         material.addSublayer(tint)
         material.addSublayer(grain)
 
         washHost.mask = washMask
         washHost.opacity = 0
         contentRoot.addSublayer(washHost)
-        wash.fillColor = Palette.bezel.withAlphaComponent(0.62).cgColor
+        wash.fillColor = RingMaterialTheme.washFill.cgColor
         washHost.addSublayer(wash)
 
         outerBezel.fillColor = nil
-        outerBezel.strokeColor = Palette.bezel.cgColor
+        outerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
         outerBezel.lineCap = .round
         outerBezel.lineJoin = .round
         contentRoot.addSublayer(outerBezel)
@@ -210,13 +191,13 @@ final class RingSubArcView: NSView {
         contentRoot.position = CGPoint(x: bounds.midX, y: bounds.midY)
         contentRoot.anchorPoint = CGPoint(x: 0.5, y: 0.5)
 
-        for (caster, offset, radius) in [(farShadow, CGFloat(-14), CGFloat(12)),
-                                        (nearShadow, CGFloat(-3), CGFloat(3))] {
-            caster.frame = bounds
-            caster.path = localPlatePath
-            caster.shadowPath = localPlatePath
-            caster.shadowOffset = CGSize(width: 0, height: offset * unit)
-            caster.shadowRadius = radius * unit
+        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
+                               (nearShadow, RingMaterialTheme.nearShadow)] {
+            RingMaterialTheme.layoutShadowCaster(caster,
+                                                 spec: spec,
+                                                 frame: bounds,
+                                                 path: localPlatePath,
+                                                 unit: unit)
         }
 
         material.frame = bounds
@@ -229,7 +210,7 @@ final class RingSubArcView: NSView {
         grain.frame = material.bounds
         if grainScale != scale {
             grain.contents = nil
-            grain.backgroundColor = RingMaterialView.makeGrainPatternColor(scale: scale)
+            grain.backgroundColor = RingMaterialTheme.makeGrainPatternColor(scale: scale)
             grainScale = scale
         }
 

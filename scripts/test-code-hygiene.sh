@@ -22,9 +22,9 @@ check() {
 }
 
 expect_refusal() {
-    local name="$1" src_dir="$2" test_dir="$3" code stderr_text
+    local name="$1" src_dir="$2" test_dir="$3" readme_file="${4:-$ROOT/README.md}" code stderr_text
     set +e
-    RING_SOURCES_DIR="$src_dir" RING_TESTS_DIR="$test_dir" \
+    RING_SOURCES_DIR="$src_dir" RING_TESTS_DIR="$test_dir" RING_README_PATH="$readme_file" \
         "$ROOT/scripts/check-code-hygiene.sh" >/dev/null 2>"$WORK/stderr"
     code=$?
     set -e
@@ -61,11 +61,43 @@ mkdir -p "$f3/Sources/RingApp" "$f3/Tests/RingCoreTests"
 awk 'BEGIN { for (i=1; i<=805; i++) print "// line " i }' > "$f3/Sources/RingApp/BloatedView.swift"
 expect_refusal "新建常规文件超过 800 行" "$f3/Sources" "$f3/Tests"
 
-# 5. 历史大文件 RingCoreTests.swift 超出棘轮上限 -> 拒绝。
+# 5. 历史大文件 RingCoreTests.swift 超出收紧后的棘轮上限 -> 拒绝。
 f4="$WORK/oversized-legacy-test"
 mkdir -p "$f4/Sources/RingCore" "$f4/Tests/RingCoreTests"
-awk 'BEGIN { for (i=1; i<=3265; i++) print "// line " i }' > "$f4/Tests/RingCoreTests/RingCoreTests.swift"
+awk 'BEGIN { for (i=1; i<=3258; i++) print "// line " i }' > "$f4/Tests/RingCoreTests/RingCoreTests.swift"
 expect_refusal "历史大文件 RingCoreTests.swift 继续膨胀" "$f4/Sources" "$f4/Tests"
+
+# 6. 非 RingMaterialTheme.swift 文件重复硬编码暖纸色板 -> 拒绝。
+f5="$WORK/duplicated-palette"
+mkdir -p "$f5/Sources/RingApp" "$f5/Tests/RingCoreTests"
+printf 'let top = NSColor(srgbRed: 0xF6 / 255, green: 0xF2 / 255, blue: 0xEC / 255, alpha: 1)\n' > "$f5/Sources/RingApp/DuplicatePlateView.swift"
+expect_refusal "非主题文件重复硬编码暖纸色板" "$f5/Sources" "$f5/Tests"
+
+# 7. README.md 漏写某个 SlotAction 类型说明 -> 拒绝。
+f6="$WORK/stale-readme"
+mkdir -p "$f6/Sources/RingCore" "$f6/Tests/RingCoreTests"
+cat > "$f6/Sources/RingCore/Configuration.swift" <<'EOF'
+public enum SlotAction: Codable, Sendable, Equatable {
+    case app(String)
+    case folder(String)
+    public var displayName: String { "" }
+}
+EOF
+printf '# Ring\n- **应用**\n' > "$f6/README.md"
+expect_refusal "README.md 漏写 SlotAction 类型说明" "$f6/Sources" "$f6/Tests" "$f6/README.md"
+
+# 8. SlotAction 新增未登记类型 -> 拒绝。
+f7="$WORK/unmapped-slot-action"
+mkdir -p "$f7/Sources/RingCore" "$f7/Tests/RingCoreTests"
+cat > "$f7/Sources/RingCore/Configuration.swift" <<'EOF'
+public enum SlotAction: Codable, Sendable, Equatable {
+    case app(String)
+    case workflowScript(String)
+    public var displayName: String { "" }
+}
+EOF
+printf '# Ring\n- **应用**\n' > "$f7/README.md"
+expect_refusal "SlotAction 新增未登记槽位类型" "$f7/Sources" "$f7/Tests" "$f7/README.md"
 
 rm -rf "$WORK"
 

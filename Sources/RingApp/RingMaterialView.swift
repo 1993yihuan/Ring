@@ -11,15 +11,6 @@ import RingCore
 ///
 /// Hit testing stays in RingCore. Nothing here is asked which slot is under the pointer.
 final class RingMaterialView: NSView {
-    /// Colours read from website/index.html and website/styles.css.
-    private enum Palette {
-        static let bandTop = NSColor(srgbRed: 0xF6 / 255, green: 0xF2 / 255, blue: 0xEC / 255, alpha: 1)
-        static let bandMid = NSColor(srgbRed: 0xEE / 255, green: 0xE9 / 255, blue: 0xE1 / 255, alpha: 1)
-        static let bandBottom = NSColor(srgbRed: 0xE3 / 255, green: 0xDD / 255, blue: 0xD4 / 255, alpha: 1)
-        static let bezel = NSColor(srgbRed: 0xC9 / 255, green: 0xC3 / 255, blue: 0xB9 / 255, alpha: 1)
-        static let shadow = NSColor(srgbRed: 48 / 255, green: 42 / 255, blue: 36 / 255, alpha: 1)
-    }
-
     /// Two drop shadows, as in the website's `filter: drop-shadow(…) drop-shadow(…) `.
     private let farShadow = CAShapeLayer()
     private let nearShadow = CAShapeLayer()
@@ -46,8 +37,6 @@ final class RingMaterialView: NSView {
     private var currentHighlightAngle: Double = 0
     private static let highlightFadeKey = "ring.highlight.opacity"
     private static let highlightRotateKey = "ring.highlight.rotate"
-    private static let grainTileSide = 128
-    private static let sharedGrainTile: CGImage? = makeGrainTile(side: grainTileSide)
 
     /// Which slot the pointer is on. The wash moves; the icons never do.
     var selectedSlot: Int? {
@@ -83,31 +72,15 @@ final class RingMaterialView: NSView {
         layer?.masksToBounds = false
         layer?.isGeometryFlipped = false
 
-        for caster in [farShadow, nearShadow] {
-            // A layer with no content casts no shadow, even with a shadowPath (measured:
-            // build/site-parity/probe/shadow-test). So the caster is filled with the band's
-            // own colour: the opaque material covers it, and only its shadow shows.
-            caster.fillColor = Palette.bandMid.cgColor
-            caster.strokeColor = nil
-            caster.shadowColor = Palette.shadow.cgColor
+        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
+                               (nearShadow, RingMaterialTheme.nearShadow)] {
+            RingMaterialTheme.configureShadowCaster(caster, spec: spec)
             layer?.addSublayer(caster)
         }
-        farShadow.shadowOffset = CGSize(width: 0, height: -14)
-        farShadow.shadowRadius = 12
-        farShadow.shadowOpacity = 0.10
-        nearShadow.shadowOffset = CGSize(width: 0, height: -3)
-        nearShadow.shadowRadius = 3
-        nearShadow.shadowOpacity = 0.05
 
         material.mask = materialMask
         layer?.addSublayer(material)
-        tint.type = .axial
-        tint.colors = [Palette.bandTop.cgColor, Palette.bandMid.cgColor, Palette.bandBottom.cgColor]
-        tint.locations = [0, 0.48, 1]
-        // `<linearGradient x1="0.32" y1="0" x2="0.68" y2="1">`: top-left to bottom-right.
-        // Layers here are y-up, so the SVG's top edge is y = 1.
-        tint.startPoint = CGPoint(x: 0.32, y: 1)
-        tint.endPoint = CGPoint(x: 0.68, y: 0)
+        RingMaterialTheme.configureTintLayer(tint)
         material.addSublayer(tint)
         material.addSublayer(grain)
 
@@ -116,7 +89,7 @@ final class RingMaterialView: NSView {
         layer?.addSublayer(washHost)
         // The band's own bezel grey at 62%: the pad is the band a shade deeper, so it stays
         // in the warm family and the grain under it still shows through.
-        wash.fillColor = Palette.bezel.withAlphaComponent(0.62).cgColor
+        wash.fillColor = RingMaterialTheme.washFill.cgColor
         washHost.addSublayer(wash)
 
         for edge in [outerBezel, outerHighlight, innerBezel, innerHighlight] {
@@ -126,8 +99,8 @@ final class RingMaterialView: NSView {
             layer?.addSublayer(edge)
         }
         // `#C9C3B9` at 1.15, white at 70% / 65% and 1.05.
-        outerBezel.strokeColor = Palette.bezel.cgColor
-        innerBezel.strokeColor = Palette.bezel.cgColor
+        outerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
+        innerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
         outerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.70).cgColor
         innerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.65).cgColor
         CATransaction.commit()
@@ -196,17 +169,17 @@ final class RingMaterialView: NSView {
         grain.frame = material.bounds
         if grainScale != scale {
             grain.contents = nil
-            grain.backgroundColor = makeGrainPatternColor(scale: scale)
+            grain.backgroundColor = RingMaterialTheme.makeGrainPatternColor(scale: scale)
             grainScale = scale
         }
 
-        for (caster, offset, radius) in [(farShadow, CGFloat(-14), CGFloat(12)),
-                                        (nearShadow, CGFloat(-3), CGFloat(3))] {
-            caster.frame = bounds
-            caster.path = bandFill
-            caster.shadowPath = bandFill
-            caster.shadowOffset = CGSize(width: 0, height: offset * unit)
-            caster.shadowRadius = radius * unit
+        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
+                               (nearShadow, RingMaterialTheme.nearShadow)] {
+            RingMaterialTheme.layoutShadowCaster(caster,
+                                                 spec: spec,
+                                                 frame: bounds,
+                                                 path: bandFill,
+                                                 unit: unit)
         }
 
         for (edge, radius, width) in [(outerBezel, RingPresentation.outerRadius, RingPresentation.bezelWidth),
@@ -374,52 +347,5 @@ final class RingMaterialView: NSView {
                                  width: radius * 2,
                                  height: radius * 2),
                transform: nil)
-    }
-
-    /// The website's grain is `<feTurbulence type="fractalNoise" baseFrequency="1.4"
-    /// numOctaves="2" seed="3">` under an alpha table that tops out at 5.5%. At that
-    /// frequency the noise is per-pixel on a 400 pt canvas, so one seeded random pass with
-    /// the same ceiling reproduces what it looks like: a barely visible texture.
-    private func makeGrainPatternColor(scale: CGFloat) -> CGColor? {
-        Self.makeGrainPatternColor(scale: scale)
-    }
-
-    static func makeGrainPatternColor(scale: CGFloat) -> CGColor? {
-        guard let tile = sharedGrainTile else { return nil }
-        let safeScale = max(scale, 1)
-        let pointSide = CGFloat(grainTileSide) / safeScale
-        let patternImage = NSImage(cgImage: tile, size: NSSize(width: pointSide, height: pointSide))
-        return NSColor(patternImage: patternImage).cgColor
-    }
-
-    /// Generates a reusable 128×128 seeded noise tile (~64 KB) once per process instead of
-    /// allocating a full-canvas bitmap (~2.56 MB at Retina scale) on first ring opening.
-    private static func makeGrainTile(side: Int) -> CGImage? {
-        guard side > 1 else { return nil }
-        var state: UInt64 = 3
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        for index in stride(from: 0, to: pixels.count, by: 4) {
-            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            let alpha = UInt8((Int((state >> 33) & 0xFF) * 14) / 255)
-            // Mid grey at that alpha, premultiplied.
-            pixels[index] = alpha / 2
-            pixels[index + 1] = alpha / 2
-            pixels[index + 2] = alpha / 2
-            pixels[index + 3] = alpha
-        }
-        guard let provider = CGDataProvider(data: Data(pixels) as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let image = CGImage(width: side,
-                                  height: side,
-                                  bitsPerComponent: 8,
-                                  bitsPerPixel: 32,
-                                  bytesPerRow: side * 4,
-                                  space: space,
-                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                                  provider: provider,
-                                  decode: nil,
-                                  shouldInterpolate: false,
-                                  intent: .defaultIntent) else { return nil }
-        return image
     }
 }
