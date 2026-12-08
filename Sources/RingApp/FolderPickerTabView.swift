@@ -20,35 +20,6 @@ enum PickerTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Shared file/bundle picker for both the "快捷功能" tab and "文件夹" child-item builder.
-enum SlotFilePicker {
-    static func pickLeafAction() -> LeafSlotAction? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.treatsFilePackagesAsDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
-
-        if url.pathExtension.lowercased() == "app" {
-            let bundle = Bundle(url: url)
-            let appRef = AppReference(bundleIdentifier: bundle?.bundleIdentifier,
-                                      displayName: FileManager.default.displayName(atPath: url.path),
-                                      path: url.path)
-            return .app(appRef)
-        }
-
-        var isDirObj: ObjCBool = false
-        FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirObj)
-        let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
-        let ref = FileReference(path: url.path,
-                                displayName: FileManager.default.displayName(atPath: url.path),
-                                isDirectory: isDirObj.boolValue,
-                                bookmarkData: bookmark)
-        return .file(ref)
-    }
-}
-
 private enum FolderAddKind: String, CaseIterable, Identifiable {
     case app
     case webURL
@@ -71,7 +42,10 @@ private enum FolderAddKind: String, CaseIterable, Identifiable {
 /// containing up to 6 non-nested leaf actions.
 struct FolderPickerTabView: View {
     let iconProvider: SlotIconProvider
+    let metadataFetcher: WebMetadataFetcher
     let allCandidates: [QuickAppCandidate]
+    let installedBrowsers: [AppReference]
+    let onNeedInstalledBrowsers: () -> Void
     @Binding var folderID: UUID
     @Binding var folderName: String
     @Binding var folderItems: [FolderItem]
@@ -80,24 +54,35 @@ struct FolderPickerTabView: View {
 
     @State private var addKind: FolderAddKind = .app
     @State private var appSearchText: String = ""
-    @State private var webForm = WebURLFormState()
+    @State private var editAppSearchText: String = ""
+    @State private var addWebDraft = WebURLDraft()
+    @State private var addWebPreviewFavicon: NSImage?
+    @State private var addWebFetchTask: Task<Void, Never>?
+    @State private var editWebPreviewFavicon: NSImage?
+    @State private var editWebFetchTask: Task<Void, Never>?
+    @State private var editor = FolderItemEditorState()
     @State private var errorMessage: String?
     @State private var draggedItemID: UUID?
     @State private var dragStartIndex: Int?
     @State private var dragTranslationY: CGFloat = 0
     @State private var hoveredItemID: UUID?
 
+    @FocusState private var isAddURLFieldFocused: Bool
+    @FocusState private var isEditURLFieldFocused: Bool
+
     private static let itemsListCoordinateSpace = "FolderItemsReorderSpace"
+    private static let editSectionAnchorID = "FolderItemEditSectionAnchor"
     private static let rowHeight: CGFloat = 34
     private static let rowSpacing: CGFloat = 4
     private static let rowStride: CGFloat = rowHeight + rowSpacing
 
-    private var filteredCandidates: [QuickAppCandidate] {
-        QuickAppFilter.filter(candidates: allCandidates, query: appSearchText)
-    }
-
     private var canAddMoreItems: Bool {
         folderItems.count < SlotFolder.maxItemCount
+    }
+
+    private var currentEditingItem: FolderItem? {
+        guard let editingID = editor.editingItemID else { return nil }
+        return folderItems.first(where: { $0.id == editingID })
     }
 
     var body: some View {
@@ -105,26 +90,68 @@ struct FolderPickerTabView: View {
             folderHeader
             Rectangle().fill(Color.black.opacity(0.06)).frame(height: 1)
 
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 10) {
-                    itemsSection
-                    addItemSection
+            ScrollViewReader { scrollProxy in
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        itemsSection(scrollProxy: scrollProxy)
+
+                        if let editingItem = currentEditingItem {
+                            FolderItemEditSectionView(editingItem: editingItem,
+                                                      editor: $editor,
+                                                      editAppSearchText: $editAppSearchText,
+                                                      editWebPreviewFavicon: $editWebPreviewFavicon,
+                                                      editWebFetchTask: $editWebFetchTask,
+                                                      isEditURLFieldFocused: $isEditURLFieldFocused,
+                                                      iconProvider: iconProvider,
+                                                      metadataFetcher: metadataFetcher,
+                                                      allCandidates: allCandidates,
+                                                      installedBrowsers: installedBrowsers,
+                                                      onCancelEdit: { cancelEditing() },
+                                                      onReplaceApp: { replaceEditingApp($0) },
+                                                      onSaveFile: { saveEditedFileItem() },
+                                                      onSaveWebURL: { saveEditedWebItem() },
+                                                      onClearError: { errorMessage = nil })
+                                .id(Self.editSectionAnchorID)
+                        } else {
+                            addItemSection
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1)
             footerBar
         }
+        .onAppear {
+            if addKind == .webURL {
+                onNeedInstalledBrowsers()
+            }
+        }
+        .onChange(of: addKind) { newKind in
+            errorMessage = nil
+            if newKind == .webURL {
+                onNeedInstalledBrowsers()
+            } else {
+                addWebFetchTask?.cancel()
+                addWebFetchTask = nil
+                addWebDraft.form.cancelActiveFetch()
+            }
+        }
         .onDisappear {
             resetDragState()
+            cancelAllWebFetches()
+            editor.cancelEditing()
         }
-        .onChange(of: folderItems.count) { _ in
+        .onChange(of: folderItems.map(\.id)) { _ in
             if let draggedItemID,
                !folderItems.contains(where: { $0.id == draggedItemID }) {
                 resetDragState()
+            }
+            if editor.reconcile(with: folderItems) {
+                cancelEditWebFetch()
             }
         }
     }
@@ -164,7 +191,7 @@ struct FolderPickerTabView: View {
         .frame(height: 44)
     }
 
-    private var itemsSection: some View {
+    private func itemsSection(scrollProxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("文件夹内项目（拖动排序，顺时针沿外弧排列）")
                 .font(.system(size: 11.5, weight: .semibold))
@@ -189,7 +216,7 @@ struct FolderPickerTabView: View {
             } else {
                 VStack(spacing: Self.rowSpacing) {
                     ForEach(folderItems) { item in
-                        itemRow(item: item)
+                        itemRow(item: item, scrollProxy: scrollProxy)
                     }
                 }
                 .coordinateSpace(name: Self.itemsListCoordinateSpace)
@@ -197,9 +224,10 @@ struct FolderPickerTabView: View {
         }
     }
 
-    private func itemRow(item: FolderItem) -> some View {
+    private func itemRow(item: FolderItem, scrollProxy: ScrollViewProxy) -> some View {
         let canReorder = folderItems.count > 1
         let isDragging = (draggedItemID == item.id)
+        let isEditing = (editor.editingItemID == item.id)
         let isHovered = (hoveredItemID == item.id)
         let currentIndex = folderItems.firstIndex(where: { $0.id == item.id }) ?? 0
 
@@ -218,10 +246,20 @@ struct FolderPickerTabView: View {
 
         let rowFill: Color = if isDragging {
             Color.white
+        } else if isEditing {
+            HTMLSpecs.accentBlue.opacity(0.08)
         } else if isHovered && canReorder {
             Color.black.opacity(0.06)
         } else {
             Color.black.opacity(0.035)
+        }
+
+        let borderColor: Color = if isDragging {
+            HTMLSpecs.accentBlue.opacity(0.45)
+        } else if isEditing {
+            HTMLSpecs.accentBlue.opacity(0.55)
+        } else {
+            Color.clear
         }
 
         let dragGesture = DragGesture(minimumDistance: 4,
@@ -285,13 +323,41 @@ struct FolderPickerTabView: View {
                         .fill(Color.black.opacity(0.05))
                 )
 
+            if isEditing {
+                Text("编辑中")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(HTMLSpecs.accentBlue)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule()
+                            .fill(HTMLSpecs.accentBlue.opacity(0.14))
+                    )
+            }
+
             Spacer(minLength: 4)
+
+            if item.action.isEditableInFolder {
+                Button {
+                    startEditing(item: item, scrollProxy: scrollProxy)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(isEditing ? HTMLSpecs.accentBlue : Color.black.opacity(0.45))
+                .help("编辑此子项")
+            }
 
             Button {
                 if draggedItemID == item.id {
                     resetDragState()
                 }
-                folderItems.removeAll { $0.id == item.id }
+                if editor.deleteItem(id: item.id, from: &folderItems) {
+                    cancelEditWebFetch()
+                }
                 errorMessage = nil
             } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -301,6 +367,7 @@ struct FolderPickerTabView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.black.opacity(0.38))
+            .help("删除此子项")
         }
         .padding(.horizontal, 8)
         .frame(height: Self.rowHeight)
@@ -310,7 +377,7 @@ struct FolderPickerTabView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isDragging ? HTMLSpecs.accentBlue.opacity(0.45) : Color.clear, lineWidth: 1)
+                .strokeBorder(borderColor, lineWidth: 1)
         )
         .shadow(color: isDragging ? Color.black.opacity(0.12) : .clear,
                 radius: isDragging ? 6 : 0,
@@ -347,14 +414,25 @@ struct FolderPickerTabView: View {
             }
 
             if !canAddMoreItems {
-                Text("已达到上限 \(SlotFolder.maxItemCount) 项，可先删除或调整已有项目顺序")
+                Text("已达到上限 \(SlotFolder.maxItemCount) 项，可编辑、删除或拖动调整已有项目顺序")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Color.black.opacity(0.45))
                     .padding(.vertical, 6)
             } else {
                 switch addKind {
                 case .app:
-                    inlineAppAdder
+                    FolderAppCandidatePicker(iconProvider: iconProvider,
+                                             allCandidates: allCandidates,
+                                             searchText: $appSearchText,
+                                             highlightedApp: nil,
+                                             onPickCandidate: { candidate in
+                                                 appendItem(.app(candidate.toAppReference()))
+                                             },
+                                             onPickCustomApp: {
+                                                 if let appRef = SlotFilePicker.pickAppReference() {
+                                                     appendItem(.app(appRef))
+                                                 }
+                                             })
                 case .webURL:
                     inlineWebAdder
                 case .file:
@@ -366,144 +444,36 @@ struct FolderPickerTabView: View {
         }
     }
 
-    private var inlineAppAdder: some View {
-        let candidates = filteredCandidates
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Color.black.opacity(0.4))
-                TextField(
-                    "筛选应用...",
-                    text: $appSearchText,
-                    prompt: Text("筛选应用...").foregroundColor(Color.black.opacity(0.35))
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundColor(HTMLSpecs.textColor)
-
-                if !appSearchText.isEmpty {
-                    Button {
-                        appSearchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.black.opacity(0.35))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if !allCandidates.isEmpty {
-                    Text("共 \(candidates.count) 项")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Color.black.opacity(0.40))
-                }
-
-                Button("自选") {
-                    if let leaf = SlotFilePicker.pickLeafAction() {
-                        appendItem(leaf)
-                    }
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(HTMLSpecs.accentBlue)
-                .help("从访达浏览选择本地应用")
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.black.opacity(0.04))
-            )
-
-            if candidates.isEmpty {
-                HStack(spacing: 8) {
-                    Text(allCandidates.isEmpty
-                         ? "正在扫描本机应用..."
-                         : (appSearchText.isEmpty ? "未找到可用应用" : "未找到匹配“\(appSearchText)”的应用"))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.black.opacity(0.45))
-
-                    Spacer()
-
-                    Button("浏览 .app…") {
-                        if let leaf = SlotFilePicker.pickLeafAction() {
-                            appendItem(leaf)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .font(.system(size: 11))
-                }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.black.opacity(0.025))
-                )
-            } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(candidates) { candidate in
-                        Button {
-                            appendItem(.app(candidate.toAppReference()))
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(nsImage: iconProvider.icon(for: candidate, size: CGSize(width: 18, height: 18)))
-                                    .resizable()
-                                    .frame(width: 18, height: 18)
-                                Text(candidate.name)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(HTMLSpecs.textColor)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.black.opacity(0.035))
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
     private var inlineWebAdder: some View {
-        HStack(spacing: 6) {
-            TextField(
-                "网址（例如 apple.com）",
-                text: Binding(
-                    get: { webForm.urlInput },
-                    set: { webForm.updateURLInput($0) }
-                ),
-                prompt: Text("网址（例如 apple.com）").foregroundColor(Color.black.opacity(0.35))
-            )
-            .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12))
+        VStack(alignment: .leading, spacing: 10) {
+            WebURLFormView(draft: $addWebDraft,
+                           installedBrowsers: installedBrowsers,
+                           iconProvider: iconProvider,
+                           metadataFetcher: metadataFetcher,
+                           previewFavicon: $addWebPreviewFavicon,
+                           fetchTask: $addWebFetchTask,
+                           isURLFieldFocused: $isAddURLFieldFocused,
+                           compact: true)
 
-            TextField(
-                "名称（可选）",
-                text: Binding(
-                    get: { webForm.displayName },
-                    set: { webForm.updateDisplayName($0) }
-                ),
-                prompt: Text("名称（可选）").foregroundColor(Color.black.opacity(0.35))
-            )
-            .textFieldStyle(.roundedBorder)
-            .font(.system(size: 12))
-            .frame(width: 120)
-
-            Button("添加") {
-                addWebItem()
+            HStack {
+                Spacer()
+                Button("添加") {
+                    addWebItem()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(addWebDraft.form.resolvedNormalizedURL == nil)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(webForm.resolvedNormalizedURL == nil)
         }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.black.opacity(0.025))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
+        )
     }
 
     private var inlineFileAdder: some View {
@@ -558,6 +528,8 @@ struct FolderPickerTabView: View {
             Spacer()
 
             Button("取消") {
+                cancelAllWebFetches()
+                editor.cancelEditing()
                 onCancel()
             }
             .buttonStyle(.plain)
@@ -584,6 +556,73 @@ struct FolderPickerTabView: View {
         .background(Color.black.opacity(0.015))
     }
 
+    // MARK: - Actions
+
+    private func startEditing(item: FolderItem, scrollProxy: ScrollViewProxy) {
+        errorMessage = nil
+        cancelAllWebFetches()
+        addWebDraft.form.cancelActiveFetch()
+        editAppSearchText = ""
+
+        guard editor.beginEditing(item: item) else { return }
+
+        if case .webURL(_, let draft) = editor.session {
+            onNeedInstalledBrowsers()
+            if let iconFile = draft.form.cachedIconFileName,
+               draft.form.cachedIconOwnerURL == draft.form.resolvedNormalizedURL {
+                editWebPreviewFavicon = iconProvider.cachedFavicon(fileName: iconFile)
+            } else {
+                editWebPreviewFavicon = nil
+            }
+            let targetItemID = item.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                if self.editor.editingItemID == targetItemID {
+                    self.isEditURLFieldFocused = true
+                }
+            }
+        } else {
+            isEditURLFieldFocused = false
+        }
+
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                scrollProxy.scrollTo(Self.editSectionAnchorID, anchor: .top)
+            }
+        }
+    }
+
+    private func cancelEditing() {
+        cancelEditWebFetch()
+        editor.cancelEditing()
+        editAppSearchText = ""
+        errorMessage = nil
+    }
+
+    private func replaceEditingApp(_ appRef: AppReference) {
+        editor.applyAppReplacement(appRef, to: &folderItems)
+        editAppSearchText = ""
+        errorMessage = nil
+    }
+
+    private func saveEditedFileItem() {
+        switch editor.saveFileEdit(to: &folderItems) {
+        case .success:
+            errorMessage = nil
+        case .failure(let error):
+            errorMessage = error.message
+        }
+    }
+
+    private func saveEditedWebItem() {
+        cancelEditWebFetch()
+        switch editor.saveWebURLEdit(installedBrowsers: installedBrowsers, to: &folderItems) {
+        case .success:
+            errorMessage = nil
+        case .failure(let error):
+            errorMessage = error.message
+        }
+    }
+
     private func appendItem(_ action: LeafSlotAction) {
         guard canAddMoreItems else {
             errorMessage = "最多支持 \(SlotFolder.maxItemCount) 个项目"
@@ -594,12 +633,28 @@ struct FolderPickerTabView: View {
     }
 
     private func addWebItem() {
-        guard let ref = webForm.buildReference(preferredBrowser: nil) else {
+        guard let ref = addWebDraft.buildReference(installedBrowsers: installedBrowsers) else {
             errorMessage = "请输入有效网址"
             return
         }
+        addWebFetchTask?.cancel()
+        addWebFetchTask = nil
         appendItem(.webURL(ref))
-        webForm = WebURLFormState()
+        addWebDraft.reset()
+        addWebPreviewFavicon = nil
+    }
+
+    private func cancelEditWebFetch() {
+        editWebFetchTask?.cancel()
+        editWebFetchTask = nil
+        editWebPreviewFavicon = nil
+    }
+
+    private func cancelAllWebFetches() {
+        addWebFetchTask?.cancel()
+        addWebFetchTask = nil
+        addWebPreviewFavicon = nil
+        cancelEditWebFetch()
     }
 
     private func resetDragState() {
@@ -614,6 +669,8 @@ struct FolderPickerTabView: View {
             errorMessage = "请先填写文件夹名称"
             return
         }
+        cancelAllWebFetches()
+        editor.cancelEditing()
         let folder = SlotFolder(id: folderID,
                                 name: trimmed,
                                 items: Array(folderItems.prefix(SlotFolder.maxItemCount)))

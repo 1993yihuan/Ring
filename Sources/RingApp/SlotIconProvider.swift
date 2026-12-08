@@ -120,8 +120,7 @@ final class SlotIconProvider {
     func icon(for folder: SlotFolder, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
         let previewItems = Array(folder.items.prefix(4))
-        let itemsSignature = previewItems.map { folderCacheKey(for: $0.action) }.joined(separator: "|")
-        let key = "folder:\(Int(side.rounded())):\(itemsSignature)" as NSString
+        let key = FolderIconCacheKey.folderSignature(items: previewItems, side: Int(side.rounded())) as NSString
 
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
@@ -198,19 +197,6 @@ final class SlotIconProvider {
         generatedIconCache.setObject(image, forKey: key)
         cacheLock.unlock()
         return image
-    }
-
-    private func folderCacheKey(for action: LeafSlotAction) -> String {
-        switch action {
-        case .app(let app):
-            return "a:\(app.bundleIdentifier ?? app.path)"
-        case .webURL(let web):
-            return "w:\(web.cachedIconFileName ?? web.urlString)"
-        case .file(let file):
-            return "f:\(file.path)"
-        case .systemAction(let kind):
-            return "s:\(kind.rawValue)"
-        }
     }
 
     func icon(for candidate: QuickAppCandidate, size: CGSize = CGSize(width: 44, height: 44)) -> NSImage {

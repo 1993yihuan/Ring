@@ -33,11 +33,11 @@ struct QuickAppPickerView: View {
     @State private var keyMonitor: Any?
 
     // Web URL tab state
-    @State private var urlForm: WebURLFormState
+    @State private var urlDraft: WebURLDraft
     @State private var previewFavicon: NSImage?
     @State private var fetchTask: Task<Void, Never>?
     @State private var installedBrowsers: [AppReference] = []
-    @State private var selectedBrowserPath: String = "" // "" means system default
+    @State private var hasRequestedInstalledBrowsers: Bool = false
 
     // Shortcut (File / Folder / Lock Screen) tab state
     @State private var selectedFilePath: String = ""
@@ -92,27 +92,26 @@ struct QuickAppPickerView: View {
         switch target.initialAction {
         case .webURL(let web):
             self._selectedTab = State(initialValue: .webURL)
-            self._urlForm = State(initialValue: WebURLFormState(initialReference: web))
-            self._selectedBrowserPath = State(initialValue: web.preferredBrowser?.path ?? "")
+            self._urlDraft = State(initialValue: WebURLDraft(initialReference: web))
         case .file(let file):
             self._selectedTab = State(initialValue: .shortcut)
-            self._urlForm = State(initialValue: WebURLFormState())
+            self._urlDraft = State(initialValue: WebURLDraft())
             self._selectedFilePath = State(initialValue: file.path)
             self._selectedFileIsDirectory = State(initialValue: file.isDirectory)
             self._fileDisplayName = State(initialValue: file.displayName)
             self._fileBookmarkData = State(initialValue: file.bookmarkData)
         case .systemAction:
             self._selectedTab = State(initialValue: .shortcut)
-            self._urlForm = State(initialValue: WebURLFormState())
+            self._urlDraft = State(initialValue: WebURLDraft())
         case .folder(let folder):
             self._selectedTab = State(initialValue: .folder)
-            self._urlForm = State(initialValue: WebURLFormState())
+            self._urlDraft = State(initialValue: WebURLDraft())
             self._folderID = State(initialValue: folder.id)
             self._folderName = State(initialValue: folder.name)
             self._folderItems = State(initialValue: folder.items)
         case .app, .none:
             self._selectedTab = State(initialValue: .apps)
-            self._urlForm = State(initialValue: WebURLFormState())
+            self._urlDraft = State(initialValue: WebURLDraft())
         }
     }
 
@@ -136,7 +135,10 @@ struct QuickAppPickerView: View {
                 shortcutTabContent
             case .folder:
                 FolderPickerTabView(iconProvider: iconProvider,
+                                    metadataFetcher: metadataFetcher,
                                     allCandidates: allCandidates,
+                                    installedBrowsers: installedBrowsers,
+                                    onNeedInstalledBrowsers: { loadInstalledBrowsers() },
                                     folderID: $folderID,
                                     folderName: $folderName,
                                     folderItems: $folderItems,
@@ -162,8 +164,8 @@ struct QuickAppPickerView: View {
             if selectedTab == .webURL {
                 loadInstalledBrowsers()
             }
-            if let iconFile = urlForm.cachedIconFileName,
-               urlForm.cachedIconOwnerURL == urlForm.resolvedNormalizedURL {
+            if let iconFile = urlDraft.form.cachedIconFileName,
+               urlDraft.form.cachedIconOwnerURL == urlDraft.form.resolvedNormalizedURL {
                 previewFavicon = iconProvider.cachedFavicon(fileName: iconFile)
             }
             focusActiveFieldForCurrentTab()
@@ -444,226 +446,17 @@ struct QuickAppPickerView: View {
 
     // MARK: - Tab 2: Web URL
 
-    private var urlValidation: WebURLValidationResult {
-        urlForm.validationResult
-    }
-
-    private var currentPreviewWebIcon: NSImage {
-        let normalized = urlForm.resolvedNormalizedURL
-        let ownsCachedIcon = (normalized != nil && urlForm.cachedIconOwnerURL == normalized)
-        if ownsCachedIcon, let previewFavicon {
-            return previewFavicon
-        }
-        let candidateURL = normalized ?? urlForm.urlInput
-        let ref = WebURLReference(urlString: candidateURL,
-                                  displayName: urlForm.effectiveDisplayName,
-                                  preferredBrowser: selectedBrowserReference,
-                                  cachedIconFileName: ownsCachedIcon ? urlForm.cachedIconFileName : nil)
-        return iconProvider.icon(forWebURL: ref, size: CGSize(width: 48, height: 48))
-    }
-
-    private var resolvedNormalizedURL: String? {
-        urlForm.resolvedNormalizedURL
-    }
-
-    private var availableBrowserOptions: [AppReference] {
-        var list = installedBrowsers
-        if case .webURL(let initial) = target.initialAction,
-           let savedBrowser = initial.preferredBrowser,
-           !list.contains(where: { $0.path == savedBrowser.path }) {
-            list.append(savedBrowser)
-        }
-        return list
-    }
-
-    private var selectedBrowserReference: AppReference? {
-        guard !selectedBrowserPath.isEmpty else { return nil }
-        return availableBrowserOptions.first(where: { $0.path == selectedBrowserPath })
-    }
-
-    private var selectedBrowserDisplayTitle: String {
-        guard let browser = selectedBrowserReference else {
-            return "系统默认浏览器"
-        }
-        let exists = FileManager.default.fileExists(atPath: browser.path)
-        return exists ? browser.displayName : "\(browser.displayName)（未找到）"
-    }
-
     private var webURLTabContent: some View {
         VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    // 1. URL Input
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("网址或应用链接")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.black.opacity(0.75))
-
-                        TextField("例如 github.com 或 obsidian://open", text: Binding(
-                            get: { urlForm.urlInput },
-                            set: { newValue in
-                                let shouldCancel = urlForm.updateURLInput(newValue)
-                                if shouldCancel {
-                                    fetchTask?.cancel()
-                                    fetchTask = nil
-                                }
-                                if urlForm.cachedIconFileName == nil {
-                                    previewFavicon = nil
-                                }
-                            }
-                        ))
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 13))
-                            .focused($isURLFieldFocused)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.black.opacity(0.04))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(urlBorderColor, lineWidth: 1)
-                            )
-                            .onSubmit {
-                                triggerMetadataFetchIfNeeded(force: false)
-                            }
-                            .onChange(of: isURLFieldFocused) { focused in
-                                if !focused {
-                                    triggerMetadataFetchIfNeeded(force: false)
-                                }
-                            }
-
-                        urlValidationCaption
-                    }
-
-                    // 2. Icon Preview + Display Name
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("图标与显示名称")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.black.opacity(0.75))
-
-                        HStack(alignment: .center, spacing: 12) {
-                            Image(nsImage: currentPreviewWebIcon)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 44, height: 44)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
-                                )
-
-                            VStack(alignment: .leading, spacing: 6) {
-                                TextField("显示名称（默认使用网页标题或域名）", text: Binding(
-                                    get: { urlForm.displayName },
-                                    set: { newValue in
-                                        urlForm.updateDisplayName(newValue)
-                                    }
-                                ))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 13))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(Color.black.opacity(0.04))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
-                                )
-
-                                HStack(spacing: 6) {
-                                    Button {
-                                        triggerMetadataFetchIfNeeded(force: true)
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            if urlForm.isFetchingMetadata {
-                                                ProgressView()
-                                                    .controlSize(.mini)
-                                            } else {
-                                                Image(systemName: "arrow.clockwise")
-                                                    .font(.system(size: 10.5))
-                                            }
-                                            Text(urlForm.isFetchingMetadata ? "正在获取…" : "重新获取图标")
-                                                .font(.system(size: 11.5, weight: .medium))
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-                                    .foregroundStyle(canFetchWebMetadata ? HTMLSpecs.accentBlue : Color.black.opacity(0.30))
-                                    .disabled(!canFetchWebMetadata || urlForm.isFetchingMetadata)
-
-                                    Spacer()
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Preferred Browser
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("打开方式")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.black.opacity(0.75))
-
-                        Menu {
-                            Button {
-                                selectedBrowserPath = ""
-                            } label: {
-                                if selectedBrowserPath.isEmpty {
-                                    Label("系统默认浏览器", systemImage: "checkmark")
-                                } else {
-                                    Text("系统默认浏览器")
-                                }
-                            }
-                            if !availableBrowserOptions.isEmpty {
-                                Divider()
-                            }
-                            ForEach(availableBrowserOptions, id: \.path) { browser in
-                                let exists = FileManager.default.fileExists(atPath: browser.path)
-                                let title = exists ? browser.displayName : "\(browser.displayName)（未找到）"
-                                Button {
-                                    selectedBrowserPath = browser.path
-                                } label: {
-                                    if selectedBrowserPath == browser.path {
-                                        Label(title, systemImage: "checkmark")
-                                    } else {
-                                        Text(title)
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text(selectedBrowserDisplayTitle)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(HTMLSpecs.textColor)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                Spacer()
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(Color.black.opacity(0.45))
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.black.opacity(0.04))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .menuStyle(.button)
-                        .menuIndicator(.hidden)
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(20)
+                WebURLFormView(draft: $urlDraft,
+                               installedBrowsers: installedBrowsers,
+                               iconProvider: iconProvider,
+                               metadataFetcher: metadataFetcher,
+                               previewFavicon: $previewFavicon,
+                               fetchTask: $fetchTask,
+                               isURLFieldFocused: $isURLFieldFocused)
+                    .padding(20)
             }
 
             Rectangle()
@@ -683,7 +476,7 @@ struct QuickAppPickerView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
-                .disabled(resolvedNormalizedURL == nil)
+                .disabled(urlDraft.form.resolvedNormalizedURL == nil)
             }
             .padding(.horizontal, Self.footerHorizontalPadding)
             .frame(height: Self.footerHeight)
@@ -691,80 +484,8 @@ struct QuickAppPickerView: View {
         }
     }
 
-    private var urlBorderColor: Color {
-        let trimmed = urlForm.urlInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return Color.black.opacity(0.10) }
-        switch urlValidation {
-        case .valid: return Color.black.opacity(0.14)
-        case .invalid: return Color.red.opacity(0.65)
-        }
-    }
-
-    @ViewBuilder
-    private var urlValidationCaption: some View {
-        let trimmed = urlForm.urlInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            Text("支持裸域名自动补全（如 github.com）、https:// 及自定义应用链接")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.black.opacity(0.45))
-        } else {
-            switch urlValidation {
-            case .valid(let normalized, let isWebPage):
-                if isWebPage && normalized != trimmed {
-                    Text("将保存为：\(normalized)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.black.opacity(0.50))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                } else {
-                    Text(isWebPage ? "网页地址格式有效" : "应用链接格式有效")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color(red: 16/255, green: 145/255, blue: 95/255))
-                }
-            case .invalid(let message):
-                Text(message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.red)
-            }
-        }
-    }
-
-    private var canFetchWebMetadata: Bool {
-        urlForm.isWebPage
-    }
-
-    private func triggerMetadataFetchIfNeeded(force: Bool) {
-        if !force,
-           let normalized = urlForm.resolvedNormalizedURL,
-           urlForm.cachedIconOwnerURL == normalized,
-           previewFavicon != nil {
-            return
-        }
-        guard let request = urlForm.beginMetadataFetch(force: force) else {
-            return
-        }
-        fetchTask?.cancel()
-        let generation = request.generation
-        let requestedNormalizedURL = request.normalizedURL
-        fetchTask = metadataFetcher.fetch(for: requestedNormalizedURL) { completedURL, metadata in
-            guard completedURL == requestedNormalizedURL else { return }
-            guard let metadata, metadata.requestedURL == requestedNormalizedURL else {
-                self.urlForm.finishFailedFetch(generation: generation, requestedURL: requestedNormalizedURL)
-                return
-            }
-            let applied = self.urlForm.applyFetchedMetadata(generation: generation,
-                                                            requestedURL: requestedNormalizedURL,
-                                                            title: metadata.title,
-                                                            cachedIconFileName: metadata.cachedIconFileName)
-            guard applied else { return }
-            if let fileName = metadata.cachedIconFileName {
-                self.previewFavicon = metadata.previewImage ?? self.iconProvider.cachedFavicon(fileName: fileName)
-            }
-        }
-    }
-
     private func saveWebURL() {
-        guard let ref = urlForm.buildReference(preferredBrowser: selectedBrowserReference) else {
+        guard let ref = urlDraft.buildReference(installedBrowsers: installedBrowsers) else {
             return
         }
         fetchTask?.cancel()
@@ -1032,7 +753,8 @@ struct QuickAppPickerView: View {
     }
 
     private func loadInstalledBrowsers() {
-        guard installedBrowsers.isEmpty else { return }
+        guard !hasRequestedInstalledBrowsers && installedBrowsers.isEmpty else { return }
+        hasRequestedInstalledBrowsers = true
         DispatchQueue.global(qos: .userInitiated).async {
             let browsers = Launcher.installedBrowsers()
             DispatchQueue.main.async {

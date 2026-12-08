@@ -163,6 +163,28 @@ public struct WebURLFormState: Sendable, Equatable {
         activeFetchURL = nil
     }
 
+    /// Resets the form back to an empty state or a new initial reference while advancing
+    /// the fetch generation token so any earlier in-flight completions are guaranteed to be ignored.
+    public mutating func reset(initialReference: WebURLReference? = nil) {
+        activeFetchGeneration &+= 1
+        isFetchingMetadata = false
+        activeFetchURL = nil
+        let fresh = WebURLFormState(initialReference: initialReference)
+        self.urlInput = fresh.urlInput
+        self.displayName = fresh.displayName
+        self.hasEditedDisplayName = fresh.hasEditedDisplayName
+        self.cachedIconFileName = fresh.cachedIconFileName
+        self.cachedIconOwnerURL = fresh.cachedIconOwnerURL
+    }
+
+    /// Cancels any active fetch tracking without modifying the current URL or display name.
+    public mutating func cancelActiveFetch() {
+        guard isFetchingMetadata || activeFetchURL != nil else { return }
+        activeFetchGeneration &+= 1
+        isFetchingMetadata = false
+        activeFetchURL = nil
+    }
+
     /// Builds the `WebURLReference` for persistence, guaranteeing that `cachedIconFileName`
     /// is only persisted when `cachedIconOwnerURL` matches the validated normalized URL.
     public func buildReference(preferredBrowser: AppReference?) -> WebURLReference? {
