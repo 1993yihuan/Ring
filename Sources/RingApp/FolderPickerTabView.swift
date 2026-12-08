@@ -24,7 +24,8 @@ private enum FolderAddKind: String, CaseIterable, Identifiable {
     case app
     case webURL
     case file
-    case lockScreen
+    case shortcut
+    case systemAction
 
     var id: String { rawValue }
 
@@ -33,7 +34,8 @@ private enum FolderAddKind: String, CaseIterable, Identifiable {
         case .app: return "应用"
         case .webURL: return "网址"
         case .file: return "文件"
-        case .lockScreen: return "锁屏"
+        case .shortcut: return "快捷指令"
+        case .systemAction: return "系统"
         }
     }
 }
@@ -46,6 +48,12 @@ struct FolderPickerTabView: View {
     let allCandidates: [QuickAppCandidate]
     let installedBrowsers: [AppReference]
     let onNeedInstalledBrowsers: () -> Void
+    let shortcutCandidates: [AppleShortcutCandidate]
+    let isLoadingShortcuts: Bool
+    let hasLoadedShortcuts: Bool
+    let shortcutScanError: String?
+    let onNeedShortcuts: () -> Void
+    let onRefreshShortcuts: () -> Void
     @Binding var folderID: UUID
     @Binding var folderName: String
     @Binding var folderItems: [FolderItem]
@@ -55,6 +63,9 @@ struct FolderPickerTabView: View {
     @State private var addKind: FolderAddKind = .app
     @State private var appSearchText: String = ""
     @State private var editAppSearchText: String = ""
+    @State private var addShortcutDraft = ShortcutDraft()
+    @State private var addShortcutSearchText: String = ""
+    @State private var editShortcutSearchText: String = ""
     @State private var addWebDraft = WebURLDraft()
     @State private var addWebPreviewFavicon: NSImage?
     @State private var addWebFetchTask: Task<Void, Never>?
@@ -99,6 +110,7 @@ struct FolderPickerTabView: View {
                             FolderItemEditSectionView(editingItem: editingItem,
                                                       editor: $editor,
                                                       editAppSearchText: $editAppSearchText,
+                                                      editShortcutSearchText: $editShortcutSearchText,
                                                       editWebPreviewFavicon: $editWebPreviewFavicon,
                                                       editWebFetchTask: $editWebFetchTask,
                                                       isEditURLFieldFocused: $isEditURLFieldFocused,
@@ -106,10 +118,16 @@ struct FolderPickerTabView: View {
                                                       metadataFetcher: metadataFetcher,
                                                       allCandidates: allCandidates,
                                                       installedBrowsers: installedBrowsers,
+                                                      shortcutCandidates: shortcutCandidates,
+                                                      isLoadingShortcuts: isLoadingShortcuts,
+                                                      hasLoadedShortcuts: hasLoadedShortcuts,
+                                                      shortcutScanError: shortcutScanError,
+                                                      onRefreshShortcuts: onRefreshShortcuts,
                                                       onCancelEdit: { cancelEditing() },
                                                       onReplaceApp: { replaceEditingApp($0) },
                                                       onSaveFile: { saveEditedFileItem() },
                                                       onSaveWebURL: { saveEditedWebItem() },
+                                                      onSaveShortcut: { saveEditedShortcutItem() },
                                                       onClearError: { errorMessage = nil })
                                 .id(Self.editSectionAnchorID)
                         } else {
@@ -128,6 +146,8 @@ struct FolderPickerTabView: View {
         .onAppear {
             if addKind == .webURL {
                 onNeedInstalledBrowsers()
+            } else if addKind == .shortcut {
+                onNeedShortcuts()
             }
         }
         .onChange(of: addKind) { newKind in
@@ -138,6 +158,9 @@ struct FolderPickerTabView: View {
                 addWebFetchTask?.cancel()
                 addWebFetchTask = nil
                 addWebDraft.form.cancelActiveFetch()
+            }
+            if newKind == .shortcut {
+                onNeedShortcuts()
             }
         }
         .onDisappear {
@@ -410,7 +433,7 @@ struct FolderPickerTabView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 260)
+                .frame(maxWidth: .infinity)
             }
 
             if !canAddMoreItems {
@@ -437,8 +460,10 @@ struct FolderPickerTabView: View {
                     inlineWebAdder
                 case .file:
                     inlineFileAdder
-                case .lockScreen:
-                    inlineLockScreenAdder
+                case .shortcut:
+                    inlineShortcutAdder
+                case .systemAction:
+                    inlineSystemActionAdder
                 }
             }
         }
@@ -495,21 +520,40 @@ struct FolderPickerTabView: View {
         .buttonStyle(.plain)
     }
 
-    private var inlineLockScreenAdder: some View {
-        Button {
-            appendItem(.systemAction(.lockScreen))
-        } label: {
-            Label("添加「锁屏」动作", systemImage: "lock.fill")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(HTMLSpecs.accentBlue)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(HTMLSpecs.accentBlue.opacity(0.10))
-                )
-        }
-        .buttonStyle(.plain)
+    private var inlineShortcutAdder: some View {
+        AppleShortcutPickerView(draft: $addShortcutDraft,
+                                searchText: $addShortcutSearchText,
+                                candidates: shortcutCandidates,
+                                isLoading: isLoadingShortcuts,
+                                hasLoaded: hasLoadedShortcuts,
+                                scanError: shortcutScanError,
+                                iconProvider: iconProvider,
+                                compact: true,
+                                saveButtonTitle: "添加",
+                                onRefresh: onRefreshShortcuts,
+                                onCommit: { ref in
+                                    appendItem(.shortcut(ref))
+                                    addShortcutDraft.reset()
+                                    addShortcutSearchText = ""
+                                })
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.black.opacity(0.025))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
+            )
+    }
+
+    private var inlineSystemActionAdder: some View {
+        SystemActionGridView(iconProvider: iconProvider,
+                             selectedKind: nil,
+                             compact: true,
+                             onSelect: { kind in
+                                 appendItem(.systemAction(kind))
+                             })
     }
 
     private var footerBar: some View {
@@ -563,8 +607,13 @@ struct FolderPickerTabView: View {
         cancelAllWebFetches()
         addWebDraft.form.cancelActiveFetch()
         editAppSearchText = ""
+        editShortcutSearchText = ""
 
         guard editor.beginEditing(item: item) else { return }
+
+        if case .shortcut = editor.session {
+            onNeedShortcuts()
+        }
 
         if case .webURL(_, let draft) = editor.session {
             onNeedInstalledBrowsers()
@@ -595,6 +644,7 @@ struct FolderPickerTabView: View {
         cancelEditWebFetch()
         editor.cancelEditing()
         editAppSearchText = ""
+        editShortcutSearchText = ""
         errorMessage = nil
     }
 
@@ -617,6 +667,16 @@ struct FolderPickerTabView: View {
         cancelEditWebFetch()
         switch editor.saveWebURLEdit(installedBrowsers: installedBrowsers, to: &folderItems) {
         case .success:
+            errorMessage = nil
+        case .failure(let error):
+            errorMessage = error.message
+        }
+    }
+
+    private func saveEditedShortcutItem() {
+        switch editor.saveShortcutEdit(to: &folderItems) {
+        case .success:
+            editShortcutSearchText = ""
             errorMessage = nil
         case .failure(let error):
             errorMessage = error.message
@@ -682,7 +742,8 @@ struct FolderPickerTabView: View {
         case .app: return "应用"
         case .webURL: return "网址"
         case .file(let file): return file.isDirectory ? "目录" : "文件"
-        case .systemAction: return "快捷"
+        case .systemAction: return "系统"
+        case .shortcut: return "指令"
         }
     }
 }

@@ -184,6 +184,7 @@ struct FolderItemEditSectionView: View {
     let editingItem: FolderItem
     @Binding var editor: FolderItemEditorState
     @Binding var editAppSearchText: String
+    @Binding var editShortcutSearchText: String
     @Binding var editWebPreviewFavicon: NSImage?
     @Binding var editWebFetchTask: Task<Void, Never>?
     var isEditURLFieldFocused: FocusState<Bool>.Binding
@@ -191,11 +192,33 @@ struct FolderItemEditSectionView: View {
     let metadataFetcher: WebMetadataFetcher
     let allCandidates: [QuickAppCandidate]
     let installedBrowsers: [AppReference]
+    let shortcutCandidates: [AppleShortcutCandidate]
+    let isLoadingShortcuts: Bool
+    let hasLoadedShortcuts: Bool
+    let shortcutScanError: String?
+    let onRefreshShortcuts: () -> Void
     let onCancelEdit: () -> Void
     let onReplaceApp: (AppReference) -> Void
     let onSaveFile: () -> Void
     let onSaveWebURL: () -> Void
+    let onSaveShortcut: () -> Void
     let onClearError: () -> Void
+
+    private var editShortcutDraftBinding: Binding<ShortcutDraft> {
+        Binding(
+            get: {
+                if case .shortcut(_, let draft) = editor.session {
+                    return draft
+                }
+                return ShortcutDraft()
+            },
+            set: { newDraft in
+                guard case .shortcut(let itemID, _) = editor.session else { return }
+                onClearError()
+                editor.session = .shortcut(itemID: itemID, draft: newDraft)
+            }
+        )
+    }
 
     private var editWebDraftBinding: Binding<WebURLDraft> {
         Binding(
@@ -307,6 +330,43 @@ struct FolderItemEditSectionView: View {
                     .padding(10)
                     .background(editContainerBackground)
                     .overlay(editContainerBorder)
+
+            case .shortcut(let itemID, _):
+                VStack(alignment: .leading, spacing: 10) {
+                    AppleShortcutPickerView(draft: editShortcutDraftBinding,
+                                            searchText: $editShortcutSearchText,
+                                            candidates: shortcutCandidates,
+                                            isLoading: isLoadingShortcuts,
+                                            hasLoaded: hasLoadedShortcuts,
+                                            scanError: shortcutScanError,
+                                            iconProvider: iconProvider,
+                                            compact: true,
+                                            saveButtonTitle: nil,
+                                            onRefresh: onRefreshShortcuts,
+                                            onCommit: { _ in
+                                                onSaveShortcut()
+                                            })
+                        .id(itemID)
+
+                    HStack(spacing: 8) {
+                        Spacer()
+                        Button("取消编辑") {
+                            onCancelEdit()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button("保存修改") {
+                            onSaveShortcut()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(!editShortcutDraftBinding.wrappedValue.isValid)
+                    }
+                }
+                .padding(12)
+                .background(editContainerBackground)
+                .overlay(editContainerBorder)
 
             case .none:
                 EmptyView()

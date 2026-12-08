@@ -65,7 +65,7 @@ struct SlotRingPreview: View {
 
     private func primaryButtonTitle(for action: SlotAction) -> String {
         switch action {
-        case .webURL, .file, .folder:
+        case .webURL, .file, .folder, .shortcut:
             return "编辑"
         case .app, .systemAction:
             return "更换"

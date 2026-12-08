@@ -1,0 +1,429 @@
+import AppKit
+import RingCore
+import SwiftUI
+
+/// Shared Apple Shortcuts picker used by the top-level "快捷功能" tab,
+/// the "文件夹" child-item builder, and the folder in-place item editor.
+struct AppleShortcutPickerView: View {
+    @Binding var draft: ShortcutDraft
+    @Binding var searchText: String
+    let candidates: [AppleShortcutCandidate]
+    let isLoading: Bool
+    let hasLoaded: Bool
+    let scanError: String?
+    let iconProvider: SlotIconProvider
+    var compact: Bool = false
+    var saveButtonTitle: String? = "保存"
+    let onRefresh: () -> Void
+    let onCommit: (ShortcutReference) -> Void
+
+    @State private var hoveredCandidateID: String?
+
+    private var filteredCandidates: [AppleShortcutCandidate] {
+        AppleShortcutFilter.filter(candidates, query: searchText)
+    }
+
+    private var isDraftMissingOnMac: Bool {
+        hasLoaded && !isLoading && scanError == nil && draft.isValid && draft.isMissingFromInstalled(candidates)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : 10) {
+            searchHeader
+
+            if isDraftMissingOnMac {
+                missingBadgeBanner
+            }
+
+            candidateListArea
+
+            if draft.isValid {
+                displayNameRow
+            }
+        }
+    }
+
+    private var searchHeader: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.black.opacity(0.4))
+
+            TextField(
+                "搜索本机快捷指令...",
+                text: $searchText,
+                prompt: Text("搜索本机快捷指令...").foregroundColor(Color.black.opacity(0.35))
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 12))
+            .foregroundColor(HTMLSpecs.textColor)
+
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.black.opacity(0.35))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !candidates.isEmpty {
+                Text("共 \(filteredCandidates.count) 项")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.black.opacity(0.40))
+            }
+
+            Button {
+                onRefresh()
+            } label: {
+                HStack(spacing: 3) {
+                    if isLoading {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    Text("刷新")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(HTMLSpecs.accentBlue)
+            }
+            .buttonStyle(.plain)
+            .disabled(isLoading)
+            .help("重新扫描本机「快捷指令」列表")
+        }
+        .padding(.horizontal, 9)
+        .frame(height: compact ? 28 : 30)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.white)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
+        )
+    }
+
+    private var missingBadgeBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.orange)
+
+            Text(draft.trimmedShortcutName)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(HTMLSpecs.textColor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Text("未在本机找到")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.orange)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule()
+                        .fill(Color.orange.opacity(0.14))
+                )
+
+            Spacer(minLength: 4)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.orange.opacity(0.08))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.28), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var candidateListArea: some View {
+        if isLoading && candidates.isEmpty {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在读取本机快捷指令…")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.black.opacity(0.50))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: compact ? 84 : 104)
+            .background(emptyBoxBackground)
+        } else if let scanError, candidates.isEmpty {
+            VStack(spacing: 6) {
+                Text(scanError)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.red)
+                    .multilineTextAlignment(.center)
+                Button("重试") {
+                    onRefresh()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 10)
+            .background(emptyBoxBackground)
+        } else if candidates.isEmpty {
+            VStack(spacing: 6) {
+                Text("本机暂无可用快捷指令")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.black.opacity(0.60))
+                Text("可先在系统「快捷指令」App 中创建或启用指令，再点此刷新")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.black.opacity(0.45))
+                Button("打开快捷指令") {
+                    openShortcutsApp()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .padding(.top, 2)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 10)
+            .background(emptyBoxBackground)
+        } else if filteredCandidates.isEmpty {
+            Text("未找到匹配“\(searchText)”的快捷指令")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.black.opacity(0.45))
+                .frame(maxWidth: .infinity)
+                .frame(height: compact ? 76 : 92)
+                .background(emptyBoxBackground)
+        } else {
+            let listHeight: CGFloat = compact ? 112 : 132
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(spacing: 4) {
+                    ForEach(filteredCandidates) { candidate in
+                        candidateRow(candidate)
+                    }
+                }
+                .padding(4)
+            }
+            .frame(height: min(listHeight, CGFloat(filteredCandidates.count) * 32 + 8))
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+            )
+        }
+    }
+
+    private func candidateRow(_ candidate: AppleShortcutCandidate) -> some View {
+        let isSelected = draft.matches(candidate: candidate)
+        let isHovered = hoveredCandidateID == candidate.id
+        return Button {
+            draft.selectCandidate(candidate)
+        } label: {
+            HStack(spacing: 8) {
+                Image(nsImage: iconProvider.shortcutIcon(size: CGSize(width: 18, height: 18)))
+                    .resizable()
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+
+                Text(candidate.name)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(HTMLSpecs.textColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer()
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(HTMLSpecs.accentBlue)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? HTMLSpecs.accentBlue.opacity(0.11)
+                            : (isHovered ? Color.black.opacity(0.045) : Color.clear)
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside {
+                hoveredCandidateID = candidate.id
+            } else if hoveredCandidateID == candidate.id {
+                hoveredCandidateID = nil
+            }
+        }
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded {
+                draft.selectCandidate(candidate)
+                commitCurrentDraft()
+            }
+        )
+    }
+
+    private var displayNameRow: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("显示名称")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.black.opacity(0.65))
+
+            HStack(spacing: 8) {
+                TextField(
+                    "输入在圆环上显示的名称",
+                    text: Binding(
+                        get: { draft.displayName },
+                        set: { draft.updateDisplayName($0) }
+                    ),
+                    prompt: Text("输入在圆环上显示的名称").foregroundColor(Color.black.opacity(0.35))
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundColor(HTMLSpecs.textColor)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.white)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
+                )
+                .onSubmit {
+                    commitCurrentDraft()
+                }
+
+                if let saveButtonTitle {
+                    Button(saveButtonTitle) {
+                        commitCurrentDraft()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(!draft.isValid)
+                }
+            }
+        }
+    }
+
+    private var emptyBoxBackground: some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color.white.opacity(0.7))
+    }
+
+    private func commitCurrentDraft() {
+        guard let ref = draft.buildReference() else { return }
+        onCommit(ref)
+    }
+
+    private func openShortcutsApp() {
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.shortcuts") {
+            NSWorkspace.shared.open(appURL)
+            return
+        }
+        let fallbackURL = URL(fileURLWithPath: "/System/Applications/Shortcuts.app")
+        if FileManager.default.fileExists(atPath: fallbackURL.path) {
+            NSWorkspace.shared.open(fallbackURL)
+        }
+    }
+}
+
+/// Compact 2-column grid displaying all 6 permission-free macOS system actions.
+struct SystemActionGridView: View {
+    let iconProvider: SlotIconProvider
+    let selectedKind: SystemActionKind?
+    var compact: Bool = false
+    let onSelect: (SystemActionKind) -> Void
+
+    @State private var hoveredKind: SystemActionKind?
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(SystemActionKind.allCases, id: \.self) { kind in
+                let isSelected = (selectedKind == kind)
+                let isHovered = (hoveredKind == kind)
+                Button {
+                    onSelect(kind)
+                } label: {
+                    HStack(spacing: compact ? 8 : 10) {
+                        let iconSide: CGFloat = compact ? 28 : 34
+                        Image(nsImage: iconProvider.systemActionIcon(for: kind, size: CGSize(width: iconSide, height: iconSide)))
+                            .resizable()
+                            .frame(width: iconSide, height: iconSide)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(kind.defaultDisplayName)
+                                .font(.system(size: compact ? 12 : 12.5, weight: .semibold))
+                                .foregroundStyle(HTMLSpecs.textColor)
+                                .lineLimit(1)
+
+                            Text(kind.subtitle)
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color.black.opacity(0.50))
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 2)
+
+                        Text(isSelected ? "已选" : (compact ? "添加" : "选用"))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(isSelected ? .white : HTMLSpecs.accentBlue)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule()
+                                    .fill(isSelected ? HTMLSpecs.accentBlue : HTMLSpecs.accentBlue.opacity(0.10))
+                            )
+                    }
+                    .padding(.horizontal, compact ? 9 : 11)
+                    .padding(.vertical, compact ? 8 : 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(
+                                isSelected
+                                    ? HTMLSpecs.accentBlue.opacity(isHovered ? 0.09 : 0.06)
+                                    : Color.black.opacity(isHovered ? 0.055 : 0.035)
+                            )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(
+                                isSelected
+                                    ? HTMLSpecs.accentBlue.opacity(0.45)
+                                    : Color.black.opacity(isHovered ? 0.13 : 0.07),
+                                lineWidth: 1
+                            )
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside {
+                        hoveredKind = kind
+                    } else if hoveredKind == kind {
+                        hoveredKind = nil
+                    }
+                }
+            }
+        }
+    }
+}

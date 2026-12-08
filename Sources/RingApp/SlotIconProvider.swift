@@ -75,7 +75,10 @@ final class SlotIconProvider {
         let actions = slots.compactMap(\.action)
         prewarmQueue.async { [weak self] in
             guard let self else { return }
-            _ = self.lockScreenIcon(size: size)
+            for kind in SystemActionKind.allCases {
+                _ = self.systemActionIcon(for: kind, size: size)
+            }
+            _ = self.shortcutIcon(size: size)
             _ = self.returnToPreviousAppIcon(size: size)
             for action in actions {
                 _ = self.icon(for: action, size: size)
@@ -106,8 +109,10 @@ final class SlotIconProvider {
             return icon(forFile: file)
         case .webURL(let web):
             return icon(forWebURL: web, size: size)
-        case .systemAction(.lockScreen):
-            return lockScreenIcon(size: size)
+        case .systemAction(let kind):
+            return systemActionIcon(for: kind, size: size)
+        case .shortcut:
+            return shortcutIcon(size: size)
         case .folder(let folder):
             return icon(for: folder, size: size)
         }
@@ -321,8 +326,70 @@ final class SlotIconProvider {
     }
 
     func lockScreenIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
+        systemActionIcon(for: .lockScreen, size: size)
+    }
+
+    func systemActionIcon(for kind: SystemActionKind, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
-        let key = "badge:lock:\(Int(side.rounded()))" as NSString
+        let key = "badge:sys:\(kind.rawValue):\(Int(side.rounded()))" as NSString
+        cacheLock.lock()
+        if let cached = generatedIconCache.object(forKey: key) {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let style: (symbol: String, top: NSColor, bottom: NSColor, borderAlpha: CGFloat, ratio: CGFloat) = switch kind {
+        case .lockScreen:
+            ("lock.fill",
+             NSColor(srgbRed: 0.23, green: 0.28, blue: 0.36, alpha: 1.0),
+             NSColor(srgbRed: 0.13, green: 0.16, blue: 0.22, alpha: 1.0),
+             0.18, 0.42)
+        case .screenshotArea:
+            ("viewfinder",
+             NSColor(srgbRed: 0.16, green: 0.62, blue: 0.96, alpha: 1.0),
+             NSColor(srgbRed: 0.05, green: 0.43, blue: 0.85, alpha: 1.0),
+             0.22, 0.44)
+        case .toggleAppearance:
+            ("circle.lefthalf.filled",
+             NSColor(srgbRed: 0.39, green: 0.36, blue: 0.82, alpha: 1.0),
+             NSColor(srgbRed: 0.21, green: 0.19, blue: 0.52, alpha: 1.0),
+             0.20, 0.44)
+        case .toggleMute:
+            ("speaker.slash.fill",
+             NSColor(srgbRed: 0.95, green: 0.44, blue: 0.27, alpha: 1.0),
+             NSColor(srgbRed: 0.78, green: 0.23, blue: 0.17, alpha: 1.0),
+             0.20, 0.42)
+        case .displaySleep:
+            ("display",
+             NSColor(srgbRed: 0.14, green: 0.56, blue: 0.56, alpha: 1.0),
+             NSColor(srgbRed: 0.07, green: 0.36, blue: 0.39, alpha: 1.0),
+             0.20, 0.42)
+        case .sleep:
+            ("moon.zzz.fill",
+             NSColor(srgbRed: 0.30, green: 0.35, blue: 0.72, alpha: 1.0),
+             NSColor(srgbRed: 0.14, green: 0.17, blue: 0.44, alpha: 1.0),
+             0.20, 0.42)
+        }
+
+        let image = badgeSymbolIcon(
+            symbolName: style.symbol,
+            accessibilityDescription: kind.defaultDisplayName,
+            topColor: style.top,
+            bottomColor: style.bottom,
+            borderAlpha: style.borderAlpha,
+            pointSizeRatio: style.ratio,
+            size: size
+        )
+        cacheLock.lock()
+        generatedIconCache.setObject(image, forKey: key)
+        cacheLock.unlock()
+        return image
+    }
+
+    func shortcutIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
+        let side = max(min(size.width, size.height), 16)
+        let key = "badge:shortcut:\(Int(side.rounded()))" as NSString
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
             cacheLock.unlock()
@@ -331,12 +398,12 @@ final class SlotIconProvider {
         cacheLock.unlock()
 
         let image = badgeSymbolIcon(
-            symbolName: "lock.fill",
-            accessibilityDescription: "锁定屏幕",
-            topColor: NSColor(srgbRed: 0.23, green: 0.28, blue: 0.36, alpha: 1.0),
-            bottomColor: NSColor(srgbRed: 0.13, green: 0.16, blue: 0.22, alpha: 1.0),
-            borderAlpha: 0.18,
-            pointSizeRatio: 0.42,
+            symbolName: "square.stack.3d.up.fill",
+            accessibilityDescription: "快捷指令",
+            topColor: NSColor(srgbRed: 0.91, green: 0.27, blue: 0.61, alpha: 1.0),
+            bottomColor: NSColor(srgbRed: 0.43, green: 0.25, blue: 0.86, alpha: 1.0),
+            borderAlpha: 0.22,
+            pointSizeRatio: 0.43,
             size: size
         )
         cacheLock.lock()

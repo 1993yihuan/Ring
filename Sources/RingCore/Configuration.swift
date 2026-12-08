@@ -49,13 +49,86 @@ public struct FileReference: Codable, Sendable, Equatable {
     }
 }
 
+public struct ShortcutReference: Codable, Sendable, Equatable {
+    public var shortcutName: String
+    public var shortcutIdentifier: String?
+    public var displayName: String
+
+    public init(shortcutName: String,
+                shortcutIdentifier: String? = nil,
+                displayName: String? = nil) {
+        let trimmedName = shortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedID = shortcutIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedID = (trimmedID?.isEmpty == false) ? trimmedID : nil
+        let trimmedDisplay = displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.shortcutName = trimmedName
+        self.shortcutIdentifier = normalizedID
+        self.displayName = trimmedDisplay.isEmpty ? trimmedName : trimmedDisplay
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case shortcutName
+        case shortcutIdentifier
+        case displayName
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try container.decode(String.self, forKey: .shortcutName)
+        let identifier = try container.decodeIfPresent(String.self, forKey: .shortcutIdentifier)
+        let display = try container.decodeIfPresent(String.self, forKey: .displayName)
+        self.init(shortcutName: name, shortcutIdentifier: identifier, displayName: display)
+    }
+}
+
 public enum SystemActionKind: String, Codable, Sendable, Equatable, CaseIterable {
     case lockScreen
+    case screenshotArea
+    case toggleAppearance
+    case toggleMute
+    case displaySleep
+    case sleep
 
     public var defaultDisplayName: String {
         switch self {
         case .lockScreen:
             return "锁定屏幕"
+        case .screenshotArea:
+            return "区域截图"
+        case .toggleAppearance:
+            return "切换深浅色"
+        case .toggleMute:
+            return "静音切换"
+        case .displaySleep:
+            return "关闭显示器"
+        case .sleep:
+            return "系统休眠"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .lockScreen:
+            return "松手即锁屏，无需辅助功能或输入监控权限"
+        case .screenshotArea:
+            return "框选区域截图到剪贴板，Esc 可取消"
+        case .toggleAppearance:
+            return "在浅色与深色外观间快速切换，无需授权"
+        case .toggleMute:
+            return "切换系统默认输出静音状态"
+        case .displaySleep:
+            return "立即熄屏待机，唤醒后可恢复"
+        case .sleep:
+            return "让 Mac 立即进入系统睡眠"
+        }
+    }
+
+    public var requiresPreLaunchTriggerReset: Bool {
+        switch self {
+        case .lockScreen, .displaySleep, .sleep:
+            return true
+        case .screenshotArea, .toggleAppearance, .toggleMute:
+            return false
         }
     }
 }
@@ -65,6 +138,7 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
     case webURL(WebURLReference)
     case file(FileReference)
     case systemAction(SystemActionKind)
+    case shortcut(ShortcutReference)
 
     public var displayName: String {
         switch self {
@@ -76,6 +150,8 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
             return reference.displayName
         case .systemAction(let kind):
             return kind.defaultDisplayName
+        case .shortcut(let reference):
+            return reference.displayName
         }
     }
 
@@ -89,6 +165,8 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
             return .file(reference)
         case .systemAction(let kind):
             return .systemAction(kind)
+        case .shortcut(let reference):
+            return .shortcut(reference)
         }
     }
 
@@ -102,6 +180,8 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
             self = .file(reference)
         case .systemAction(let kind):
             self = .systemAction(kind)
+        case .shortcut(let reference):
+            self = .shortcut(reference)
         case .folder:
             return nil
         }
@@ -113,6 +193,7 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
         case webURL
         case file
         case systemAction
+        case shortcut
     }
 
     private enum ActionType: String, Codable {
@@ -120,6 +201,7 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
         case webURL
         case file
         case systemAction
+        case shortcut
     }
 
     public init(from decoder: Decoder) throws {
@@ -134,6 +216,8 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
             self = .file(try container.decode(FileReference.self, forKey: .file))
         case .systemAction:
             self = .systemAction(try container.decode(SystemActionKind.self, forKey: .systemAction))
+        case .shortcut:
+            self = .shortcut(try container.decode(ShortcutReference.self, forKey: .shortcut))
         }
     }
 
@@ -152,6 +236,9 @@ public enum LeafSlotAction: Codable, Sendable, Equatable {
         case .systemAction(let kind):
             try container.encode(ActionType.systemAction, forKey: .type)
             try container.encode(kind, forKey: .systemAction)
+        case .shortcut(let reference):
+            try container.encode(ActionType.shortcut, forKey: .type)
+            try container.encode(reference, forKey: .shortcut)
         }
     }
 }
@@ -235,6 +322,7 @@ public enum SlotAction: Codable, Sendable, Equatable {
     case webURL(WebURLReference)
     case file(FileReference)
     case systemAction(SystemActionKind)
+    case shortcut(ShortcutReference)
     case folder(SlotFolder)
 
     public var displayName: String {
@@ -247,6 +335,8 @@ public enum SlotAction: Codable, Sendable, Equatable {
             return reference.displayName
         case .systemAction(let kind):
             return kind.defaultDisplayName
+        case .shortcut(let reference):
+            return reference.displayName
         case .folder(let folder):
             return folder.displayName
         }
@@ -258,6 +348,7 @@ public enum SlotAction: Codable, Sendable, Equatable {
         case webURL
         case file
         case systemAction
+        case shortcut
         case folder
     }
 
@@ -266,6 +357,7 @@ public enum SlotAction: Codable, Sendable, Equatable {
         case webURL
         case file
         case systemAction
+        case shortcut
         case folder
     }
 
@@ -281,6 +373,8 @@ public enum SlotAction: Codable, Sendable, Equatable {
             self = .file(try container.decode(FileReference.self, forKey: .file))
         case .systemAction:
             self = .systemAction(try container.decode(SystemActionKind.self, forKey: .systemAction))
+        case .shortcut:
+            self = .shortcut(try container.decode(ShortcutReference.self, forKey: .shortcut))
         case .folder:
             self = .folder(try container.decode(SlotFolder.self, forKey: .folder))
         }
@@ -301,6 +395,9 @@ public enum SlotAction: Codable, Sendable, Equatable {
         case .systemAction(let kind):
             try container.encode(ActionType.systemAction, forKey: .type)
             try container.encode(kind, forKey: .systemAction)
+        case .shortcut(let reference):
+            try container.encode(ActionType.shortcut, forKey: .type)
+            try container.encode(reference, forKey: .shortcut)
         case .folder(let folder):
             try container.encode(ActionType.folder, forKey: .type)
             try container.encode(folder, forKey: .folder)
@@ -542,6 +639,13 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
             }
         case .systemAction:
             break
+        case .shortcut(let shortcut):
+            if shortcut.shortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw ConfigurationError.invalidReference("快捷指令名称为空")
+            }
+            if shortcut.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw ConfigurationError.invalidReference("快捷指令显示名称为空")
+            }
         }
     }
 

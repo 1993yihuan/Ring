@@ -39,14 +39,18 @@ struct QuickAppPickerView: View {
     @State private var installedBrowsers: [AppReference] = []
     @State private var hasRequestedInstalledBrowsers: Bool = false
 
-    // Shortcut (File / Folder / Lock Screen) tab state
+    // Shortcut (Apple Shortcuts / System Actions / File & Folder) tab state
+    @State private var shortcutDraft: ShortcutDraft
+    @State private var shortcutSearchText: String = ""
+    @State private var shortcutCandidates: [AppleShortcutCandidate] = []
+    @State private var isLoadingShortcuts: Bool = false
+    @State private var hasLoadedShortcuts: Bool = false
+    @State private var shortcutScanError: String?
     @State private var selectedFilePath: String = ""
     @State private var selectedFileIsDirectory: Bool = false
     @State private var fileDisplayName: String = ""
     @State private var fileBookmarkData: Data?
     @State private var shortcutError: String?
-    @State private var isChooseFileHovered: Bool = false
-    @State private var isLockScreenHovered: Bool = false
 
     // Folder tab state
     @State private var folderID: UUID = UUID()
@@ -93,25 +97,34 @@ struct QuickAppPickerView: View {
         case .webURL(let web):
             self._selectedTab = State(initialValue: .webURL)
             self._urlDraft = State(initialValue: WebURLDraft(initialReference: web))
+            self._shortcutDraft = State(initialValue: ShortcutDraft())
         case .file(let file):
             self._selectedTab = State(initialValue: .shortcut)
             self._urlDraft = State(initialValue: WebURLDraft())
+            self._shortcutDraft = State(initialValue: ShortcutDraft())
             self._selectedFilePath = State(initialValue: file.path)
             self._selectedFileIsDirectory = State(initialValue: file.isDirectory)
             self._fileDisplayName = State(initialValue: file.displayName)
             self._fileBookmarkData = State(initialValue: file.bookmarkData)
+        case .shortcut(let ref):
+            self._selectedTab = State(initialValue: .shortcut)
+            self._urlDraft = State(initialValue: WebURLDraft())
+            self._shortcutDraft = State(initialValue: ShortcutDraft(initialReference: ref))
         case .systemAction:
             self._selectedTab = State(initialValue: .shortcut)
             self._urlDraft = State(initialValue: WebURLDraft())
+            self._shortcutDraft = State(initialValue: ShortcutDraft())
         case .folder(let folder):
             self._selectedTab = State(initialValue: .folder)
             self._urlDraft = State(initialValue: WebURLDraft())
+            self._shortcutDraft = State(initialValue: ShortcutDraft())
             self._folderID = State(initialValue: folder.id)
             self._folderName = State(initialValue: folder.name)
             self._folderItems = State(initialValue: folder.items)
         case .app, .none:
             self._selectedTab = State(initialValue: .apps)
             self._urlDraft = State(initialValue: WebURLDraft())
+            self._shortcutDraft = State(initialValue: ShortcutDraft())
         }
     }
 
@@ -132,13 +145,37 @@ struct QuickAppPickerView: View {
             case .webURL:
                 webURLTabContent
             case .shortcut:
-                shortcutTabContent
+                ShortcutTabView(iconProvider: iconProvider,
+                                initialAction: target.initialAction,
+                                shortcutCandidates: shortcutCandidates,
+                                isLoadingShortcuts: isLoadingShortcuts,
+                                hasLoadedShortcuts: hasLoadedShortcuts,
+                                shortcutScanError: shortcutScanError,
+                                shortcutDraft: $shortcutDraft,
+                                shortcutSearchText: $shortcutSearchText,
+                                selectedFilePath: $selectedFilePath,
+                                selectedFileIsDirectory: $selectedFileIsDirectory,
+                                fileDisplayName: $fileDisplayName,
+                                fileBookmarkData: $fileBookmarkData,
+                                shortcutError: $shortcutError,
+                                onRefreshShortcuts: { loadShortcutsIfNeeded(force: true) },
+                                onSelectAction: { action in
+                                    removeMonitor()
+                                    onSelectAction(action)
+                                },
+                                onCancel: { closePicker() })
             case .folder:
                 FolderPickerTabView(iconProvider: iconProvider,
                                     metadataFetcher: metadataFetcher,
                                     allCandidates: allCandidates,
                                     installedBrowsers: installedBrowsers,
                                     onNeedInstalledBrowsers: { loadInstalledBrowsers() },
+                                    shortcutCandidates: shortcutCandidates,
+                                    isLoadingShortcuts: isLoadingShortcuts,
+                                    hasLoadedShortcuts: hasLoadedShortcuts,
+                                    shortcutScanError: shortcutScanError,
+                                    onNeedShortcuts: { loadShortcutsIfNeeded() },
+                                    onRefreshShortcuts: { loadShortcutsIfNeeded(force: true) },
                                     folderID: $folderID,
                                     folderName: $folderName,
                                     folderItems: $folderItems,
@@ -163,6 +200,8 @@ struct QuickAppPickerView: View {
             loadCandidates()
             if selectedTab == .webURL {
                 loadInstalledBrowsers()
+            } else if selectedTab == .shortcut {
+                loadShortcutsIfNeeded()
             }
             if let iconFile = urlDraft.form.cachedIconFileName,
                urlDraft.form.cachedIconOwnerURL == urlDraft.form.resolvedNormalizedURL {
@@ -173,6 +212,8 @@ struct QuickAppPickerView: View {
         .onChange(of: selectedTab) { newTab in
             if newTab == .webURL {
                 loadInstalledBrowsers()
+            } else if newTab == .shortcut {
+                loadShortcutsIfNeeded()
             }
             focusActiveFieldForCurrentTab()
         }
@@ -494,245 +535,24 @@ struct QuickAppPickerView: View {
         onSelectAction(.webURL(ref))
     }
 
-    // MARK: - Tab 3: Shortcut (File/Folder & System Actions)
-
-    private var hasSelectedFile: Bool {
-        !selectedFilePath.isEmpty
-    }
-
-    private var isLockScreenSelected: Bool {
-        if case .systemAction(.lockScreen) = target.initialAction {
-            return true
-        }
-        return false
-    }
-
-    private var shortcutTabContent: some View {
-        VStack(spacing: 0) {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    // Section 1: File or Folder
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("打开文件或文件夹")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.black.opacity(0.75))
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 10) {
-                                if hasSelectedFile {
-                                    let previewRef = FileReference(path: selectedFilePath,
-                                                                   displayName: fileDisplayName,
-                                                                   isDirectory: selectedFileIsDirectory,
-                                                                   bookmarkData: fileBookmarkData)
-                                    Image(nsImage: iconProvider.icon(forFile: previewRef))
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 36, height: 36)
-                                } else {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(HTMLSpecs.accentBlue.opacity(0.10))
-                                            .frame(width: 36, height: 36)
-                                        Image(systemName: "folder.badge.plus")
-                                            .font(.system(size: 16, weight: .medium))
-                                            .foregroundStyle(HTMLSpecs.accentBlue)
-                                    }
-                                }
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(hasSelectedFile ? selectedFilePath : "选择常用项目目录、文档或任意文件夹")
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(Color.black.opacity(hasSelectedFile ? 0.70 : 0.50))
-                                        .lineLimit(2)
-                                        .truncationMode(.middle)
-                                }
-
-                                Spacer()
-
-                                Button {
-                                    chooseFileOrFolder()
-                                } label: {
-                                    Text(hasSelectedFile ? "重新选择…" : "选择…")
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundStyle(HTMLSpecs.accentBlue)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            Capsule()
-                                                .fill(HTMLSpecs.accentBlue.opacity(isChooseFileHovered ? 0.16 : 0.10))
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .onHover { isChooseFileHovered = $0 }
-                            }
-
-                            if hasSelectedFile {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("显示名称")
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundStyle(Color.black.opacity(0.65))
-
-                                    HStack(spacing: 8) {
-                                        TextField("输入槽位名称", text: $fileDisplayName)
-                                            .textFieldStyle(.plain)
-                                            .font(.system(size: 12.5))
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 5)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                    .fill(Color.white)
-                                            )
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                    .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
-                                            )
-
-                                        Button("保存") {
-                                            saveFileShortcut()
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                        .controlSize(.small)
-                                        .disabled(fileDisplayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                    }
-                                }
-                            }
-
-                            if let shortcutError {
-                                Text(shortcutError)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.red)
-                            }
-                        }
-                        .padding(14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.black.opacity(0.035))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
-                        )
-                    }
-
-                    // Section 2: System Actions
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("系统快捷动作")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.black.opacity(0.75))
-
-                        Button {
-                            removeMonitor()
-                            onSelectAction(.systemAction(.lockScreen))
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(nsImage: iconProvider.lockScreenIcon(size: CGSize(width: 40, height: 40)))
-                                    .resizable()
-                                    .frame(width: 40, height: 40)
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("锁定屏幕")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(HTMLSpecs.textColor)
-                                    Text("松手即锁屏，无需「辅助功能」或「输入监控」权限")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(Color.black.opacity(0.50))
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-
-                                Spacer()
-
-                                Text(isLockScreenSelected ? "已选" : "选用")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(isLockScreenSelected ? .white : HTMLSpecs.accentBlue)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        Capsule()
-                                            .fill(isLockScreenSelected ? HTMLSpecs.accentBlue : HTMLSpecs.accentBlue.opacity(0.10))
-                                    )
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(
-                                        isLockScreenSelected
-                                            ? HTMLSpecs.accentBlue.opacity(isLockScreenHovered ? 0.08 : 0.05)
-                                            : Color.black.opacity(isLockScreenHovered ? 0.055 : 0.035)
-                                    )
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(
-                                        isLockScreenSelected
-                                            ? HTMLSpecs.accentBlue.opacity(0.45)
-                                            : Color.black.opacity(isLockScreenHovered ? 0.13 : 0.07),
-                                        lineWidth: 1
-                                    )
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { isLockScreenHovered = $0 }
-                    }
-                }
-                .padding(20)
-            }
-
-            Rectangle()
-                .fill(Color.black.opacity(0.07))
-                .frame(height: 1)
-
-            HStack {
-                Text("支持文件夹、文档、应用包（自动转为应用槽位）")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.black.opacity(0.45))
-                Spacer()
-                Button("取消") {
-                    closePicker()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.black.opacity(0.65))
-            }
-            .padding(.horizontal, Self.footerHorizontalPadding)
-            .frame(height: Self.footerHeight)
-            .background(Color.black.opacity(0.015))
-        }
-    }
-
-    private func chooseFileOrFolder() {
-        shortcutError = nil
-        guard let leaf = SlotFilePicker.pickLeafAction() else { return }
-        switch leaf {
-        case .app(let appRef):
-            removeMonitor()
-            onSelectAction(.app(appRef))
-        case .file(let fileRef):
-            selectedFilePath = fileRef.path
-            selectedFileIsDirectory = fileRef.isDirectory
-            fileDisplayName = fileRef.displayName
-            fileBookmarkData = fileRef.bookmarkData
-        case .webURL, .systemAction:
-            break
-        }
-    }
-
-    private func saveFileShortcut() {
-        let trimmed = fileDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !selectedFilePath.isEmpty, !trimmed.isEmpty else {
-            shortcutError = "请先选择文件或文件夹并填写名称"
-            return
-        }
-        let ref = FileReference(path: selectedFilePath,
-                                displayName: trimmed,
-                                isDirectory: selectedFileIsDirectory,
-                                bookmarkData: fileBookmarkData)
-        removeMonitor()
-        onSelectAction(.file(ref))
-    }
-
     // MARK: - Data Loaders
+
+    private func loadShortcutsIfNeeded(force: Bool = false) {
+        guard force || (!isLoadingShortcuts && !hasLoadedShortcuts) else { return }
+        isLoadingShortcuts = true
+        shortcutScanError = nil
+        SystemActionRunner.scanShortcuts { result in
+            self.isLoadingShortcuts = false
+            switch result {
+            case .success(let list):
+                self.shortcutCandidates = list
+                self.hasLoadedShortcuts = true
+                self.shortcutScanError = nil
+            case .failure(let error):
+                self.shortcutScanError = error.message
+            }
+        }
+    }
 
     private func loadCandidates() {
         guard allCandidates.isEmpty else { return }

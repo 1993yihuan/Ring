@@ -827,7 +827,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             launcher.activateRunningApplication(returnTarget, fallbackAction: request.action, completion: completeLaunch)
             return
         }
-        if case .systemAction(.lockScreen) = request.action {
+        if case .systemAction(let kind) = request.action, kind.requiresPreLaunchTriggerReset {
             recognizer.reset()
             foregroundGuard.clearAll()
             syncForegroundGuardRefreshTimer()

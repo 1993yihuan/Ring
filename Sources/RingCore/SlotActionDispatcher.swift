@@ -17,12 +17,23 @@ public protocol ScreenLocking {
     func lockWithDisplaySleepFallback() -> String?
 }
 
+public protocol SystemActionExecuting {
+    func executeSystemAction(_ kind: SystemActionKind, completion: @escaping (String?) -> Void)
+}
+
+public protocol ShortcutLaunching {
+    func runShortcut(_ reference: ShortcutReference, completion: @escaping (String?) -> Void)
+}
+
 public enum SlotActionDispatchError: Error, CustomStringConvertible, Equatable {
     case missingApp(String)
     case invalidURL(String)
     case missingBrowser(String)
     case missingFile(String)
     case lockScreenFailed(String)
+    case systemActionFailed(SystemActionKind, String)
+    case shortcutNotFound(String)
+    case shortcutFailed(String, String)
     case openFailed(String)
 
     public var description: String {
@@ -37,6 +48,12 @@ public enum SlotActionDispatchError: Error, CustomStringConvertible, Equatable {
             return "目标文件或文件夹不存在：\(path)"
         case .lockScreenFailed(let detail):
             return "锁定屏幕失败：\(detail)"
+        case .systemActionFailed(let kind, let detail):
+            return "\(kind.defaultDisplayName)失败：\(detail)"
+        case .shortcutNotFound(let name):
+            return "未找到快捷指令「\(name)」，可能已被删除或重命名。"
+        case .shortcutFailed(let name, let detail):
+            return "快捷指令「\(name)」运行失败：\(detail)"
         case .openFailed(let message):
             return "执行失败：\(message)"
         }
@@ -50,15 +67,21 @@ public final class SlotActionDispatcher {
     private let webURLLauncher: WebURLLaunching
     private let fileLauncher: FileLaunching
     private let screenLocker: ScreenLocking
+    private let systemActionExecutor: SystemActionExecuting
+    private let shortcutLauncher: ShortcutLaunching
 
     public init(appLauncher: AppLaunching,
                 webURLLauncher: WebURLLaunching,
                 fileLauncher: FileLaunching,
-                screenLocker: ScreenLocking) {
+                screenLocker: ScreenLocking,
+                systemActionExecutor: SystemActionExecuting,
+                shortcutLauncher: ShortcutLaunching) {
         self.appLauncher = appLauncher
         self.webURLLauncher = webURLLauncher
         self.fileLauncher = fileLauncher
         self.screenLocker = screenLocker
+        self.systemActionExecutor = systemActionExecutor
+        self.shortcutLauncher = shortcutLauncher
     }
 
     public func open(_ action: SlotAction, completion: @escaping (String?) -> Void) {
@@ -77,6 +100,10 @@ public final class SlotActionDispatcher {
             } else {
                 completion(nil)
             }
+        case .systemAction(let kind):
+            systemActionExecutor.executeSystemAction(kind, completion: completion)
+        case .shortcut(let reference):
+            shortcutLauncher.runShortcut(reference, completion: completion)
         case .folder:
             completion(nil)
         }

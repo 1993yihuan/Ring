@@ -63,6 +63,7 @@ readme_marker_for_slot_action() {
         webURL)       printf '%s' '**网址**' ;;
         file)         printf '%s' '**文件' ;;
         systemAction) printf '%s' '**快捷功能**' ;;
+        shortcut)     printf '%s' '**快捷指令**' ;;
         folder)       printf '%s' '**文件夹**' ;;
         *)            return 1 ;;
     esac

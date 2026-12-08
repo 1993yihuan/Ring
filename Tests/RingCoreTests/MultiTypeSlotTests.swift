@@ -308,10 +308,12 @@ final class MultiTypeSlotTests: XCTestCase {
 
     // MARK: - 5. Launcher Dispatch & Lock Screen Strategy Fallback (Mocked, Never Locks Real Host)
 
-    private final class MockExecutor: AppLaunching, WebURLLaunching, FileLaunching, ScreenLocking {
+    private final class MockExecutor: AppLaunching, WebURLLaunching, FileLaunching, ScreenLocking, SystemActionExecuting, ShortcutLaunching {
         var openedApps: [AppReference] = []
         var openedWebURLs: [WebURLReference] = []
         var openedFiles: [FileReference] = []
+        var executedSystemActions: [SystemActionKind] = []
+        var launchedShortcuts: [ShortcutReference] = []
         var sacCalls = 0
         var pmsetCalls = 0
 
@@ -343,6 +345,16 @@ final class MultiTypeSlotTests: XCTestCase {
             pmsetCalls += 1
             return pmsetResult
         }
+
+        func executeSystemAction(_ kind: SystemActionKind, completion: @escaping (String?) -> Void) {
+            executedSystemActions.append(kind)
+            completion(nextError)
+        }
+
+        func runShortcut(_ reference: ShortcutReference, completion: @escaping (String?) -> Void) {
+            launchedShortcuts.append(reference)
+            completion(nextError)
+        }
     }
 
     func testDispatcherRoutesAllActionTypes() {
@@ -350,7 +362,9 @@ final class MultiTypeSlotTests: XCTestCase {
         let dispatcher = SlotActionDispatcher(appLauncher: mock,
                                               webURLLauncher: mock,
                                               fileLauncher: mock,
-                                              screenLocker: mock)
+                                              screenLocker: mock,
+                                              systemActionExecutor: mock,
+                                              shortcutLauncher: mock)
 
         let appRef = AppReference(bundleIdentifier: "com.apple.Safari", displayName: "Safari", path: "/Applications/Safari.app")
         let webRef = WebURLReference(urlString: "https://github.com", displayName: "GitHub")
@@ -377,7 +391,9 @@ final class MultiTypeSlotTests: XCTestCase {
         let dispatcher = SlotActionDispatcher(appLauncher: mock,
                                               webURLLauncher: mock,
                                               fileLauncher: mock,
-                                              screenLocker: mock)
+                                              screenLocker: mock,
+                                              systemActionExecutor: mock,
+                                              shortcutLauncher: mock)
 
         var capturedError: String? = "sentinel"
         dispatcher.open(.systemAction(.lockScreen)) { capturedError = $0 }
@@ -394,7 +410,9 @@ final class MultiTypeSlotTests: XCTestCase {
         let dispatcher = SlotActionDispatcher(appLauncher: mock,
                                               webURLLauncher: mock,
                                               fileLauncher: mock,
-                                              screenLocker: mock)
+                                              screenLocker: mock,
+                                              systemActionExecutor: mock,
+                                              shortcutLauncher: mock)
 
         var capturedError: String?
         dispatcher.open(.systemAction(.lockScreen)) { capturedError = $0 }

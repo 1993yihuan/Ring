@@ -4,12 +4,14 @@ import Darwin
 import Foundation
 import RingCore
 
-final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLocking {
+final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLocking, SystemActionExecuting, ShortcutLaunching {
     private static let loginFrameworkPath = "/System/Library/PrivateFrameworks/login.framework/Versions/A/login"
     private lazy var dispatcher = SlotActionDispatcher(appLauncher: self,
                                                        webURLLauncher: self,
                                                        fileLauncher: self,
-                                                       screenLocker: self)
+                                                       screenLocker: self,
+                                                       systemActionExecutor: self,
+                                                       shortcutLauncher: self)
     /// Carries the resolved running-app identity produced by the synchronous or async launcher
     /// callback running on the main thread right before `completion` is invoked.
     private var pendingResolvedTarget: LaunchTargetIdentity?
@@ -51,7 +53,7 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
             }
             let bundle = Bundle(url: appURL)
             return LaunchTargetIdentity(bundleIdentifier: bundle?.bundleIdentifier, bundlePath: appURL.path)
-        case .systemAction, .folder:
+        case .systemAction, .shortcut, .folder:
             return nil
         }
     }
@@ -347,6 +349,7 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         process.arguments = ["displaysleepnow"]
+        process.standardInput = FileHandle.nullDevice
         do {
             try process.run()
             process.waitUntilExit()
@@ -357,6 +360,14 @@ final class Launcher: AppLaunching, WebURLLaunching, FileLaunching, ScreenLockin
         } catch {
             return error.localizedDescription
         }
+    }
+
+    func executeSystemAction(_ kind: SystemActionKind, completion: @escaping (String?) -> Void) {
+        SystemActionRunner.executeSystemAction(kind, completion: completion)
+    }
+
+    func runShortcut(_ reference: ShortcutReference, completion: @escaping (String?) -> Void) {
+        SystemActionRunner.runShortcut(reference, completion: completion)
     }
 
     func reference(for url: URL) -> AppReference? {

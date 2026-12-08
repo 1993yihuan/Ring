@@ -5,7 +5,7 @@ extension LeafSlotAction {
     /// System actions (such as lock screen) have no configurable fields and hide the edit button.
     public var isEditableInFolder: Bool {
         switch self {
-        case .app, .webURL, .file:
+        case .app, .webURL, .file, .shortcut:
             return true
         case .systemAction:
             return false
@@ -59,6 +59,7 @@ public enum FolderEditError: Error, Equatable, Sendable {
     case invalidWebURL
     case emptyFileDisplayName
     case missingFilePath
+    case invalidShortcut
 
     public var message: String {
         switch self {
@@ -72,6 +73,8 @@ public enum FolderEditError: Error, Equatable, Sendable {
             return "请填写显示名称"
         case .missingFilePath:
             return "请先选择文件或文件夹"
+        case .invalidShortcut:
+            return "请先选择快捷指令"
         }
     }
 }
@@ -88,12 +91,14 @@ public enum FolderItemEditSession: Equatable, Sendable {
               isDirectory: Bool,
               bookmarkData: Data?,
               pendingAppReplacement: AppReference?)
+    case shortcut(itemID: UUID, draft: ShortcutDraft)
 
     public var itemID: UUID {
         switch self {
         case .app(let itemID, _),
              .webURL(let itemID, _),
-             .file(let itemID, _, _, _, _, _, _):
+             .file(let itemID, _, _, _, _, _, _),
+             .shortcut(let itemID, _):
             return itemID
         }
     }
@@ -134,6 +139,9 @@ public struct FolderItemEditorState: Equatable, Sendable {
                             isDirectory: file.isDirectory,
                             bookmarkData: file.bookmarkData,
                             pendingAppReplacement: nil)
+            return true
+        case .shortcut(let shortcut):
+            session = .shortcut(itemID: item.id, draft: ShortcutDraft(initialReference: shortcut))
             return true
         case .systemAction:
             return false
@@ -218,7 +226,7 @@ public struct FolderItemEditorState: Equatable, Sendable {
                             isDirectory: false,
                             bookmarkData: appRef.bookmarkData,
                             pendingAppReplacement: appRef)
-        case .webURL, .systemAction:
+        case .webURL, .systemAction, .shortcut:
             break
         }
     }
@@ -280,6 +288,23 @@ public struct FolderItemEditorState: Equatable, Sendable {
         session = nil
         return .success(updatedItem)
     }
+
+    public mutating func saveShortcutEdit(to items: inout [FolderItem]) -> Result<FolderItem, FolderEditError> {
+        guard case .shortcut(let itemID, let draft) = session else {
+            return .failure(.notEditing)
+        }
+        guard let index = items.firstIndex(where: { $0.id == itemID }) else {
+            session = nil
+            return .failure(.itemMissing)
+        }
+        guard let reference = draft.buildReference() else {
+            return .failure(.invalidShortcut)
+        }
+        let updatedItem = FolderItem(id: itemID, action: .shortcut(reference))
+        items[index] = updatedItem
+        session = nil
+        return .success(updatedItem)
+    }
 }
 
 /// Deterministic cache key builder for folder 2x2 preview thumbnails.
@@ -295,6 +320,8 @@ public enum FolderIconCacheKey {
             return encodeParts("f", [file.path, file.isDirectory ? "1" : "0", file.displayName])
         case .systemAction(let kind):
             return encodeParts("s", [kind.rawValue])
+        case .shortcut(let shortcut):
+            return encodeParts("k", [shortcut.shortcutIdentifier ?? "", shortcut.shortcutName, shortcut.displayName])
         }
     }
 
