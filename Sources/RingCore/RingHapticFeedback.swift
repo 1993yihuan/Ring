@@ -1,6 +1,7 @@
 import Foundation
 
-/// Performs tactile selection feedback when the pointer enters a newly highlighted configured slot.
+/// Performs level-change tactile selection feedback when the pointer enters a newly highlighted
+/// configured main-ring slot or outer-arc folder child item.
 public protocol RingHapticFeedbackPerforming {
     func performSelectionFeedback()
 }
@@ -10,7 +11,7 @@ public enum RingHapticTarget: Equatable, Sendable {
     case subArcItem(folderSlot: Int, itemIndex: Int)
 }
 
-/// Pure state machine tracking the active configured slot highlighted by pointer movement.
+/// Pure state machine tracking the active main-ring slot or outer-arc child item highlighted by pointer movement.
 ///
 /// Feedback fires only when the ring is visible, the feature is enabled, and pointer movement
 /// enters a configured slot or outer-arc child item different from the previously highlighted target.

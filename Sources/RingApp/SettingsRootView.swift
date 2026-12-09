@@ -446,10 +446,10 @@ struct GeneralSettingsPage: View {
 
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("触控板轻微震动反馈")
+                                Text("触控板切档触感反馈")
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("指针划过不同环形槽位时触发 Force Touch 触感反馈")
+                                Text("指针划过不同主环槽位或外弧文件夹子项时触发 Force Touch 切档触感反馈")
                                     .font(.system(size: 12))
                                     .foregroundColor(Color.black.opacity(0.50))
                                     .fixedSize(horizontal: false, vertical: true)
@@ -459,12 +459,12 @@ struct GeneralSettingsPage: View {
                                 get: { model.hapticFeedbackEnabled },
                                 set: { model.setHapticFeedbackEnabled($0) }
                             )) {
-                                Text("触控板轻微震动反馈")
+                                Text("触控板切档触感反馈")
                             }
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel("触控板轻微震动反馈")
+                            .accessibilityLabel("触控板切档触感反馈")
                         }
 
                         Rectangle()

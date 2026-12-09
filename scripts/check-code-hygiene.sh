@@ -11,6 +11,11 @@
 #      enabled, and Swift code must not re-introduce `nonisolated(unsafe)`.
 #   6. Production QuickAppScanner boundary: RingApp must use `QuickAppScanner.live(...)`
 #      instead of calling `QuickAppScanner(...)` directly outside QuickAppScanner+Live.swift.
+#   7. Unified haptic tracking entry: RingApp must not call legacy `handlePointerUpdate(...)`
+#      or bypass `AppCoordinator+SubArc.swift` to call `handleSubArcPointerUpdate(...)`.
+#   8. Haptic copy & protocol doc parity: block stale wording (`触控板轻微震动反馈`), keep
+#      SettingsRootView.swift title/Toggle/accessibilityLabel synced with README.md and mention
+#      outer-arc items, and keep RingHapticFeedbackPerforming doc aligned with slot + outer-arc.
 #
 # Exits 2 on any violation.
 set -euo pipefail
@@ -28,11 +33,6 @@ violations=0
 violation() {
     echo "代码卫生门禁失败：$1" >&2
     violations=$((violations + 1))
-}
-
-# All legacy large files have been split; enforce the 800-line ceiling uniformly.
-max_lines_for() {
-    echo "$DEFAULT_MAX_LINES"
 }
 
 # Approved frameworks for RingCore. AppKit is strictly frozen to the 2 legacy files below.
@@ -81,47 +81,113 @@ website_marker_for_slot_action() {
 
 checked_files=0
 
-# 1. Check RingCore import boundaries.
+# 1. Check RingCore import boundaries (single awk pass over RingCore/*.swift; avoid per-line forks).
 if [ -d "$SOURCES_DIR/RingCore" ]; then
+    ringcore_files=()
     while IFS= read -r -d '' file; do
-        base="$(basename "$file")"
-        while IFS= read -r line; do
-            mod="$(printf '%s' "$line" | sed -nE 's/^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+([A-Za-z_][A-Za-z0-9_]*).*/\2/p')"
+        ringcore_files+=("$file")
+    done < <(find "$SOURCES_DIR/RingCore" -type f -name '*.swift' -print0 | sort -z)
+    if [ "${#ringcore_files[@]}" -gt 0 ]; then
+        while IFS=$'\t' read -r file mod; do
             [ -n "$mod" ] || continue
+            base="$(basename "$file")"
             if ! is_allowed_ringcore_import "$mod" "$base"; then
                 violation "Sources/RingCore/${base} 不允许导入模块「${mod}」（RingCore 保持纯逻辑边界，禁止新增 AppKit/SwiftUI 依赖）"
             fi
-        done < "$file"
-    done < <(find "$SOURCES_DIR/RingCore" -type f -name '*.swift' -print0 | sort -z)
+        done < <(awk '
+            /^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+[A-Za-z_][A-Za-z0-9_]*/ {
+                line = $0
+                sub(/^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+/, "", line)
+                sub(/[^A-Za-z0-9_].*$/, "", line)
+                if (line != "") print FILENAME "\t" line
+            }
+        ' "${ringcore_files[@]}")
+    fi
 fi
 
 # 2. Check single-file line-count ratchet across Sources/ and Tests/.
 check_tree_sizes() {
     local dir="$1" prefix="$2"
     [ -d "$dir" ] || return 0
+    local files=()
     while IFS= read -r -d '' file; do
-        rel="${prefix}/${file#"$dir"/}"
-        lines="$(wc -l < "$file" | tr -d '[:space:]')"
-        limit="$(max_lines_for "$rel")"
-        checked_files=$((checked_files + 1))
-        if [ "$lines" -gt "$limit" ]; then
-            violation "${rel} 共 ${lines} 行，超过上限 ${limit} 行（请拆分模块，不要继续往大文件堆砌）"
-        fi
+        files+=("$file")
     done < <(find "$dir" -type f -name '*.swift' -print0 | sort -z)
+    local count="${#files[@]}"
+    [ "$count" -gt 0 ] || return 0
+    checked_files=$((checked_files + count))
+    local idx=0
+    while IFS= read -r row; do
+        idx=$((idx + 1))
+        if [ "$count" -gt 1 ] && [ "$idx" -gt "$count" ]; then
+            break
+        fi
+        local trimmed="${row#"${row%%[![:space:]]*}"}"
+        local lines="${trimmed%%[[:space:]]*}"
+        local file="${files[$((idx - 1))]}"
+        local rel="${prefix}/${file#"$dir"/}"
+        if [ "$lines" -gt "$DEFAULT_MAX_LINES" ]; then
+            violation "${rel} 共 ${lines} 行，超过上限 ${DEFAULT_MAX_LINES} 行（请拆分模块，不要继续往大文件堆砌）"
+        fi
+    done < <(wc -l "${files[@]}")
 }
 
 check_tree_sizes "$SOURCES_DIR" "Sources"
 check_tree_sizes "$TESTS_DIR" "Tests"
 
-# 3. Keep warm ceramic ring palette single-sourced in RingMaterialTheme.swift.
+# 3, 7, 8. Single-pass RingApp checks: theme palette, QuickAppScanner.live, and unified haptic entry.
 if [ -d "$SOURCES_DIR/RingApp" ]; then
+    ringapp_files=()
     while IFS= read -r -d '' file; do
-        base="$(basename "$file")"
-        [ "$base" = "RingMaterialTheme.swift" ] && continue
-        if grep -Eq '0xF6[[:space:]]*/[[:space:]]*255|0xEE[[:space:]]*/[[:space:]]*255|0xE3[[:space:]]*/[[:space:]]*255' "$file"; then
-            violation "Sources/RingApp/${base} 重复硬编码了圆环暖纸色板，请统一引用 RingMaterialTheme"
-        fi
+        ringapp_files+=("$file")
     done < <(find "$SOURCES_DIR/RingApp" -type f -name '*.swift' -print0 | sort -z)
+    if [ "${#ringapp_files[@]}" -gt 0 ]; then
+        while IFS=$'\t' read -r kind file; do
+            [ -n "$kind" ] || continue
+            base="$(basename "$file")"
+            case "$kind" in
+                PALETTE)
+                    violation "Sources/RingApp/${base} 重复硬编码了圆环暖纸色板，请统一引用 RingMaterialTheme" ;;
+                SCANNER)
+                    violation "Sources/RingApp/${base} 禁止直接调用 QuickAppScanner(...)，请统一使用 QuickAppScanner.live(...) 以免运行中应用列表静默为空" ;;
+                LEGACY_HAPTIC)
+                    violation "Sources/RingApp/${base} 禁止调用旧主环触感入口 handlePointerUpdate(...)，请统一收口到 AppCoordinator+SubArc.swift 的 handleSubArcPointerUpdate(...)" ;;
+                BYPASS_HAPTIC)
+                    violation "Sources/RingApp/${base} 禁止绕过 AppCoordinator+SubArc.swift 直接调用 handleSubArcPointerUpdate(...)，初始化同步请调用 syncSubArcInitialPointer" ;;
+            esac
+        done < <(awk '
+            function basename(path,    s) {
+                s = path
+                sub(/^.*\//, "", s)
+                return s
+            }
+            {
+                base = basename(FILENAME)
+                if (base != "RingMaterialTheme.swift" && !seen_palette[FILENAME] &&
+                    $0 ~ /0xF6[[:space:]]*\/[[:space:]]*255|0xEE[[:space:]]*\/[[:space:]]*255|0xE3[[:space:]]*\/[[:space:]]*255/) {
+                    seen_palette[FILENAME] = 1
+                    print "PALETTE\t" FILENAME
+                }
+                code = $0
+                sub(/\/\/.*$/, "", code)
+                if (base != "QuickAppScanner+Live.swift" && !seen_scanner[FILENAME] &&
+                    code ~ /(^|[^A-Za-z0-9_])QuickAppScanner[[:space:]]*\(/) {
+                    seen_scanner[FILENAME] = 1
+                    print "SCANNER\t" FILENAME
+                }
+                if (!seen_legacy_haptic[FILENAME] &&
+                    code ~ /(^|[^A-Za-z0-9_])handlePointerUpdate[[:space:]]*\(/) {
+                    seen_legacy_haptic[FILENAME] = 1
+                    print "LEGACY_HAPTIC\t" FILENAME
+                }
+                if (base != "AppCoordinator+SubArc.swift" && !seen_bypass_haptic[FILENAME] &&
+                    code ~ /(^|[^A-Za-z0-9_])handleSubArcPointerUpdate[[:space:]]*\(/) {
+                    seen_bypass_haptic[FILENAME] = 1
+                    print "BYPASS_HAPTIC\t" FILENAME
+                }
+            }
+        ' "${ringapp_files[@]}")
+    fi
 fi
 
 # 4. Keep SlotAction cases in Configuration.swift documented in README.md and website/index.html.
@@ -228,34 +294,152 @@ if [ -f "$PACKAGE_PATH" ]; then
     done <<< "$strict_check"
 fi
 
-# 6. Disallow `nonisolated(unsafe)` across Sources/ and Tests/.
+# 6. Disallow `nonisolated(unsafe)` across Sources/ and Tests/ (single awk pass per tree).
 check_no_nonisolated_unsafe() {
     local dir="$1" prefix="$2"
     [ -d "$dir" ] || return 0
+    local files=()
     while IFS= read -r -d '' file; do
-        rel="${prefix}/${file#"$dir"/}"
-        if sed 's://.*$::' "$file" | grep -Eq 'nonisolated[[:space:]]*\([[:space:]]*unsafe[[:space:]]*\)'; then
-            violation "${rel} 禁止使用 nonisolated(unsafe)（请改用明确的锁保护、@MainActor 或 Sendable 隔离）"
-        fi
+        files+=("$file")
     done < <(find "$dir" -type f -name '*.swift' -print0 | sort -z)
+    [ "${#files[@]}" -gt 0 ] || return 0
+    while IFS= read -r file; do
+        [ -n "$file" ] || continue
+        local rel="${prefix}/${file#"$dir"/}"
+        violation "${rel} 禁止使用 nonisolated(unsafe)（请改用明确的锁保护、@MainActor 或 Sendable 隔离）"
+    done < <(awk '
+        {
+            code = $0
+            sub(/\/\/.*$/, "", code)
+            if (!seen[FILENAME] && code ~ /nonisolated[[:space:]]*\([[:space:]]*unsafe[[:space:]]*\)/) {
+                seen[FILENAME] = 1
+                print FILENAME
+            }
+        }
+    ' "${files[@]}")
 }
 
 check_no_nonisolated_unsafe "$SOURCES_DIR" "Sources"
 check_no_nonisolated_unsafe "$TESTS_DIR" "Tests"
 
-# 7. Keep RingApp production code on QuickAppScanner.live(...) instead of raw default init.
-if [ -d "$SOURCES_DIR/RingApp" ]; then
-    while IFS= read -r -d '' file; do
-        base="$(basename "$file")"
-        [ "$base" = "QuickAppScanner+Live.swift" ] && continue
-        if sed 's://.*$::' "$file" | grep -Eq '(^|[^A-Za-z0-9_])QuickAppScanner[[:space:]]*\('; then
-            violation "Sources/RingApp/${base} 禁止直接调用 QuickAppScanner(...)，请统一使用 QuickAppScanner.live(...) 以免运行中应用列表静默为空"
+# 9. Keep haptic UI copy, README, and RingHapticFeedbackPerforming doc comment aligned.
+if [ -f "$README_PATH" ] && grep -Fq -- '触控板轻微震动反馈' "$README_PATH"; then
+    violation "README.md 仍包含过时文案「触控板轻微震动反馈」，请同步当前切档触感设置名称"
+fi
+
+settings_view_file="$SOURCES_DIR/RingApp/SettingsRootView.swift"
+if [ -f "$settings_view_file" ]; then
+    if grep -Fq -- '触控板轻微震动反馈' "$settings_view_file"; then
+        violation "Sources/RingApp/SettingsRootView.swift 仍包含过时文案「触控板轻微震动反馈」，请同步当前切档触感文案"
+    fi
+
+    haptic_ui_meta="$(awk '
+        function extract_quoted(line, pattern,    seg) {
+            if (match(line, pattern)) {
+                seg = substr(line, RSTART, RLENGTH)
+                sub(/^[^"]*"/, "", seg)
+                sub(/"[^"]*$/, "", seg)
+                return seg
+            }
+            return ""
+        }
+        {
+            ring[NR % 20] = $0
+            if (!seen_haptic && $0 ~ /model\.hapticFeedbackEnabled/) {
+                seen_haptic = 1
+                in_toggle = 1
+                countdown = 12
+                start = NR - 15
+                if (start < 1) start = 1
+                for (i = NR - 1; i >= start; i--) {
+                    if (ring[i % 20] ~ /HStack[[:space:]]*\(|Rectangle[[:space:]]*\(/) {
+                        start = i
+                        break
+                    }
+                }
+                for (i = start; i < NR; i++) {
+                    prev = ring[i % 20]
+                    if (heading == "") {
+                        q = extract_quoted(prev, "Text\\(\"[^\"]+\"")
+                        if (q != "") heading = q
+                    }
+                    if (index(prev, "外弧") > 0) {
+                        has_outer_arc = 1
+                    }
+                }
+                next
+            }
+            if (in_toggle) {
+                if (toggle_label == "") {
+                    q = extract_quoted($0, "Text\\(\"[^\"]+\"")
+                    if (q != "") toggle_label = q
+                }
+                if (a11y_label == "") {
+                    q = extract_quoted($0, "\\.accessibilityLabel\\(\"[^\"]+\"")
+                    if (q != "") a11y_label = q
+                }
+                countdown--
+                if (countdown <= 0 || (toggle_label != "" && a11y_label != "")) {
+                    in_toggle = 0
+                }
+            }
+        }
+        END {
+            if (seen_haptic) {
+                print "HEADING=" heading
+                print "TOGGLE=" toggle_label
+                print "A11Y=" a11y_label
+                print "OUTER_ARC=" (has_outer_arc ? 1 : 0)
+            }
+        }
+    ' "$settings_view_file")"
+
+    if [ -n "$haptic_ui_meta" ]; then
+        haptic_heading=""
+        haptic_toggle=""
+        haptic_a11y=""
+        haptic_outer_arc="0"
+        while IFS= read -r kv; do
+            case "$kv" in
+                HEADING=*)   haptic_heading="${kv#HEADING=}" ;;
+                TOGGLE=*)    haptic_toggle="${kv#TOGGLE=}" ;;
+                A11Y=*)      haptic_a11y="${kv#A11Y=}" ;;
+                OUTER_ARC=*) haptic_outer_arc="${kv#OUTER_ARC=}" ;;
+            esac
+        done <<< "$haptic_ui_meta"
+
+        if [ -z "$haptic_heading" ] || [ "$haptic_heading" != "$haptic_toggle" ] || [ "$haptic_heading" != "$haptic_a11y" ]; then
+            violation "Sources/RingApp/SettingsRootView.swift 中触感设置的标题、Toggle 文案与 accessibilityLabel 不一致（heading=${haptic_heading}, toggle=${haptic_toggle}, a11y=${haptic_a11y}）"
         fi
-    done < <(find "$SOURCES_DIR/RingApp" -type f -name '*.swift' -print0 | sort -z)
+        if [ "$haptic_outer_arc" != "1" ]; then
+            violation "Sources/RingApp/SettingsRootView.swift 中触感设置副标题缺少外弧文件夹子项说明（期望包含「外弧」）"
+        fi
+        if [ -n "$haptic_heading" ] && [ -f "$README_PATH" ] && ! grep -Fq -- "「${haptic_heading}」" "$README_PATH"; then
+            violation "README.md 缺少与 SettingsRootView.swift 一致的触感设置项「${haptic_heading}」"
+        fi
+    fi
+fi
+
+haptic_protocol_file="$SOURCES_DIR/RingCore/RingHapticFeedback.swift"
+if [ -f "$haptic_protocol_file" ]; then
+    proto_doc="$(awk '
+        /^[[:space:]]*\/\/\// { doc = doc "\n" $0; next }
+        /^[[:space:]]*public protocol RingHapticFeedbackPerforming([[:space:]:{]|$)/ {
+            print "FOUND"
+            print doc
+            exit
+        }
+        { doc = "" }
+    ' "$haptic_protocol_file")"
+    if [ -n "$proto_doc" ]; then
+        if ! printf '%s\n' "$proto_doc" | grep -Fq 'outer-arc' || ! printf '%s\n' "$proto_doc" | grep -Fq 'slot'; then
+            violation "Sources/RingCore/RingHapticFeedback.swift 中 RingHapticFeedbackPerforming 协议注释需同时说明主环槽位（slot）与外弧子项（outer-arc）"
+        fi
+    fi
 fi
 
 if [ "$violations" -gt 0 ]; then
     exit 2
 fi
 
-echo "OK code hygiene: ${checked_files} Swift files checked (imports, line-count, theme, docs/website sync, StrictConcurrency & scanner guards clean)"
+echo "OK code hygiene: ${checked_files} Swift files checked (imports, line-count, theme, docs/website sync, StrictConcurrency, scanner & haptic guards clean)"

@@ -44,9 +44,38 @@ expect_refusal() {
     fi
 }
 
-# 1. 真实仓库当前全部通过。
+expect_pass() {
+    local name="$1" src_dir="$2" test_dir="$3"
+    local readme_file="${4:-$ROOT/README.md}"
+    local website_file="${5:-$ROOT/website/index.html}"
+    local package_file="${6:-$ROOT/Package.swift}"
+    local output code
+    set +e
+    output="$(RING_SOURCES_DIR="$src_dir" \
+        RING_TESTS_DIR="$test_dir" \
+        RING_README_PATH="$readme_file" \
+        RING_WEBSITE_INDEX_PATH="$website_file" \
+        RING_PACKAGE_PATH="$package_file" \
+        "$ROOT/scripts/check-code-hygiene.sh" 2>&1)"
+    code=$?
+    set -e
+    if [ "$code" -eq 0 ]; then
+        check "${name}（exit=0）" 1 "$output"
+    else
+        check "${name}（exit=0）" 0 "退出码 ${code}，output=${output}"
+    fi
+}
+
+# 1. 真实仓库当前全部通过，且耗时受性能预算门禁约束（防逐行子进程退化）。
+start_sec="$SECONDS"
 if output="$("$ROOT/scripts/check-code-hygiene.sh" 2>&1)"; then
-    check "仓库当前代码卫生门禁" 1 "$output"
+    elapsed_sec=$((SECONDS - start_sec))
+    check "仓库当前代码卫生门禁" 1 "${output}（耗时 ${elapsed_sec}s）"
+    if [ "$elapsed_sec" -le 5 ]; then
+        check "代码卫生门禁耗时预算（<= 5s）" 1 "${elapsed_sec}s"
+    else
+        check "代码卫生门禁耗时预算（<= 5s）" 0 "耗时 ${elapsed_sec}s 超过 5s 上限"
+    fi
 else
     check "仓库当前代码卫生门禁" 0 "$output"
 fi
@@ -172,6 +201,146 @@ f13="$WORK/raw-quick-app-scanner"
 mkdir -p "$f13/Sources/RingApp" "$f13/Tests/RingCoreTests"
 printf 'let scanner = QuickAppScanner()\n' > "$f13/Sources/RingApp/BadPicker.swift"
 expect_refusal "RingApp 直接调用 QuickAppScanner 构造器" "$f13/Sources" "$f13/Tests"
+
+# 15. RingCore 白名单模块与注释（正向用例）-> 通过。
+f14="$WORK/valid-ringcore-imports"
+mkdir -p "$f14/Sources/RingCore" "$f14/Tests/RingCoreTests"
+cat > "$f14/Sources/RingCore/PureLogic.swift" <<'EOF'
+import Foundation
+import CoreGraphics
+import Combine
+import QuartzCore
+// import SwiftUI
+EOF
+printf 'import AppKit\nimport Foundation\n' > "$f14/Sources/RingCore/StatusItemIcon.swift"
+printf 'import AppKit\nimport QuartzCore\n' > "$f14/Sources/RingCore/RingLaunchLayerDriver.swift"
+expect_pass "RingCore 合法导入与白名单文件" "$f14/Sources" "$f14/Tests"
+
+# 16. RingCore 使用 @testable import AppKit（非白名单文件）-> 拒绝。
+f15="$WORK/testable-appkit-in-core"
+mkdir -p "$f15/Sources/RingCore" "$f15/Tests/RingCoreTests"
+printf '@testable import AppKit\n' > "$f15/Sources/RingCore/TestableBad.swift"
+expect_refusal "RingCore 非白名单文件 @testable import AppKit" "$f15/Sources" "$f15/Tests"
+
+# 17. RingApp 统一触感入口与文案/协议注释对齐（正向用例）-> 通过。
+f16="$WORK/valid-haptic-and-copy"
+mkdir -p "$f16/Sources/RingApp" "$f16/Sources/RingCore" "$f16/Tests/RingCoreTests"
+cat > "$f16/Sources/RingApp/AppCoordinator+SubArc.swift" <<'EOF'
+func sync() {
+    _ = hapticTracker.handleSubArcPointerUpdate(target: nil, slots: [], isRingVisible: true, isEnabled: false)
+}
+EOF
+cat > "$f16/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+HStack(alignment: .center) {
+    VStack(alignment: .leading, spacing: 3) {
+        Text("触控板切档触感反馈")
+        Text("指针划过不同主环槽位或外弧文件夹子项时触发 Force Touch 切档触感反馈")
+    }
+    Toggle(isOn: Binding(get: { model.hapticFeedbackEnabled }, set: { _ in })) {
+        Text("触控板切档触感反馈")
+    }
+    .accessibilityLabel("触控板切档触感反馈")
+}
+EOF
+cat > "$f16/Sources/RingCore/RingHapticFeedback.swift" <<'EOF'
+import Foundation
+/// Performs level-change tactile selection feedback when entering a configured slot or outer-arc child item.
+public protocol RingHapticFeedbackPerforming {
+    func performSelectionFeedback()
+}
+EOF
+printf '# Ring\n- 通用设置：「触控板切档触感反馈」\n' > "$f16/README.md"
+expect_pass "RingApp 触感单一入口与文案/协议注释对齐" "$f16/Sources" "$f16/Tests" "$f16/README.md"
+
+# 18. RingApp 再次调用旧主环入口 handlePointerUpdate(...) -> 拒绝。
+f17="$WORK/ringapp-legacy-haptic"
+mkdir -p "$f17/Sources/RingApp" "$f17/Tests/RingCoreTests"
+printf '_ = hapticTracker.handlePointerUpdate(decision: nil, slots: [], isRingVisible: true, isEnabled: false)\n' > "$f17/Sources/RingApp/AppCoordinator+Presentation.swift"
+expect_refusal "RingApp 调用旧入口 handlePointerUpdate" "$f17/Sources" "$f17/Tests"
+
+# 19. RingApp 在 AppCoordinator+SubArc.swift 之外直接调用 handleSubArcPointerUpdate(...) -> 拒绝。
+f18="$WORK/ringapp-bypass-haptic"
+mkdir -p "$f18/Sources/RingApp" "$f18/Tests/RingCoreTests"
+printf '_ = hapticTracker.handleSubArcPointerUpdate(target: nil, slots: [], isRingVisible: true, isEnabled: false)\n' > "$f18/Sources/RingApp/AppCoordinator+Presentation.swift"
+expect_refusal "RingApp 绕过 SubArc 直接调用 handleSubArcPointerUpdate" "$f18/Sources" "$f18/Tests"
+
+# 20. README.md 出现过时文案「触控板轻微震动反馈」-> 拒绝。
+f19="$WORK/stale-readme-haptic-copy"
+mkdir -p "$f19/Sources/RingCore" "$f19/Tests/RingCoreTests"
+printf '# Ring\n- 「触控板轻微震动反馈」\n' > "$f19/README.md"
+expect_refusal "README.md 包含过时触感文案" "$f19/Sources" "$f19/Tests" "$f19/README.md"
+
+# 20b. SettingsRootView.swift 出现过时文案「触控板轻微震动反馈」-> 拒绝。
+f19b="$WORK/stale-settings-haptic-copy"
+mkdir -p "$f19b/Sources/RingApp" "$f19b/Tests/RingCoreTests"
+printf 'Text("触控板轻微震动反馈")\n' > "$f19b/Sources/RingApp/SettingsRootView.swift"
+expect_refusal "SettingsRootView.swift 包含过时触感文案" "$f19b/Sources" "$f19b/Tests"
+
+# 21. SettingsRootView.swift 触感标题、Toggle 与 accessibilityLabel 不一致 -> 拒绝。
+f20="$WORK/mismatched-settings-haptic-label"
+mkdir -p "$f20/Sources/RingApp" "$f20/Tests/RingCoreTests"
+cat > "$f20/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+HStack(alignment: .center) {
+    VStack(alignment: .leading, spacing: 3) {
+        Text("触控板切档触感反馈")
+        Text("指针划过主环槽位或外弧文件夹子项")
+    }
+    Toggle(isOn: Binding(get: { model.hapticFeedbackEnabled }, set: { _ in })) {
+        Text("触控板切档触感反馈")
+    }
+    .accessibilityLabel("旧无障碍标签")
+}
+EOF
+printf '# Ring\n- 「触控板切档触感反馈」\n' > "$f20/README.md"
+expect_refusal "SettingsRootView.swift 触感标签与 accessibilityLabel 不一致" "$f20/Sources" "$f20/Tests" "$f20/README.md"
+
+# 22. SettingsRootView.swift 触感副标题漏提「外弧」-> 拒绝。
+f21="$WORK/missing-outer-arc-subtitle"
+mkdir -p "$f21/Sources/RingApp" "$f21/Tests/RingCoreTests"
+cat > "$f21/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+HStack(alignment: .center) {
+    VStack(alignment: .leading, spacing: 3) {
+        Text("触控板切档触感反馈")
+        Text("指针划过不同环形槽位时触发 Force Touch 触感反馈")
+    }
+    Toggle(isOn: Binding(get: { model.hapticFeedbackEnabled }, set: { _ in })) {
+        Text("触控板切档触感反馈")
+    }
+    .accessibilityLabel("触控板切档触感反馈")
+}
+EOF
+printf '# Ring\n- 「触控板切档触感反馈」\n' > "$f21/README.md"
+expect_refusal "SettingsRootView.swift 触感副标题缺少外弧说明" "$f21/Sources" "$f21/Tests" "$f21/README.md"
+
+# 23. README.md 未同步 SettingsRootView.swift 的触感设置标题 -> 拒绝。
+f22="$WORK/readme-missing-haptic-title"
+mkdir -p "$f22/Sources/RingApp" "$f22/Tests/RingCoreTests"
+cat > "$f22/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+HStack(alignment: .center) {
+    VStack(alignment: .leading, spacing: 3) {
+        Text("触控板切档触感反馈")
+        Text("指针划过主环槽位或外弧文件夹子项")
+    }
+    Toggle(isOn: Binding(get: { model.hapticFeedbackEnabled }, set: { _ in })) {
+        Text("触控板切档触感反馈")
+    }
+    .accessibilityLabel("触控板切档触感反馈")
+}
+EOF
+printf '# Ring\n- 通用设置：仅列其他开关\n' > "$f22/README.md"
+expect_refusal "README.md 缺少与设置页一致的触感标题" "$f22/Sources" "$f22/Tests" "$f22/README.md"
+
+# 24. RingHapticFeedbackPerforming 协议注释漏提 outer-arc -> 拒绝。
+f23="$WORK/stale-haptic-protocol-doc"
+mkdir -p "$f23/Sources/RingCore" "$f23/Tests/RingCoreTests"
+cat > "$f23/Sources/RingCore/RingHapticFeedback.swift" <<'EOF'
+import Foundation
+/// Performs tactile selection feedback when entering a configured slot.
+public protocol RingHapticFeedbackPerforming {
+    func performSelectionFeedback()
+}
+EOF
+expect_refusal "RingHapticFeedbackPerforming 协议注释缺少 outer-arc 说明" "$f23/Sources" "$f23/Tests"
 
 rm -rf "$WORK"
 

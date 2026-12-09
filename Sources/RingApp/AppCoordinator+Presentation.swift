@@ -92,12 +92,6 @@ extension AppCoordinator {
                                  filled: session.filledSlots)
         }
         hapticTracker.reset()
-        if let initialDecision {
-            _ = hapticTracker.handlePointerUpdate(decision: initialDecision,
-                                                  slots: session.slots,
-                                                  isRingVisible: true,
-                                                  isEnabled: false)
-        }
         materialView.selectedSlot = initialDecision?.slot
         materialView.prepare(geometry: geometry)
         view.present(geometry: geometry,

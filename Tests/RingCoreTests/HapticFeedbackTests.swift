@@ -346,4 +346,58 @@ final class RingHapticFeedbackStateTests: XCTestCase {
                                                  isEnabled: true))
         XCTAssertNil(state.highlightedConfiguredSlot)
     }
+
+    func testSubArcUnifiedEntrySilentInitialSyncAndTransitions() {
+        var slots = makeSlots()
+        let folder = SlotFolder(
+            name: "Tools",
+            items: [
+                FolderItem(action: .app(AppReference(bundleIdentifier: "com.example.f0", displayName: "F0", path: "/Applications/F0.app"))),
+                FolderItem(action: .app(AppReference(bundleIdentifier: "com.example.f1", displayName: "F1", path: "/Applications/F1.app")))
+            ]
+        )
+        slots[0].action = .folder(folder)
+
+        var state = RingHapticFeedbackState()
+        // Unified silent initial sync (mirrors presentPanel -> syncSubArcInitialPointer with isEnabled: false)
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(0),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: false))
+        XCTAssertEqual(state.highlightedTarget, .mainSlot(0))
+        XCTAssertEqual(state.highlightedConfiguredSlot, 0)
+
+        // Dwelling on the initial main slot after enabling does not retroactively pulse
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(0),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
+
+        // Moving into an outer-arc folder child pulses once, then switching child items pulses once
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .subArcItem(folderSlot: 0, itemIndex: 0),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
+        XCTAssertNil(state.highlightedConfiguredSlot)
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .subArcItem(folderSlot: 0, itemIndex: 0),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .subArcItem(folderSlot: 0, itemIndex: 1),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
+
+        // Invalid outer-arc index or empty slot clears state without pulsing
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .subArcItem(folderSlot: 0, itemIndex: 9),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
+        XCTAssertNil(state.highlightedTarget)
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(1),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
+        XCTAssertNil(state.highlightedTarget)
+    }
 }
