@@ -232,7 +232,6 @@ final class RingView: NSView {
         let name: String
         let isFilled: Bool
         let iconID: ObjectIdentifier?
-        let hoverIconID: ObjectIdentifier?
     }
 
     private struct IconRebuildSignature: Equatable {
@@ -241,6 +240,14 @@ final class RingView: NSView {
         let scale: CGFloat
         let isDark: Bool
         let items: [IconItemSignature]
+    }
+
+    private struct ResolvedSlotContents {
+        var idle: CGImage?
+        var hover: CGImage?
+        var hoverImageRef: NSImage?
+
+        var hasHoverIcon: Bool { hoverImageRef != nil }
     }
 
     private var items: [Item] = []
@@ -252,8 +259,9 @@ final class RingView: NSView {
     private let iconHost = CALayer()
     private let centerView = RingCenterView(frame: .zero)
     private var iconLayers: [CALayer] = []
-    private var resolvedContents: [(idle: CGImage?, hover: CGImage?, hasHoverIcon: Bool)] = []
+    private var resolvedContents: [ResolvedSlotContents] = []
     private var lastIconRebuildSignature: IconRebuildSignature?
+    private weak var iconProvider: SlotIconProvider?
     private var emptyWell: NSImage?
     private var emptyWellCGImage: CGImage?
     private var emptyWellSize = CGSize.zero
@@ -331,7 +339,9 @@ final class RingView: NSView {
                  items: [Item],
                  mode: RingInputMode,
                  showCenterLabel: Bool = true,
-                 decision: RingPointerDecision?) {
+                 decision: RingPointerDecision?,
+                 iconProvider: SlotIconProvider? = nil) {
+        self.iconProvider = iconProvider
         let signature = IconRebuildSignature(
             plateSize: geometry.plateRect.size,
             iconFrames: geometry.iconFrames,
@@ -341,8 +351,7 @@ final class RingView: NSView {
                 IconItemSignature(
                     name: $0.name,
                     isFilled: $0.isFilled,
-                    iconID: $0.icon.map(ObjectIdentifier.init),
-                    hoverIconID: $0.hoverIcon.map(ObjectIdentifier.init)
+                    iconID: $0.icon.map(ObjectIdentifier.init)
                 )
             }
         )
@@ -356,10 +365,13 @@ final class RingView: NSView {
         self.mode = mode
         self.showCenterLabel = showCenterLabel
         self.overrideCenterText = nil
-        self.decision = decision
         if !canReuseIcons {
+            self.decision = decision
             rebuildIcons()
             lastIconRebuildSignature = signature
+        } else {
+            syncReusedHoverIcons()
+            self.decision = decision
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -446,7 +458,7 @@ final class RingView: NSView {
         resolvedContents.reserveCapacity(iconLayers.count)
         for (index, container) in iconLayers.enumerated() {
             guard geometry.iconFrames.indices.contains(index) else {
-                resolvedContents.append((nil, nil, false))
+                resolvedContents.append(ResolvedSlotContents())
                 continue
             }
             let item = index < items.count ? items[index] : Item(name: "", icon: nil, isFilled: false)
@@ -469,11 +481,28 @@ final class RingView: NSView {
                 image.shadowRadius = 1.2 * unit
                 image.shadowOffset = CGSize(width: 0, height: -1 * unit)
                 let idleCG = cgImage(for: item, isHovered: false, size: image.frame.size)
-                resolvedContents.append((idleCG, nil, item.hoverIcon != nil))
+                resolvedContents.append(ResolvedSlotContents(idle: idleCG, hover: nil, hoverImageRef: item.hoverIcon))
                 let isCurrentlyHovered = (index == hoveredIndex && item.isFilled)
                 image.contents = isCurrentlyHovered ? (resolvedHoverCG(at: index) ?? idleCG) : idleCG
             } else {
-                resolvedContents.append((nil, nil, false))
+                resolvedContents.append(ResolvedSlotContents())
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func syncReusedHoverIcons() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for index in resolvedContents.indices {
+            let newHover = items.indices.contains(index) ? items[index].hoverIcon : nil
+            if resolvedContents[index].hoverImageRef !== newHover {
+                resolvedContents[index].hoverImageRef = newHover
+                resolvedContents[index].hover = nil
+                if iconLayers.indices.contains(index),
+                   let image = iconLayers[index].sublayers?.first {
+                    image.contents = resolvedContents[index].idle
+                }
             }
         }
         CATransaction.commit()
@@ -521,9 +550,12 @@ final class RingView: NSView {
         let scale = grows ? RingPresentation.hoverScale : 1
         container.transform = CATransform3DMakeScale(scale, scale, 1)
         if resolvedContents.indices.contains(index),
-           resolvedContents[index].hasHoverIcon,
            let image = container.sublayers?.first {
-            image.contents = grows ? (resolvedHoverCG(at: index) ?? resolvedContents[index].idle) : resolvedContents[index].idle
+            if grows, resolvedContents[index].hasHoverIcon {
+                image.contents = resolvedHoverCG(at: index) ?? resolvedContents[index].idle
+            } else {
+                image.contents = resolvedContents[index].idle
+            }
         }
     }
 
@@ -535,8 +567,7 @@ final class RingView: NSView {
         guard items.indices.contains(index), let hoverImg = items[index].hoverIcon else {
             return nil
         }
-        var hoverRect = CGRect(origin: .zero, size: hoverImg.size)
-        let cg = hoverImg.cgImage(forProposedRect: &hoverRect, context: nil, hints: nil)
+        let cg = decodeCGImage(hoverImg)
         resolvedContents[index].hover = cg
         return cg
     }
@@ -545,8 +576,7 @@ final class RingView: NSView {
     /// image so a layer can carry it.
     private func cgImage(for item: Item, isHovered: Bool, size: CGSize) -> CGImage? {
         if let icon = (isHovered ? item.hoverIcon : nil) ?? item.icon {
-            var rect = CGRect(origin: .zero, size: icon.size)
-            return icon.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            return decodeCGImage(icon)
         }
         guard size.width > 0, size.height > 0 else { return nil }
         if emptyWell == nil || emptyWellSize != size {
@@ -557,6 +587,14 @@ final class RingView: NSView {
             emptyWellCGImage = built.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         }
         return emptyWellCGImage
+    }
+
+    private func decodeCGImage(_ image: NSImage) -> CGImage? {
+        if let iconProvider {
+            return iconProvider.cgImage(for: image)
+        }
+        var rect = CGRect(origin: .zero, size: image.size)
+        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
     }
 
     /// `<circle r="35.2" fill="#E7E2DA">` with its two hairlines and a `#8A8580` plus.

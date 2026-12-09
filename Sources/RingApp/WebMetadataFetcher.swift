@@ -336,4 +336,51 @@ final class WebMetadataFetcher: Sendable {
             return nil
         }
     }
+
+    static func pruneOrphanedFaviconsInBackground(
+        dataDirectory: URL,
+        configuration: LauncherConfiguration,
+        gracePeriodSeconds: TimeInterval = FaviconCacheCleanupPolicy.defaultGracePeriodSeconds
+    ) {
+        let cacheDirectory = dataDirectory.appendingPathComponent("favicon-cache", isDirectory: true)
+        let referenced = FaviconCacheCleanupPolicy.referencedFileNames(in: configuration)
+        Task.detached(priority: .utility) {
+            pruneOrphanedFavicons(
+                in: cacheDirectory,
+                referencedFileNames: referenced,
+                gracePeriodSeconds: gracePeriodSeconds
+            )
+        }
+    }
+
+    static func pruneOrphanedFavicons(
+        in cacheDirectory: URL,
+        referencedFileNames: Set<String>,
+        now: Date = Date(),
+        gracePeriodSeconds: TimeInterval = FaviconCacheCleanupPolicy.defaultGracePeriodSeconds
+    ) {
+        let fileManager = FileManager.default
+        guard let entries = try? fileManager.contentsOfDirectory(
+            at: cacheDirectory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+        var existingFiles: [(fileName: String, modifiedAt: Date?)] = []
+        for url in entries {
+            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+            guard values?.isRegularFile != false else { continue }
+            existingFiles.append((fileName: url.lastPathComponent, modifiedAt: values?.contentModificationDate))
+        }
+        let orphaned = FaviconCacheCleanupPolicy.orphanedFileNames(
+            existingFiles: existingFiles,
+            referencedFileNames: referencedFileNames,
+            now: now,
+            gracePeriodSeconds: gracePeriodSeconds
+        )
+        for fileName in orphaned {
+            try? fileManager.removeItem(at: cacheDirectory.appendingPathComponent(fileName, isDirectory: false))
+        }
+    }
 }

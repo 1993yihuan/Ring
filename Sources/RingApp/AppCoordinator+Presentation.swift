@@ -60,7 +60,7 @@ extension AppCoordinator {
             : nil
         let items = zip(session.slots, returnTargets).map { slot, returnTarget in
             RingView.Item(name: slot.displayName,
-                          icon: slot.action.map { resolver.icon(for: $0, size: CGSize(width: 64, height: 64)) },
+                          icon: slot.action.map { resolver.icon(for: $0, size: CGSize(width: 64, height: 64), allowStale: true) },
                           isFilled: slot.isFilled,
                           hoverIcon: returnTarget != nil ? returnIcon : nil,
                           hoverTitle: returnTarget.map { PreviousAppTracker.centerReturnLabel(for: $0) })
@@ -94,13 +94,15 @@ extension AppCoordinator {
                                  filled: session.filledSlots)
         }
         hapticTracker.reset()
+        materialView.reduceMotion = reduceMotion
         materialView.selectedSlot = initialDecision?.slot
         materialView.prepare(geometry: geometry)
         view.present(geometry: geometry,
                      items: items,
                      mode: inputMode,
                      showCenterLabel: session.config.showCenterLabelOnHover,
-                     decision: initialDecision)
+                     decision: initialDecision,
+                     iconProvider: resolver)
         syncSubArcInitialPointer(initialDecision: initialDecision, initialMouse: initialMouse)
         let opening = launch.opening()
         if case .playEntrance(let generation) = opening {

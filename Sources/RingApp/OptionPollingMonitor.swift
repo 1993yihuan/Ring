@@ -61,6 +61,7 @@ final class OptionPollingMonitor {
     private var reportedAmbiguous = false
     private var reportedSide = false
     private var reportedCombination = false
+    private let logWriter = DiagnosticLogWriter()
 
     private var hasFlagsMonitor: Bool { globalFlagsMonitor != nil }
     var isRunning: Bool { isStarted && mouseMonitor != nil && health == .running }
@@ -138,9 +139,10 @@ final class OptionPollingMonitor {
 
     private func handleFlagsChanged() {
         guard isStarted, tapKey != nil else { return }
-        let now = ProcessInfo.processInfo.systemUptime
         let resumingFromPause = (rateMode == .paused)
-        schedule.noteActivity(at: now)
+        if !resumingFromPause {
+            schedule.noteActivity(at: ProcessInfo.processInfo.systemUptime)
+        }
         poll(resumingFromPause: resumingFromPause)
     }
 
@@ -180,17 +182,7 @@ final class OptionPollingMonitor {
     /// Diagnostics contain listener status only, never typed characters or key codes.
     private func record(_ message: String) {
         guard let diagnosticFile else { return }
-        let stamp = ISO8601DateFormatter().string(from: Date())
-        let line = stamp + " polling " + message + "\n"
-        let directory = diagnosticFile.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if let handle = try? FileHandle(forWritingTo: diagnosticFile) {
-            handle.seekToEndOfFile()
-            handle.write(Data(line.utf8))
-            try? handle.close()
-        } else {
-            try? Data(line.utf8).write(to: diagnosticFile)
-        }
+        logWriter.append(message: message, timestamp: Date(), to: diagnosticFile)
     }
 
     /// `nil` when the double tap is not the trigger, so no sample can be read as a press.
@@ -270,4 +262,41 @@ extension OptionPollingMonitor: @preconcurrency TapKeySink {
 
     /// The probe needs a running timer; without it no sample could ever arrive.
     public var canSampleKeys: Bool { isRunning }
+}
+
+/// Queue-confined asynchronous diagnostic log writer that reuses a single `ISO8601DateFormatter`
+/// and keeps `listen-diagnostics.log` bounded to `BoundedLogFilePolicy.defaultMaxBytes`.
+private final class DiagnosticLogWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.jusda.ring.diagnostics-log", qos: .utility)
+    private let formatter = ISO8601DateFormatter()
+
+    func append(message: String, timestamp: Date, to fileURL: URL) {
+        queue.async { [self] in
+            let line = self.formatter.string(from: timestamp) + " polling " + message + "\n"
+            let lineData = Data(line.utf8)
+            let fileManager = FileManager.default
+            let directory = fileURL.deletingLastPathComponent()
+            try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            let currentSize = (try? fileManager.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.intValue ?? 0
+            if currentSize + lineData.count > BoundedLogFilePolicy.defaultMaxBytes {
+                var combined = (try? Data(contentsOf: fileURL)) ?? Data()
+                combined.append(lineData)
+                let trimmed = BoundedLogFilePolicy.trimmedTail(
+                    from: combined,
+                    maxBytes: BoundedLogFilePolicy.defaultMaxBytes
+                )
+                try? trimmed.write(to: fileURL, options: .atomic)
+                return
+            }
+
+            if let handle = try? FileHandle(forWritingTo: fileURL) {
+                handle.seekToEndOfFile()
+                handle.write(lineData)
+                try? handle.close()
+            } else {
+                try? lineData.write(to: fileURL)
+            }
+        }
+    }
 }

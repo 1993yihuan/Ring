@@ -22,8 +22,8 @@ extension AppCoordinator {
         }
         overlay.setFrame(screenFrame, display: false)
         overlayView = view
-        overlay.orderFrontRegardless()
         view.frame = NSRect(origin: .zero, size: screenFrame.size)
+        overlay.orderFrontRegardless()
     }
 
     /// One move, from one named source. `RingPointerRouting` decides whether that source may
@@ -101,9 +101,14 @@ extension AppCoordinator {
 
     private func finishKeptOverlay() {
         keepingOverlayForRelease = false
-        overlay.orderOut(nil)
+        dismissOverlay()
         inputMode = .angularClick
         monitor.forwardsPointerMoves = false
+    }
+
+    private func dismissOverlay() {
+        overlay.orderOut(nil)
+        overlay.setFrame(NSRect(x: 0, y: 0, width: 1, height: 1), display: false)
     }
 
     private func pointerClicked(at point: CGPoint) {
@@ -172,13 +177,13 @@ extension AppCoordinator {
                        returnTarget: RunningAppIdentity?,
                        keepOverlayForRelease: Bool) {
         let launchGeneration = session.launchGeneration
+        hidePanel(keepOverlayForRelease: keepOverlayForRelease)
         let launchTarget = launcher.targetIdentity(for: request.action, returnTarget: returnTarget)
         foregroundGuard.beginLaunch(generation: launchGeneration,
                                     target: launchTarget,
                                     at: now(),
                                     isStillInitializing: launcher.makeInitializationChecker())
         syncForegroundGuardRefreshTimer()
-        hidePanel(keepOverlayForRelease: keepOverlayForRelease)
         let completeLaunch: (LaunchTargetIdentity?, String?) -> Void = { [weak self] resolvedTarget, error in
             guard let self else { return }
             let timestamp = self.now()
@@ -253,6 +258,7 @@ extension AppCoordinator {
                     }
                 }
             }
+            timer.tolerance = 0.1
             RunLoop.main.add(timer, forMode: .common)
             foregroundGuardRefreshTimer = timer
         } else {
@@ -276,7 +282,7 @@ extension AppCoordinator {
         resetSubArcSession()
         if !keepOverlayForRelease {
             // The overlay goes at once so no click is caught; the plate fades out on its own.
-            overlay.orderOut(nil)
+            dismissOverlay()
         }
         beginExit()
         show(decision: nil)

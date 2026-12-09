@@ -29,8 +29,8 @@ struct QuickAppPickerView: View {
     @State private var allCandidates: [QuickAppCandidate] = []
     @State private var filteredCandidates: [QuickAppCandidate] = []
     @State private var selectedIndex: Int = 0
-    @State private var hoveredCandidateID: String?
-    @State private var isLoadingApps: Bool = true
+    @State private var isLoadingApps: Bool = false
+    @State private var hasTriggeredCandidateScan: Bool = false
     @State private var keyMonitor: Any?
 
     // Web URL tab state
@@ -93,6 +93,7 @@ struct QuickAppPickerView: View {
             self._allCandidates = State(initialValue: initial)
             self._filteredCandidates = State(initialValue: QuickAppFilter.filter(candidates: initial, query: ""))
             self._isLoadingApps = State(initialValue: false)
+            self._hasTriggeredCandidateScan = State(initialValue: true)
         }
 
         switch target.initialAction {
@@ -205,12 +206,7 @@ struct QuickAppPickerView: View {
         .preferredColorScheme(.light)
         .onAppear {
             setupMonitor()
-            loadCandidates()
-            if selectedTab == .webURL {
-                loadInstalledBrowsers()
-            } else if selectedTab == .shortcut {
-                loadShortcutsIfNeeded()
-            }
+            loadTabResourcesIfNeeded(for: selectedTab)
             if let iconFile = urlDraft.form.cachedIconFileName,
                urlDraft.form.cachedIconOwnerURL == urlDraft.form.resolvedNormalizedURL {
                 previewFavicon = iconProvider.cachedFavicon(fileName: iconFile)
@@ -218,11 +214,7 @@ struct QuickAppPickerView: View {
             focusActiveFieldForCurrentTab()
         }
         .onChange(of: selectedTab) { newTab in
-            if newTab == .webURL {
-                loadInstalledBrowsers()
-            } else if newTab == .shortcut {
-                loadShortcutsIfNeeded()
-            }
+            loadTabResourcesIfNeeded(for: newTab)
             focusActiveFieldForCurrentTab()
         }
         .onDisappear {
@@ -387,21 +379,15 @@ struct QuickAppPickerView: View {
                         ScrollView(.vertical, showsIndicators: true) {
                             LazyVGrid(columns: columns, spacing: 8) {
                                 ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
-                                    Button {
-                                        removeMonitor()
-                                        onSelectAction(.app(candidate.toAppReference()))
-                                    } label: {
-                                        candidateGridItem(candidate: candidate, isSelected: index == selectedIndex)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
-                                    .onHover { inside in
-                                        if inside {
-                                            hoveredCandidateID = candidate.id
-                                        } else if hoveredCandidateID == candidate.id {
-                                            hoveredCandidateID = nil
+                                    QuickAppCandidateCell(
+                                        candidate: candidate,
+                                        isSelected: index == selectedIndex,
+                                        iconProvider: iconProvider,
+                                        onSelect: {
+                                            removeMonitor()
+                                            onSelectAction(.app(candidate.toAppReference()))
                                         }
-                                    }
+                                    )
                                     .id(candidate.id)
                                 }
                             }
@@ -427,50 +413,6 @@ struct QuickAppPickerView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func candidateGridItem(candidate: QuickAppCandidate, isSelected: Bool) -> some View {
-        VStack(spacing: 6) {
-            ZStack(alignment: .topTrailing) {
-                Image(nsImage: iconProvider.icon(for: candidate, size: CGSize(width: 44, height: 44)))
-                    .resizable()
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                if candidate.isRunning {
-                    Circle()
-                        .fill(Color(red: 52/255, green: 199/255, blue: 89/255))
-                        .frame(width: 7.5, height: 7.5)
-                        .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
-                        .offset(x: 2, y: -2)
-                }
-            }
-
-            Text(candidate.name)
-                .font(.system(size: 12, weight: .medium))
-                .frame(height: 18)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(HTMLSpecs.textColor)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? HTMLSpecs.accentBlue.opacity(0.07) : hoverColor(for: candidate))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(isSelected ? HTMLSpecs.accentBlue.opacity(0.42) : Color.clear, lineWidth: 1)
-                .padding(-1)
-        )
-        .contentShape(Rectangle())
-    }
-
-    private func hoverColor(for candidate: QuickAppCandidate) -> Color {
-        hoveredCandidateID == candidate.id ? Color.black.opacity(0.05) : .clear
     }
 
     private var appsFooter: some View {
@@ -560,6 +502,24 @@ struct QuickAppPickerView: View {
                 self.shortcutScanError = error.message
             }
         }
+    }
+
+    private func loadTabResourcesIfNeeded(for tab: PickerTab) {
+        switch tab {
+        case .apps, .folder:
+            loadCandidatesIfNeeded()
+        case .webURL:
+            loadInstalledBrowsers()
+        case .shortcut:
+            loadShortcutsIfNeeded()
+        }
+    }
+
+    private func loadCandidatesIfNeeded() {
+        guard !hasTriggeredCandidateScan && allCandidates.isEmpty else { return }
+        hasTriggeredCandidateScan = true
+        isLoadingApps = true
+        loadCandidates()
     }
 
     private func loadCandidates() {

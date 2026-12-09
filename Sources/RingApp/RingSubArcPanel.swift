@@ -46,6 +46,14 @@ final class RingSubArcView: NSView {
         }
     }
 
+    private struct ResolvedSlotContents {
+        var idle: CGImage?
+        var hover: CGImage?
+        var hoverImageRef: NSImage?
+
+        var hasHoverIcon: Bool { hoverImageRef != nil }
+    }
+
     private let contentRoot = CALayer()
     private let farShadow = CAShapeLayer()
     private let nearShadow = CAShapeLayer()
@@ -64,20 +72,26 @@ final class RingSubArcView: NSView {
     private var panelOrigin: CGPoint = .zero
     private var items: [Item] = []
     private var iconLayers: [CALayer] = []
-    private var resolvedContents: [(idle: CGImage?, hover: CGImage?)] = []
+    private var resolvedContents: [ResolvedSlotContents] = []
     private var grainScale: CGFloat = 0
-    private var preparedGeometry: RingSubArcGeometry?
-    private var preparedItems: [Item] = []
-    private var preparedScale: CGFloat = 0
+    private var preparedPlateSignature: SubArcLocalGeometrySignature?
+    private var preparedIconSignatures: [ObjectIdentifier?] = []
+    private weak var iconProvider: SlotIconProvider?
+    private var _focusedItemIndex: Int?
+    var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var hasRegisteredAccessibilityObserver = false
 
     private static let transitionKey = "ring.subarc.transition"
     private static let washFadeKey = "ring.subarc.wash.opacity"
     private static let expandDuration: CFTimeInterval = 0.11
 
     var focusedItemIndex: Int? {
-        didSet {
-            guard oldValue != focusedItemIndex else { return }
-            updateHoverState(from: oldValue, to: focusedItemIndex)
+        get { _focusedItemIndex }
+        set {
+            guard _focusedItemIndex != newValue else { return }
+            let oldValue = _focusedItemIndex
+            _focusedItemIndex = newValue
+            updateHoverState(from: oldValue, to: newValue)
             layoutWash(animate: true)
         }
     }
@@ -92,6 +106,16 @@ final class RingSubArcView: NSView {
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         build()
+    }
+
+    deinit {
+        if hasRegisteredAccessibilityObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(
+                self,
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
+        }
     }
 
     private var allLayers: [CALayer] {
@@ -141,36 +165,71 @@ final class RingSubArcView: NSView {
 
         contentRoot.addSublayer(iconHost)
         CATransaction.commit()
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(accessibilityDisplayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil
+        )
+        hasRegisteredAccessibilityObserver = true
+    }
+
+    @objc private func accessibilityDisplayOptionsChanged() {
+        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let geometry else { return }
-        prepare(geometry: geometry, panelOrigin: panelOrigin, items: items, focusedIndex: focusedItemIndex)
+        prepare(geometry: geometry,
+                panelOrigin: panelOrigin,
+                items: items,
+                focusedIndex: focusedItemIndex,
+                iconProvider: iconProvider,
+                reduceMotion: reduceMotion)
     }
 
     func prepare(geometry: RingSubArcGeometry,
                  panelOrigin: CGPoint,
                  items: [Item],
-                 focusedIndex: Int?) {
-        let scale = window?.backingScaleFactor ?? 2
-        let needsRebuild = preparedGeometry != geometry ||
-            preparedItems != items ||
-            preparedScale != scale
-
-        if !needsRebuild, self.panelOrigin == panelOrigin, self.focusedItemIndex == focusedIndex {
-            return
+                 focusedIndex: Int?,
+                 iconProvider: SlotIconProvider? = nil,
+                 reduceMotion: Bool? = nil) {
+        if let iconProvider {
+            self.iconProvider = iconProvider
         }
+        if let reduceMotion {
+            self.reduceMotion = reduceMotion
+        }
+        let scale = window?.backingScaleFactor ?? 2
+        let plateSignature = SubArcLocalGeometrySignature(
+            geometry: geometry,
+            panelOrigin: panelOrigin,
+            boundsSize: bounds.size,
+            scale: scale
+        )
+        let iconSignatures = items.map { $0.icon.map(ObjectIdentifier.init) }
 
-        let originChanged = self.panelOrigin != panelOrigin
+        let plateNeedsRebuild = (preparedPlateSignature != plateSignature)
+        let iconsNeedRebuild = plateNeedsRebuild ||
+            preparedIconSignatures != iconSignatures ||
+            iconLayers.count != geometry.items.count
+
+        let focusChanged = (_focusedItemIndex != focusedIndex)
+        let originChanged = (self.panelOrigin != panelOrigin)
+
         self.geometry = geometry
         self.panelOrigin = panelOrigin
         self.items = items
-        self.focusedItemIndex = focusedIndex
+        self._focusedItemIndex = focusedIndex
 
-        guard needsRebuild else {
-            if originChanged {
+        if !plateNeedsRebuild && !iconsNeedRebuild {
+            syncReusedHoverIcons()
+            if focusChanged || originChanged {
                 layoutWash(animate: false)
+                applyAllHoverStates()
+            } else {
                 applyAllHoverStates()
             }
             return
@@ -179,80 +238,87 @@ final class RingSubArcView: NSView {
         let unit = geometry.unit
         let localCenter = CGPoint(x: geometry.ringCenter.x - panelOrigin.x,
                                   y: geometry.ringCenter.y - panelOrigin.y)
-        let localPlatePath = RingPresentation.selectionSectorPath(
-            centre: localCenter,
-            direction: CGPoint(x: cos(geometry.arcCenterAngleRadians),
-                               y: sin(geometry.arcCenterAngleRadians)),
-            innerRadius: geometry.innerRadius,
-            outerRadius: geometry.outerRadius,
-            halfAngle: geometry.halfSpanRadians,
-            cornerRadius: geometry.cornerRadius)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for layer in allLayers {
-            layer.contentsScale = scale
+
+        if plateNeedsRebuild {
+            let localPlatePath = RingPresentation.selectionSectorPath(
+                centre: localCenter,
+                direction: CGPoint(x: cos(geometry.arcCenterAngleRadians),
+                                   y: sin(geometry.arcCenterAngleRadians)),
+                innerRadius: geometry.innerRadius,
+                outerRadius: geometry.outerRadius,
+                halfAngle: geometry.halfSpanRadians,
+                cornerRadius: geometry.cornerRadius)
+
+            for layer in allLayers {
+                layer.contentsScale = scale
+            }
+
+            contentRoot.bounds = bounds
+            contentRoot.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            contentRoot.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+
+            for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
+                                   (nearShadow, RingMaterialTheme.nearShadow)] {
+                RingMaterialTheme.layoutShadowCaster(caster,
+                                                     spec: spec,
+                                                     frame: bounds,
+                                                     path: localPlatePath,
+                                                     unit: unit)
+            }
+
+            material.frame = bounds
+            materialMask.frame = material.bounds
+            materialMask.path = localPlatePath
+            materialMask.fillColor = NSColor.black.cgColor
+            materialMask.strokeColor = nil
+
+            tint.frame = material.bounds
+            grain.frame = material.bounds
+            if grainScale != scale {
+                grain.contents = nil
+                grain.backgroundColor = RingMaterialTheme.makeGrainPatternColor(scale: scale)
+                grainScale = scale
+            }
+
+            washHost.frame = bounds
+            washMask.frame = washHost.bounds
+            washMask.path = localPlatePath
+            washMask.fillColor = NSColor.black.cgColor
+            washMask.strokeColor = nil
+            wash.frame = washHost.bounds
+
+            outerBezel.frame = bounds
+            outerBezel.path = localPlatePath
+            outerBezel.lineWidth = RingPresentation.bezelWidth * unit
+
+            let highlightWidth = RingPresentation.highlightWidth * unit
+            let endInsetAngle = geometry.iconRadius > 0 ? (highlightWidth / geometry.iconRadius) : 0
+            let insetPath = RingPresentation.selectionSectorPath(
+                centre: localCenter,
+                direction: CGPoint(x: cos(geometry.arcCenterAngleRadians),
+                                   y: sin(geometry.arcCenterAngleRadians)),
+                innerRadius: geometry.innerRadius + highlightWidth,
+                outerRadius: geometry.outerRadius - highlightWidth,
+                halfAngle: max(geometry.halfSpanRadians - endInsetAngle, 0.01),
+                cornerRadius: max(geometry.cornerRadius - unit, 1))
+            innerHighlight.frame = bounds
+            innerHighlight.path = insetPath
+            innerHighlight.lineWidth = highlightWidth
+
+            iconHost.frame = bounds
+            preparedPlateSignature = plateSignature
         }
 
-        contentRoot.bounds = bounds
-        contentRoot.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        contentRoot.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-
-        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
-                               (nearShadow, RingMaterialTheme.nearShadow)] {
-            RingMaterialTheme.layoutShadowCaster(caster,
-                                                 spec: spec,
-                                                 frame: bounds,
-                                                 path: localPlatePath,
-                                                 unit: unit)
+        if iconsNeedRebuild {
+            rebuildIcons(geometry: geometry, panelOrigin: panelOrigin, scale: scale)
+            preparedIconSignatures = iconSignatures
+        } else {
+            syncReusedHoverIcons()
         }
-
-        material.frame = bounds
-        materialMask.frame = material.bounds
-        materialMask.path = localPlatePath
-        materialMask.fillColor = NSColor.black.cgColor
-        materialMask.strokeColor = nil
-
-        tint.frame = material.bounds
-        grain.frame = material.bounds
-        if grainScale != scale {
-            grain.contents = nil
-            grain.backgroundColor = RingMaterialTheme.makeGrainPatternColor(scale: scale)
-            grainScale = scale
-        }
-
-        washHost.frame = bounds
-        washMask.frame = washHost.bounds
-        washMask.path = localPlatePath
-        washMask.fillColor = NSColor.black.cgColor
-        washMask.strokeColor = nil
-        wash.frame = washHost.bounds
-
-        outerBezel.frame = bounds
-        outerBezel.path = localPlatePath
-        outerBezel.lineWidth = RingPresentation.bezelWidth * unit
-
-        let highlightWidth = RingPresentation.highlightWidth * unit
-        let endInsetAngle = geometry.iconRadius > 0 ? (highlightWidth / geometry.iconRadius) : 0
-        let insetPath = RingPresentation.selectionSectorPath(
-            centre: localCenter,
-            direction: CGPoint(x: cos(geometry.arcCenterAngleRadians),
-                               y: sin(geometry.arcCenterAngleRadians)),
-            innerRadius: geometry.innerRadius + highlightWidth,
-            outerRadius: geometry.outerRadius - highlightWidth,
-            halfAngle: max(geometry.halfSpanRadians - endInsetAngle, 0.01),
-            cornerRadius: max(geometry.cornerRadius - unit, 1))
-        innerHighlight.frame = bounds
-        innerHighlight.path = insetPath
-        innerHighlight.lineWidth = highlightWidth
-
-        iconHost.frame = bounds
-        rebuildIcons(geometry: geometry, panelOrigin: panelOrigin, scale: scale)
         CATransaction.commit()
-
-        preparedGeometry = geometry
-        preparedItems = items
-        preparedScale = scale
 
         layoutWash(animate: false)
         applyAllHoverStates()
@@ -301,11 +367,23 @@ final class RingSubArcView: NSView {
     }
 
     private func rebuildIcons(geometry: RingSubArcGeometry, panelOrigin: CGPoint, scale: CGFloat) {
-        for layer in iconLayers {
-            layer.removeFromSuperlayer()
+        while iconLayers.count > geometry.items.count {
+            iconLayers.removeLast().removeFromSuperlayer()
         }
-        iconLayers.removeAll(keepingCapacity: true)
+        while iconLayers.count < geometry.items.count {
+            let container = CALayer()
+            container.masksToBounds = false
+            let imageLayer = CALayer()
+            imageLayer.contentsGravity = .resizeAspect
+            imageLayer.shadowColor = NSColor.black.cgColor
+            imageLayer.shadowOpacity = 0.14
+            container.addSublayer(imageLayer)
+            iconHost.addSublayer(container)
+            iconLayers.append(container)
+        }
+
         resolvedContents.removeAll(keepingCapacity: true)
+        resolvedContents.reserveCapacity(geometry.items.count)
 
         let iconSide = geometry.childIconSize
         let unit = geometry.unit
@@ -313,38 +391,51 @@ final class RingSubArcView: NSView {
         for (index, itemGeometry) in geometry.items.enumerated() {
             let localItemCenter = CGPoint(x: itemGeometry.center.x - panelOrigin.x,
                                           y: itemGeometry.center.y - panelOrigin.y)
-            let container = CALayer()
+            let container = iconLayers[index]
+            container.transform = CATransform3DIdentity
             container.bounds = CGRect(x: 0, y: 0, width: iconSide, height: iconSide)
             container.position = localItemCenter
             container.contentsScale = scale
-            container.masksToBounds = false
-            iconHost.addSublayer(container)
-            iconLayers.append(container)
 
             let item = items.indices.contains(index) ? items[index] : nil
             let idleCG = item?.icon.flatMap { cgImage(from: $0) }
-            let hoverCG = item?.hoverIcon.flatMap { cgImage(from: $0) }
-            resolvedContents.append((idleCG, hoverCG))
+            resolvedContents.append(ResolvedSlotContents(idle: idleCG, hover: nil, hoverImageRef: item?.hoverIcon))
 
-            let imageLayer = CALayer()
-            imageLayer.frame = container.bounds
-            imageLayer.contentsGravity = .resizeAspect
-            imageLayer.contentsScale = scale
-            imageLayer.shadowRadius = 1.2 * unit
-            imageLayer.shadowOffset = CGSize(width: 0, height: -1 * unit)
-            imageLayer.shadowColor = NSColor.black.cgColor
-            imageLayer.shadowOpacity = 0.14
-            let isHovered = (index == focusedItemIndex)
-            imageLayer.contents = isHovered ? (hoverCG ?? idleCG) : idleCG
-            container.addSublayer(imageLayer)
+            if let imageLayer = container.sublayers?.first {
+                imageLayer.frame = container.bounds
+                imageLayer.contentsScale = scale
+                imageLayer.shadowRadius = 1.2 * unit
+                imageLayer.shadowOffset = CGSize(width: 0, height: -1 * unit)
+                let isHovered = (index == _focusedItemIndex)
+                imageLayer.contents = (isHovered && item?.hoverIcon != nil)
+                    ? (resolvedHoverCG(at: index) ?? idleCG)
+                    : idleCG
+            }
         }
+    }
+
+    private func syncReusedHoverIcons() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for index in resolvedContents.indices {
+            let newHover = items.indices.contains(index) ? items[index].hoverIcon : nil
+            if resolvedContents[index].hoverImageRef !== newHover {
+                resolvedContents[index].hoverImageRef = newHover
+                resolvedContents[index].hover = nil
+                if iconLayers.indices.contains(index),
+                   let imageLayer = iconLayers[index].sublayers?.first {
+                    imageLayer.contents = resolvedContents[index].idle
+                }
+            }
+        }
+        CATransaction.commit()
     }
 
     private func applyAllHoverStates() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for index in iconLayers.indices {
-            applyHoverState(at: index, focused: focusedItemIndex)
+            applyHoverState(at: index, focused: _focusedItemIndex)
         }
         CATransaction.commit()
     }
@@ -370,23 +461,39 @@ final class RingSubArcView: NSView {
         container.transform = CATransform3DMakeScale(scale, scale, 1)
         if resolvedContents.indices.contains(index),
            let imageLayer = container.sublayers?.first {
-            let entry = resolvedContents[index]
-            imageLayer.contents = isFocused ? (entry.hover ?? entry.idle) : entry.idle
+            if isFocused, resolvedContents[index].hasHoverIcon {
+                imageLayer.contents = resolvedHoverCG(at: index) ?? resolvedContents[index].idle
+            } else {
+                imageLayer.contents = resolvedContents[index].idle
+            }
         }
+    }
+
+    private func resolvedHoverCG(at index: Int) -> CGImage? {
+        guard resolvedContents.indices.contains(index) else { return nil }
+        if let cached = resolvedContents[index].hover {
+            return cached
+        }
+        guard items.indices.contains(index), let hoverImage = items[index].hoverIcon else {
+            return nil
+        }
+        let cg = cgImage(from: hoverImage)
+        resolvedContents[index].hover = cg
+        return cg
     }
 
     private func layoutWash(animate: Bool) {
         guard let geometry else { return }
         washHost.removeAnimation(forKey: Self.washFadeKey)
 
-        guard let focusedItemIndex,
+        guard let focusedItemIndex = _focusedItemIndex,
               geometry.items.indices.contains(focusedItemIndex) else {
             let fromOpacity = washHost.presentation()?.opacity ?? washHost.opacity
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             washHost.opacity = 0
             CATransaction.commit()
-            if animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if animate && !reduceMotion {
                 let fade = CABasicAnimation(keyPath: "opacity")
                 fade.fromValue = fromOpacity
                 fade.toValue = 0
@@ -423,7 +530,7 @@ final class RingSubArcView: NSView {
         wash.path = path
         washHost.opacity = 1
         CATransaction.commit()
-        if animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && fromOpacity < 0.99 {
+        if animate && !reduceMotion && fromOpacity < 0.99 {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = fromOpacity
             fade.toValue = 1
@@ -434,6 +541,9 @@ final class RingSubArcView: NSView {
     }
 
     private func cgImage(from image: NSImage) -> CGImage? {
+        if let iconProvider {
+            return iconProvider.cgImage(for: image)
+        }
         var rect = CGRect(origin: .zero, size: image.size)
         return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
     }

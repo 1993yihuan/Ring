@@ -37,3 +37,65 @@ public enum SlotIconCacheChangePolicy {
         return SlotIconCacheUpdatePlan(shouldInvalidateAll: false, slotsToPrewarm: changedSlots)
     }
 }
+
+/// Pure policy for collecting referenced favicon filenames across all persisted slots
+/// (including hidden trailing slots and folder items) and identifying orphaned PNGs to prune.
+public enum FaviconCacheCleanupPolicy {
+    public static let defaultGracePeriodSeconds: TimeInterval = 60
+
+    public static func referencedFileNames(in configuration: LauncherConfiguration) -> Set<String> {
+        var names = Set<String>()
+        for slot in configuration.slots {
+            guard let action = slot.action else { continue }
+            collectReferencedFileNames(from: action, into: &names)
+        }
+        return names
+    }
+
+    private static func collectReferencedFileNames(from action: SlotAction, into names: inout Set<String>) {
+        switch action {
+        case .webURL(let web):
+            if let fileName = validFileName(web.cachedIconFileName) {
+                names.insert(fileName)
+            }
+        case .folder(let folder):
+            for item in folder.items {
+                if case .webURL(let web) = item.action,
+                   let fileName = validFileName(web.cachedIconFileName) {
+                    names.insert(fileName)
+                }
+            }
+        case .app, .file, .systemAction, .shortcut:
+            break
+        }
+    }
+
+    private static func validFileName(_ fileName: String?) -> String? {
+        guard let fileName,
+              !fileName.isEmpty,
+              !fileName.contains("/"),
+              !fileName.contains("..") else {
+            return nil
+        }
+        return fileName
+    }
+
+    public static func orphanedFileNames(
+        existingFiles: [(fileName: String, modifiedAt: Date?)],
+        referencedFileNames: Set<String>,
+        now: Date,
+        gracePeriodSeconds: TimeInterval = defaultGracePeriodSeconds
+    ) -> [String] {
+        var orphaned: [String] = []
+        for entry in existingFiles {
+            guard entry.fileName.lowercased().hasSuffix(".png"),
+                  !referencedFileNames.contains(entry.fileName),
+                  let modifiedAt = entry.modifiedAt,
+                  now.timeIntervalSince(modifiedAt) >= gracePeriodSeconds else {
+                continue
+            }
+            orphaned.append(entry.fileName)
+        }
+        return orphaned
+    }
+}

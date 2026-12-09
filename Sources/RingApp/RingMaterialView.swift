@@ -11,6 +11,10 @@ import RingCore
 ///
 /// Hit testing stays in RingCore. Nothing here is asked which slot is under the pointer.
 final class RingMaterialView: NSView {
+    /// Rasterized static plate container holding dual shadows, ceramic band fill/grain,
+    /// and the four edge hairlines below `washHost` so hover rotations & open/close animations
+    /// composite one cached offscreen bitmap instead of 10+ live masked/shadowed layers.
+    private let staticPlateLayer = CALayer()
     /// Two drop shadows, as in the website's `filter: drop-shadow(…) drop-shadow(…) `.
     private let farShadow = CAShapeLayer()
     private let nearShadow = CAShapeLayer()
@@ -35,6 +39,8 @@ final class RingMaterialView: NSView {
     private var preparedScale: CGFloat = 0
     private var lastSelectedSlot: Int?
     private var currentHighlightAngle: Double = 0
+    var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var hasRegisteredAccessibilityObserver = false
     private static let highlightFadeKey = "ring.highlight.opacity"
     private static let highlightRotateKey = "ring.highlight.rotate"
 
@@ -58,8 +64,18 @@ final class RingMaterialView: NSView {
         build()
     }
 
+    deinit {
+        if hasRegisteredAccessibilityObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(
+                self,
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
+        }
+    }
+
     private var allLayers: [CALayer] {
-        [farShadow, nearShadow, material, materialMask, tint, grain,
+        [staticPlateLayer, farShadow, nearShadow, material, materialMask, tint, grain,
          washHost, washMask, wash, outerBezel, outerHighlight, innerBezel, innerHighlight]
     }
 
@@ -72,17 +88,33 @@ final class RingMaterialView: NSView {
         layer?.masksToBounds = false
         layer?.isGeometryFlipped = false
 
+        staticPlateLayer.masksToBounds = false
+        staticPlateLayer.shouldRasterize = true
+        layer?.addSublayer(staticPlateLayer)
+
         for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
                                (nearShadow, RingMaterialTheme.nearShadow)] {
             RingMaterialTheme.configureShadowCaster(caster, spec: spec)
-            layer?.addSublayer(caster)
+            staticPlateLayer.addSublayer(caster)
         }
 
         material.mask = materialMask
-        layer?.addSublayer(material)
+        staticPlateLayer.addSublayer(material)
         RingMaterialTheme.configureTintLayer(tint)
         material.addSublayer(tint)
         material.addSublayer(grain)
+
+        for edge in [outerBezel, outerHighlight, innerBezel, innerHighlight] {
+            edge.fillColor = nil
+            edge.lineCap = .butt
+            edge.lineJoin = .miter
+            staticPlateLayer.addSublayer(edge)
+        }
+        // `#C9C3B9` at 1.15, white at 70% / 65% and 1.05.
+        outerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
+        innerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
+        outerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.70).cgColor
+        innerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.65).cgColor
 
         washHost.mask = washMask
         washHost.opacity = 0
@@ -91,18 +123,26 @@ final class RingMaterialView: NSView {
         // in the warm family and the grain under it still shows through.
         wash.fillColor = RingMaterialTheme.washFill.cgColor
         washHost.addSublayer(wash)
+        CATransaction.commit()
 
-        for edge in [outerBezel, outerHighlight, innerBezel, innerHighlight] {
-            edge.fillColor = nil
-            edge.lineCap = .butt
-            edge.lineJoin = .miter
-            layer?.addSublayer(edge)
-        }
-        // `#C9C3B9` at 1.15, white at 70% / 65% and 1.05.
-        outerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
-        innerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
-        outerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.70).cgColor
-        innerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.65).cgColor
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(accessibilityDisplayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil
+        )
+        hasRegisteredAccessibilityObserver = true
+    }
+
+    @objc private func accessibilityDisplayOptionsChanged() {
+        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        staticPlateLayer.frame = bounds
         CATransaction.commit()
     }
 
@@ -141,6 +181,10 @@ final class RingMaterialView: NSView {
         for layer in allLayers {
             layer.contentsScale = scale
         }
+        staticPlateLayer.frame = bounds
+        staticPlateLayer.masksToBounds = false
+        staticPlateLayer.shouldRasterize = true
+        staticPlateLayer.rasterizationScale = scale
 
         for host in [material, washHost] {
             host.frame = bounds
@@ -236,8 +280,7 @@ final class RingMaterialView: NSView {
         let count = geometry.iconFrames.count
         guard count > 0 else { return }
 
-        let duration = animate ? RingLaunchAnimation.highlightDuration(
-            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) : 0
+        let duration = animate ? RingLaunchAnimation.highlightDuration(reduceMotion: reduceMotion) : 0
 
         if !animate || duration <= 0 {
             washHost.removeAnimation(forKey: Self.highlightFadeKey)

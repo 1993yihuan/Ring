@@ -59,6 +59,15 @@ public struct PollingOptionState: Sendable {
             return []
         }
 
+        // While paused (0Hz), unrelated modifier transitions (e.g. Shift, Cmd, Ctrl, Fn, CapsLock)
+        // when the watched tap key is neither previously nor currently down only sync the
+        // baseline without raising `.interference` or waking the 120Hz timer.
+        if resumingFromPause && !previous.anyDown && !current.anyDown {
+            blockedUntilRelease = false
+            reportedInterference = false
+            return []
+        }
+
         // While the monitor was paused (0Hz), ordinary typing incremented `keyDownCount`.
         // Ignore that stale delta on the wakeup frame when no modifier was held before pause.
         let keyDownChanged = (resumingFromPause && !previous.anyDown)
@@ -154,5 +163,28 @@ public struct OptionPollingSchedule: Sendable {
         }
         guard hasTapKey else { return .paused }
         return hasFlagsMonitor ? .paused : .idle
+    }
+}
+
+/// Pure size-bound policy for `listen-diagnostics.log` so long-running sessions keep only
+/// the most recent tail when a log grows past `maxBytes`.
+public enum BoundedLogFilePolicy {
+    public static let defaultMaxBytes = 256 * 1024
+
+    public static func trimmedTail(from data: Data,
+                                 maxBytes: Int = defaultMaxBytes,
+                                 keepBytes: Int? = nil) -> Data {
+        guard maxBytes > 0, data.count > maxBytes else {
+            return data
+        }
+        let targetKeep = min(max(keepBytes ?? (maxBytes / 2), 1), maxBytes)
+        let rawStart = data.index(data.endIndex, offsetBy: -targetKeep)
+        if let newlineIndex = data[rawStart..<data.endIndex].firstIndex(of: 0x0A) {
+            let nextIndex = data.index(after: newlineIndex)
+            if nextIndex < data.endIndex {
+                return Data(data[nextIndex..<data.endIndex])
+            }
+        }
+        return Data(data[rawStart..<data.endIndex])
     }
 }

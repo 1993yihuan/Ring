@@ -9,6 +9,9 @@ extension AppCoordinator {
         subArcDebounceTask = nil
         subArcState.collapse()
         subArcPresentationSnapshot = nil
+        subArcCachedFolder = nil
+        subArcCachedReturnEnabled = false
+        subArcCachedFrontmostIdentity = nil
         ringView?.overrideCenterText = nil
         subArcView?.resetAnimations()
         subArcPanel.orderOut(nil)
@@ -178,39 +181,62 @@ extension AppCoordinator {
     }
 
     private func syncSubArcPanelPresentation(wasExpanded: Bool) {
-        let nextPayload: (snapshot: SubArcPresentationSnapshot, folder: SlotFolder, returnTargets: [RunningAppIdentity?])?
-        if session.isVisible,
-           let folderSlot = subArcState.expandedFolderSlot,
-           let subGeometry = subArcState.geometry,
-           session.slots.indices.contains(folderSlot),
-           case .folder(let folder)? = session.slots[folderSlot].action,
-           !folder.items.isEmpty {
-            let returnTargets = folder.items.map { resolvedReturnTarget(for: $0.action) }
-            let signatures = zip(folder.items, returnTargets).map { item, returnTarget in
-                SubArcPresentationItemSignature(displayName: item.displayName,
-                                                 action: item.action,
-                                                 showsReturnIcon: returnTarget != nil)
+        guard session.isVisible,
+              let folderSlot = subArcState.expandedFolderSlot,
+              let subGeometry = subArcState.geometry,
+              session.slots.indices.contains(folderSlot),
+              case .folder(let folder)? = session.slots[folderSlot].action,
+              !folder.items.isEmpty else {
+            subArcPresentationSnapshot = nil
+            subArcCachedFolder = nil
+            if subArcPanel.isVisible {
+                subArcView?.resetAnimations()
+                subArcPanel.orderOut(nil)
             }
-            let shadowMargin = 36 * subGeometry.unit
-            let frame = subGeometry.boundingRect(margin: shadowMargin)
-            let snapshot = SubArcPresentationSnapshot(folderSlot: folderSlot,
-                                                      geometry: subGeometry,
-                                                      panelFrame: frame,
-                                                      items: signatures)
-            nextPayload = (snapshot, folder, returnTargets)
-        } else {
-            nextPayload = nil
+            return
         }
+
+        if SubArcPresentationSync.canFastUpdateFocus(
+            isRingVisible: session.isVisible,
+            wasExpanded: wasExpanded,
+            isPanelVisible: subArcPanel.isVisible,
+            previousSnapshot: subArcPresentationSnapshot,
+            expandedFolderSlot: folderSlot,
+            geometry: subGeometry,
+            cachedFolder: subArcCachedFolder,
+            currentFolder: folder,
+            cachedReturnToPreviousEnabled: subArcCachedReturnEnabled,
+            currentReturnToPreviousEnabled: session.config.returnToPreviousAppEnabled,
+            cachedFrontmostIdentity: subArcCachedFrontmostIdentity,
+            currentFrontmostIdentity: activeFrontmostIdentity
+        ) {
+            subArcView?.focusedItemIndex = subArcState.focusedItemIndex
+            return
+        }
+
+        let returnTargets = folder.items.map { resolvedReturnTarget(for: $0.action) }
+        let signatures = zip(folder.items, returnTargets).map { item, returnTarget in
+            SubArcPresentationItemSignature(displayName: item.displayName,
+                                             action: item.action,
+                                             showsReturnIcon: returnTarget != nil)
+        }
+        let shadowMargin = 36 * subGeometry.unit
+        let frame = subGeometry.boundingRect(margin: shadowMargin)
+        let snapshot = SubArcPresentationSnapshot(folderSlot: folderSlot,
+                                                  geometry: subGeometry,
+                                                  panelFrame: frame,
+                                                  items: signatures)
 
         let plan = SubArcPresentationSync.plan(previousSnapshot: subArcPresentationSnapshot,
                                                wasExpanded: wasExpanded,
                                                isPanelVisible: subArcPanel.isVisible,
-                                               nextSnapshot: nextPayload?.snapshot,
+                                               nextSnapshot: snapshot,
                                                focusedItemIndex: subArcState.focusedItemIndex)
 
         switch plan {
         case .hide:
             subArcPresentationSnapshot = nil
+            subArcCachedFolder = nil
             if subArcPanel.isVisible {
                 subArcView?.resetAnimations()
                 subArcPanel.orderOut(nil)
@@ -218,19 +244,18 @@ extension AppCoordinator {
         case .updateFocusOnly(let focusedItemIndex):
             subArcView?.focusedItemIndex = focusedItemIndex
         case .rebuild(let snapshot, let focusedItemIndex, let playExpandAnimation):
-            guard let nextPayload else { return }
             let resolver = iconProvider ?? SlotIconProvider(
                 dataDirectory: dataDirectory ?? FileManager.default.homeDirectoryForCurrentUser
             )
-            let hasReturnTarget = nextPayload.returnTargets.contains(where: { $0 != nil })
+            let hasReturnTarget = returnTargets.contains(where: { $0 != nil })
             let returnIcon: NSImage? = (session.config.returnToPreviousAppEnabled && hasReturnTarget)
                 ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))
                 : nil
 
-            let items = zip(nextPayload.folder.items, nextPayload.returnTargets).map { item, returnTarget in
+            let items = zip(folder.items, returnTargets).map { item, returnTarget in
                 RingSubArcView.Item(
                     name: item.displayName,
-                    icon: resolver.icon(for: item.action, size: CGSize(width: 64, height: 64)),
+                    icon: resolver.icon(for: item.action, size: CGSize(width: 64, height: 64), allowStale: true),
                     hoverIcon: returnTarget != nil ? returnIcon : nil)
             }
 
@@ -244,8 +269,13 @@ extension AppCoordinator {
             view.prepare(geometry: snapshot.geometry,
                          panelOrigin: snapshot.panelFrame.origin,
                          items: items,
-                         focusedIndex: focusedItemIndex)
+                         focusedIndex: focusedItemIndex,
+                         iconProvider: resolver,
+                         reduceMotion: reduceMotion)
             subArcPresentationSnapshot = snapshot
+            subArcCachedFolder = folder
+            subArcCachedReturnEnabled = session.config.returnToPreviousAppEnabled
+            subArcCachedFrontmostIdentity = activeFrontmostIdentity
 
             if playExpandAnimation {
                 subArcPanel.order(.above, relativeTo: panel.windowNumber)

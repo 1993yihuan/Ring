@@ -282,4 +282,184 @@ final class PerformanceOptimizationTests: XCTestCase {
         print(String(format: "[PerfBenchmark] QuickAppScanner(40 apps): cold=%.3fms warm=%.3fms | GrainTile: %dB -> %dB (%.1fx) | IdlePoll: 60Hz (240 IPC/s) -> 0Hz (.paused)",
                      coldElapsedMs, warmElapsedMs, legacyGrainBytes, tiledGrainBytes, grainReduction))
     }
+
+    func testUnrelatedModifierKeysWhilePausedSyncBaselineWithoutWaking120Hz() {
+        var poll = PollingOptionState()
+        var schedule = OptionPollingSchedule()
+        let t0: TimeInterval = 2000.0
+
+        // Initial clean baseline while paused (0Hz).
+        XCTAssertEqual(
+            poll.consume(OptionPollSnapshot(leftDown: false, rightDown: false, aggregateFlag: false, keyDownCount: 10)),
+            []
+        )
+        XCTAssertEqual(
+            schedule.mode(hasTapKey: true, hasCombinationProbe: false, forwardsPointerMoves: false,
+                          anyKeyDown: false, now: t0, hasFlagsMonitor: true),
+            .paused
+        )
+
+        // Pressing Shift / Cmd / Ctrl while paused: neither previously nor currently down -> no interference, stays 0Hz.
+        let shiftDown = OptionPollSnapshot(leftDown: false, rightDown: false, aggregateFlag: false,
+                                           otherModifiers: true, keyDownCount: 25)
+        let eventsDown = poll.consume(shiftDown, resumingFromPause: true)
+        XCTAssertEqual(eventsDown, [])
+        XCTAssertEqual(
+            schedule.mode(hasTapKey: true, hasCombinationProbe: false, forwardsPointerMoves: false,
+                          anyKeyDown: shiftDown.anyDown, now: t0 + 0.01, hasFlagsMonitor: true),
+            .paused
+        )
+
+        // Pressing target tapKey while Shift is still held MUST raise `.interference` and block.
+        let optionWithShift = OptionPollSnapshot(leftDown: true, rightDown: false, aggregateFlag: true,
+                                                 otherModifiers: true, keyDownCount: 25)
+        XCTAssertEqual(poll.consume(optionWithShift, resumingFromPause: true), [.interference])
+        // Releasing both returns cleanly to baseline.
+        XCTAssertEqual(poll.consume(OptionPollSnapshot(leftDown: false, rightDown: false, aggregateFlag: false, keyDownCount: 25)), [])
+
+        // Releasing Shift while paused syncs baseline cleanly, then clean Option press wakes 120Hz immediately.
+        XCTAssertEqual(poll.consume(shiftDown, resumingFromPause: true), [])
+        let shiftUp = OptionPollSnapshot(leftDown: false, rightDown: false, aggregateFlag: false,
+                                         otherModifiers: false, keyDownCount: 25)
+        XCTAssertEqual(poll.consume(shiftUp, resumingFromPause: true), [])
+
+        let firstOptionDown = OptionPollSnapshot(leftDown: true, rightDown: false, aggregateFlag: true, keyDownCount: 25)
+        let optionEvents = poll.consume(firstOptionDown, resumingFromPause: true)
+        XCTAssertEqual(optionEvents, [.optionDown(.left)])
+        schedule.noteActivity(at: t0 + 1.0)
+        XCTAssertEqual(
+            schedule.mode(hasTapKey: true, hasCombinationProbe: false, forwardsPointerMoves: false,
+                          anyKeyDown: firstOptionDown.anyDown, now: t0 + 1.0, hasFlagsMonitor: true),
+            .active
+        )
+
+        // Once active (e.g., awaiting second tap), unrelated modifier MUST immediately raise `.interference`.
+        XCTAssertEqual(poll.consume(OptionPollSnapshot(leftDown: false, rightDown: false, aggregateFlag: false, keyDownCount: 25)), [.optionUp(.left)])
+        XCTAssertEqual(poll.consume(shiftDown, resumingFromPause: false), [.interference])
+    }
+
+    func testTimedStampPolicyCacheDecisionSupportsStaleWhileRevalidateAndZeroTTLSync() {
+        XCTAssertEqual(TimedStampPolicy.cacheDecision(validatedAt: 100, now: 110, ttl: 30, allowStale: true), .fresh)
+        XCTAssertEqual(TimedStampPolicy.cacheDecision(validatedAt: 100, now: 135, ttl: 30, allowStale: true), .staleUseAndRevalidateAsync)
+        XCTAssertEqual(TimedStampPolicy.cacheDecision(validatedAt: 100, now: 135, ttl: 30, allowStale: false), .expiredRevalidateSync)
+        XCTAssertEqual(TimedStampPolicy.cacheDecision(validatedAt: 100, now: 100, ttl: 0, allowStale: true), .expiredRevalidateSync)
+    }
+
+    func testSubArcLocalGeometrySignatureReusesAcrossScreenPositionsAndFastPathGatesFocus() throws {
+        let visibleFrame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let g1 = try XCTUnwrap(RingSubArcLayout.computeLayout(
+            ringCenter: CGPoint(x: 500, y: 500),
+            unit: 1.0,
+            parentSlotIndex: 0,
+            visibleSlotCount: 8,
+            itemCount: 3,
+            visibleFrame: visibleFrame
+        ))
+        let g2 = try XCTUnwrap(RingSubArcLayout.computeLayout(
+            ringCenter: CGPoint(x: 1120, y: 640),
+            unit: 1.0,
+            parentSlotIndex: 0,
+            visibleSlotCount: 8,
+            itemCount: 3,
+            visibleFrame: visibleFrame
+        ))
+
+        let frame1 = g1.boundingRect(margin: 36 * g1.unit)
+        let frame2 = g2.boundingRect(margin: 36 * g2.unit)
+        let sig1 = SubArcLocalGeometrySignature(geometry: g1, panelOrigin: frame1.origin, boundsSize: frame1.size, scale: 2.0)
+        let sig2 = SubArcLocalGeometrySignature(geometry: g2, panelOrigin: frame2.origin, boundsSize: frame2.size, scale: 2.0)
+        XCTAssertEqual(sig1, sig2)
+
+        let sig1x = SubArcLocalGeometrySignature(geometry: g1, panelOrigin: frame1.origin, boundsSize: frame1.size, scale: 1.0)
+        XCTAssertNotEqual(sig1, sig1x)
+
+        let folder = SlotFolder(name: "Tools", items: [
+            FolderItem(action: .systemAction(.lockScreen)),
+            FolderItem(action: .systemAction(.toggleMute))
+        ])
+        let snapshot = SubArcPresentationSnapshot(
+            folderSlot: 0,
+            geometry: g1,
+            panelFrame: frame1,
+            items: [
+                SubArcPresentationItemSignature(displayName: "Lock", action: .systemAction(.lockScreen), showsReturnIcon: false),
+                SubArcPresentationItemSignature(displayName: "Mute", action: .systemAction(.toggleMute), showsReturnIcon: false)
+            ]
+        )
+
+        XCTAssertTrue(SubArcPresentationSync.canFastUpdateFocus(
+            isRingVisible: true,
+            wasExpanded: true,
+            isPanelVisible: true,
+            previousSnapshot: snapshot,
+            expandedFolderSlot: 0,
+            geometry: g1,
+            cachedFolder: folder,
+            currentFolder: folder,
+            cachedReturnToPreviousEnabled: true,
+            currentReturnToPreviousEnabled: true,
+            cachedFrontmostIdentity: nil,
+            currentFrontmostIdentity: nil
+        ))
+
+        XCTAssertFalse(SubArcPresentationSync.canFastUpdateFocus(
+            isRingVisible: true,
+            wasExpanded: true,
+            isPanelVisible: true,
+            previousSnapshot: snapshot,
+            expandedFolderSlot: 0,
+            geometry: g1,
+            cachedFolder: folder,
+            currentFolder: folder,
+            cachedReturnToPreviousEnabled: true,
+            currentReturnToPreviousEnabled: false,
+            cachedFrontmostIdentity: nil,
+            currentFrontmostIdentity: nil
+        ))
+    }
+
+    func testFaviconCacheCleanupPolicyPreservesTrailingSlotsFoldersAndRecentFiles() {
+        var config = LauncherConfiguration.empty(visibleSlotCount: 3)
+        config.slots[0].action = .webURL(WebURLReference(urlString: "https://a.example", displayName: "A", cachedIconFileName: "visible.png"))
+        config.slots[1].action = .folder(SlotFolder(name: "Web", items: [
+            FolderItem(action: .webURL(WebURLReference(urlString: "https://b.example", displayName: "B", cachedIconFileName: "folder.png")))
+        ]))
+        // Hidden trailing slot 6 (> visibleSlotCount) must still protect its favicon!
+        config.slots[6].action = .webURL(WebURLReference(urlString: "https://c.example", displayName: "C", cachedIconFileName: "hidden-tail.png"))
+
+        let referenced = FaviconCacheCleanupPolicy.referencedFileNames(in: config)
+        XCTAssertEqual(referenced, ["visible.png", "folder.png", "hidden-tail.png"])
+
+        let now = Date(timeIntervalSince1970: 10_000)
+        let files: [(fileName: String, modifiedAt: Date?)] = [
+            ("visible.png", now.addingTimeInterval(-3600)),
+            ("folder.png", now.addingTimeInterval(-3600)),
+            ("hidden-tail.png", now.addingTimeInterval(-3600)),
+            ("fresh-preview.png", now.addingTimeInterval(-20)), // < 60s grace period -> keep
+            ("orphan-old.png", now.addingTimeInterval(-120)),   // >= 60s & unreferenced -> prune
+            (".DS_Store", now.addingTimeInterval(-3600))        // non-PNG -> ignore
+        ]
+        let pruned = FaviconCacheCleanupPolicy.orphanedFileNames(
+            existingFiles: files,
+            referencedFileNames: referenced,
+            now: now,
+            gracePeriodSeconds: 60
+        )
+        XCTAssertEqual(pruned, ["orphan-old.png"])
+    }
+
+    func testBoundedLogFilePolicyTrimsToRecentLinesOnNewlineBoundary() {
+        let lines = (0..<20).map { "2026-12-09T12:00:00Z polling event-\($0)\n" }.joined()
+        let data = Data(lines.utf8)
+        let trimmed = BoundedLogFilePolicy.trimmedTail(from: data, maxBytes: 200, keepBytes: 100)
+
+        XCTAssertLessThanOrEqual(trimmed.count, 100)
+        let text = String(decoding: trimmed, as: UTF8.self)
+        XCTAssertTrue(text.hasSuffix("event-19\n"))
+        XCTAssertTrue(text.hasPrefix("2026-12-09T12:00:00Z polling event-"))
+
+        // Under limit returns untouched.
+        let small = Data("short\n".utf8)
+        XCTAssertEqual(BoundedLogFilePolicy.trimmedTail(from: small, maxBytes: 200), small)
+    }
 }

@@ -31,6 +31,14 @@ final class SlotIconProvider: @unchecked Sendable {
         }
     }
 
+    private final class CachedCGImageBox {
+        let cgImage: CGImage
+
+        init(_ cgImage: CGImage) {
+            self.cgImage = cgImage
+        }
+    }
+
     private struct CachedHandlerPath {
         let path: String?
         let validatedAt: TimeInterval
@@ -39,15 +47,24 @@ final class SlotIconProvider: @unchecked Sendable {
     static let defaultStampTTL: TimeInterval = 30
 
     let dataDirectory: URL
-    private let stampTTL: TimeInterval
-    private let now: @Sendable () -> TimeInterval
-    private let prewarmQueue = DispatchQueue(label: "com.jusda.ring.icon-prewarm", qos: .utility)
+    let stampTTL: TimeInterval
+    let now: @Sendable () -> TimeInterval
+    let prewarmQueue = DispatchQueue(label: "com.jusda.ring.icon-prewarm", qos: .utility)
 
-    private let cacheLock = NSLock()
+    let cacheLock = NSLock()
     private let pathIconCache = NSCache<NSString, CachedFileIcon>()
     private let faviconCache = NSCache<NSString, CachedFileIcon>()
-    private let generatedIconCache = NSCache<NSString, NSImage>()
+    let generatedIconCache = NSCache<NSString, NSImage>()
+    private let cgImageCache = NSMapTable<NSImage, CachedCGImageBox>(
+        keyOptions: [.weakMemory, .objectPointerPersonality],
+        valueOptions: [.strongMemory]
+    )
     private var deepLinkHandlerCache: [String: CachedHandlerPath] = [:]
+    var folderCacheKeys: Set<NSString> = []
+    private var inFlightPathRevalidations: Set<String> = []
+    private var inFlightFaviconRevalidations: Set<String> = []
+    private var inFlightDeepLinkRevalidations: Set<String> = []
+    private var cacheGeneration: UInt64 = 0
 
     var faviconCacheDirectory: URL {
         dataDirectory.appendingPathComponent("favicon-cache", isDirectory: true)
@@ -67,10 +84,49 @@ final class SlotIconProvider: @unchecked Sendable {
     func invalidateCache() {
         cacheLock.lock()
         defer { cacheLock.unlock() }
+        cacheGeneration &+= 1
         pathIconCache.removeAllObjects()
         faviconCache.removeAllObjects()
         generatedIconCache.removeAllObjects()
+        cgImageCache.removeAllObjects()
         deepLinkHandlerCache.removeAll()
+        folderCacheKeys.removeAll()
+        inFlightPathRevalidations.removeAll()
+        inFlightFaviconRevalidations.removeAll()
+        inFlightDeepLinkRevalidations.removeAll()
+    }
+
+    /// Returns a cached decoded `CGImage` bound to the `NSImage` instance's lifetime via weak
+    /// pointer-identity keys, avoiding repeated `NSImage.cgImage(forProposedRect:)` decoding
+    /// across main-ring rebuilds and outer-arc openings without ABA collisions.
+    func cgImage(for image: NSImage) -> CGImage? {
+        cacheLock.lock()
+        if let boxed = cgImageCache.object(forKey: image) {
+            cacheLock.unlock()
+            return boxed.cgImage
+        }
+        cacheLock.unlock()
+
+        var rect = CGRect(origin: .zero, size: image.size)
+        guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
+            return nil
+        }
+
+        cacheLock.lock()
+        if let existing = cgImageCache.object(forKey: image) {
+            cacheLock.unlock()
+            return existing.cgImage
+        }
+        cgImageCache.setObject(CachedCGImageBox(cg), forKey: image)
+        cacheLock.unlock()
+        return cg
+    }
+
+    private func invalidateFolderCacheLocked() {
+        for key in folderCacheKeys {
+            generatedIconCache.removeObject(forKey: key)
+        }
+        folderCacheKeys.removeAll()
     }
 
     func prewarm(slots: [Slot], size: CGSize = CGSize(width: 64, height: 64)) {
@@ -103,130 +159,88 @@ final class SlotIconProvider: @unchecked Sendable {
         }
     }
 
-    func icon(for action: SlotAction, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
+    func icon(for action: SlotAction, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
         switch action {
         case .app(let app):
-            return icon(forApp: app, size: size)
+            return icon(forApp: app, size: size, allowStale: allowStale)
         case .file(let file):
-            return icon(forFile: file)
+            return icon(forFile: file, allowStale: allowStale)
         case .webURL(let web):
-            return icon(forWebURL: web, size: size)
+            return icon(forWebURL: web, size: size, allowStale: allowStale)
         case .systemAction(let kind):
             return systemActionIcon(for: kind, size: size)
         case .shortcut:
             return shortcutIcon(size: size)
         case .folder(let folder):
-            return icon(for: folder, size: size)
+            return icon(for: folder, size: size, allowStale: allowStale)
         }
     }
 
-    func icon(for leafAction: LeafSlotAction, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        icon(for: leafAction.asSlotAction, size: size)
+    func icon(for leafAction: LeafSlotAction, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
+        icon(for: leafAction.asSlotAction, size: size, allowStale: allowStale)
     }
 
-    func icon(for folder: SlotFolder, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        let side = max(min(size.width, size.height), 16)
-        let previewItems = Array(folder.items.prefix(4))
-        let key = FolderIconCacheKey.folderSignature(items: previewItems, side: Int(side.rounded())) as NSString
-
+    /// Returns a cached candidate icon without performing `stat()` or `NSWorkspace` IPC on the
+    /// caller thread. Stale entries still return immediately while revalidating in the background.
+    func cachedCandidateIconIfPresent(for candidate: QuickAppCandidate) -> NSImage? {
+        let key = candidate.path as NSString
+        let currentTime = now()
         cacheLock.lock()
-        if let cached = generatedIconCache.object(forKey: key) {
+        guard let cached = pathIconCache.object(forKey: key) else {
             cacheLock.unlock()
+            return nil
+        }
+        let decision = TimedStampPolicy.cacheDecision(
+            validatedAt: cached.validatedAt,
+            now: currentTime,
+            ttl: stampTTL,
+            allowStale: true
+        )
+        cacheLock.unlock()
+        if case .staleUseAndRevalidateAsync = decision {
+            schedulePathRevalidation(path: candidate.path, checkBundleInfoPlist: true)
+        }
+        return cached.image
+    }
+
+    func loadCandidateIcon(_ candidate: QuickAppCandidate,
+                           size: CGSize = CGSize(width: 44, height: 44)) async -> NSImage {
+        if let cached = cachedCandidateIconIfPresent(for: candidate) {
             return cached
         }
-        cacheLock.unlock()
-
-        let cellSide = max((side - side * 0.28 - side * 0.08) / 2, 8)
-        let miniIcons = previewItems.map {
-            icon(for: $0.action, size: CGSize(width: cellSide * 2, height: cellSide * 2))
-        }
-
-        let targetSize = NSSize(width: side, height: side)
-        let image = NSImage(size: targetSize, flipped: false) { rect in
-            let insetRect = rect.insetBy(dx: side * 0.03, dy: side * 0.03)
-            let cornerRadius = insetRect.width * 0.24
-            let backgroundPath = NSBezierPath(roundedRect: insetRect, xRadius: cornerRadius, yRadius: cornerRadius)
-
-            let topColor = NSColor(srgbRed: 0xEA / 255, green: 0xE4 / 255, blue: 0xDB / 255, alpha: 0.94)
-            let bottomColor = NSColor(srgbRed: 0xD8 / 255, green: 0xD1 / 255, blue: 0xC6 / 255, alpha: 0.96)
-            NSGradient(starting: topColor, ending: bottomColor)?.draw(in: backgroundPath, angle: -90)
-
-            NSColor.white.withAlphaComponent(0.62).setStroke()
-            backgroundPath.lineWidth = max(1, side * 0.02)
-            backgroundPath.stroke()
-
-            let outerStroke = NSColor(srgbRed: 0xB7 / 255, green: 0xAF / 255, blue: 0xA4 / 255, alpha: 0.55)
-            outerStroke.setStroke()
-            backgroundPath.lineWidth = max(0.75, side * 0.015)
-            backgroundPath.stroke()
-
-            if miniIcons.isEmpty {
-                let symbolConfig = NSImage.SymbolConfiguration(pointSize: side * 0.44, weight: .medium)
-                if let symbol = NSImage(systemSymbolName: "folder", accessibilityDescription: folder.displayName)?
-                    .withSymbolConfiguration(symbolConfig) {
-                    let tinted = NSImage(size: symbol.size, flipped: false) { symRect in
-                        symbol.draw(in: symRect)
-                        NSColor(srgbRed: 0x6E / 255, green: 0x68 / 255, blue: 0x62 / 255, alpha: 0.85).set()
-                        symRect.fill(using: .sourceAtop)
-                        return true
-                    }
-                    let drawRect = NSRect(x: (rect.width - symbol.size.width) / 2,
-                                          y: (rect.height - symbol.size.height) / 2,
-                                          width: symbol.size.width,
-                                          height: symbol.size.height)
-                    tinted.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+        return await withCheckedContinuation { continuation in
+            prewarmQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(returning: NSImage())
+                    return
                 }
-                return true
+                let image = self.icon(for: candidate, size: size)
+                continuation.resume(returning: image)
             }
-
-            let padding = side * 0.14
-            let gap = side * 0.08
-            let itemSide = (side - padding * 2 - gap) / 2
-            let origins: [CGPoint] = [
-                CGPoint(x: padding, y: side - padding - itemSide),
-                CGPoint(x: padding + itemSide + gap, y: side - padding - itemSide),
-                CGPoint(x: padding, y: padding),
-                CGPoint(x: padding + itemSide + gap, y: padding)
-            ]
-
-            for (index, miniIcon) in miniIcons.enumerated() where origins.indices.contains(index) {
-                let cellRect = NSRect(origin: origins[index], size: CGSize(width: itemSide, height: itemSide))
-                NSGraphicsContext.saveGraphicsState()
-                let clipPath = NSBezierPath(roundedRect: cellRect, xRadius: itemSide * 0.24, yRadius: itemSide * 0.24)
-                clipPath.addClip()
-                miniIcon.draw(in: cellRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-                NSGraphicsContext.restoreGraphicsState()
-            }
-            return true
         }
-
-        cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
-        cacheLock.unlock()
-        return image
     }
 
     func icon(for candidate: QuickAppCandidate, size: CGSize = CGSize(width: 44, height: 44)) -> NSImage {
-        if let image = workspaceIconIfPresent(atPath: candidate.path, checkBundleInfoPlist: true) {
+        if let image = workspaceIconIfPresent(atPath: candidate.path, checkBundleInfoPlist: true, allowStale: false) {
             return image
         }
         return fallbackIcon(name: candidate.name, size: size)
     }
 
-    func icon(forApp app: AppReference, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        if let image = workspaceIconIfPresent(atPath: app.path, checkBundleInfoPlist: true) {
+    func icon(forApp app: AppReference, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
+        if let image = workspaceIconIfPresent(atPath: app.path, checkBundleInfoPlist: true, allowStale: allowStale) {
             return image
         }
         if let bundleID = app.bundleIdentifier,
            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
-           let image = workspaceIconIfPresent(atPath: url.path, checkBundleInfoPlist: true) {
+           let image = workspaceIconIfPresent(atPath: url.path, checkBundleInfoPlist: true, allowStale: allowStale) {
             return image
         }
         return fallbackIcon(name: app.displayName, size: size)
     }
 
-    func icon(forFile file: FileReference) -> NSImage {
-        if let image = workspaceIconIfPresent(atPath: file.path, checkBundleInfoPlist: false) {
+    func icon(forFile file: FileReference, allowStale: Bool = false) -> NSImage {
+        if let image = workspaceIconIfPresent(atPath: file.path, checkBundleInfoPlist: false, allowStale: allowStale) {
             return image
         }
         let key = (file.isDirectory ? "uttype:folder" : "uttype:data") as NSString
@@ -244,42 +258,55 @@ final class SlotIconProvider: @unchecked Sendable {
         return image
     }
 
-    func icon(forWebURL web: WebURLReference, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        if let cached = cachedFavicon(fileName: web.cachedIconFileName) {
+    func icon(forWebURL web: WebURLReference, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
+        if let cached = cachedFavicon(fileName: web.cachedIconFileName, allowStale: allowStale) {
             return cached
         }
         if !WebURLValidator.isWebPageURL(web.urlString),
-           let handlerPath = deepLinkHandlerPath(for: web.urlString),
-           let image = workspaceIconIfPresent(atPath: handlerPath, checkBundleInfoPlist: true) {
+           let handlerPath = deepLinkHandlerPath(for: web.urlString, allowStale: allowStale),
+           let image = workspaceIconIfPresent(atPath: handlerPath, checkBundleInfoPlist: true, allowStale: allowStale) {
             return image
         }
         return fallbackIcon(name: web.displayName, size: size)
     }
 
-    private func deepLinkHandlerPath(for urlString: String) -> String? {
+    private func deepLinkHandlerPath(for urlString: String, allowStale: Bool) -> String? {
         let currentTime = now()
         cacheLock.lock()
-        if let cached = deepLinkHandlerCache[urlString],
-           isWithinTTL(validatedAt: cached.validatedAt, now: currentTime) {
-            cacheLock.unlock()
-            return cached.path
+        if let cached = deepLinkHandlerCache[urlString] {
+            let decision = TimedStampPolicy.cacheDecision(
+                validatedAt: cached.validatedAt,
+                now: currentTime,
+                ttl: stampTTL,
+                allowStale: allowStale
+            )
+            switch decision {
+            case .fresh:
+                cacheLock.unlock()
+                return cached.path
+            case .staleUseAndRevalidateAsync:
+                cacheLock.unlock()
+                scheduleDeepLinkRevalidation(urlString: urlString)
+                return cached.path
+            case .expiredRevalidateSync:
+                break
+            }
         }
         cacheLock.unlock()
 
-        let resolvedPath: String?
-        if let url = WebURLValidator.normalizedURL(from: urlString) {
-            resolvedPath = NSWorkspace.shared.urlForApplication(toOpen: url)?.path
-        } else {
-            resolvedPath = nil
-        }
-
+        let resolvedPath = resolveDeepLinkHandlerPath(for: urlString)
         cacheLock.lock()
-        deepLinkHandlerCache[urlString] = CachedHandlerPath(path: resolvedPath, validatedAt: currentTime)
+        deepLinkHandlerCache[urlString] = CachedHandlerPath(path: resolvedPath, validatedAt: now())
         cacheLock.unlock()
         return resolvedPath
     }
 
-    func cachedFavicon(fileName: String?) -> NSImage? {
+    private func resolveDeepLinkHandlerPath(for urlString: String) -> String? {
+        guard let url = WebURLValidator.normalizedURL(from: urlString) else { return nil }
+        return NSWorkspace.shared.urlForApplication(toOpen: url)?.path
+    }
+
+    func cachedFavicon(fileName: String?, allowStale: Bool = false) -> NSImage? {
         guard let fileName,
               !fileName.isEmpty,
               !fileName.contains("/"),
@@ -290,10 +317,24 @@ final class SlotIconProvider: @unchecked Sendable {
         let currentTime = now()
 
         cacheLock.lock()
-        if let cached = faviconCache.object(forKey: key),
-           isWithinTTL(validatedAt: cached.validatedAt, now: currentTime) {
-            cacheLock.unlock()
-            return cached.image
+        if let cached = faviconCache.object(forKey: key) {
+            let decision = TimedStampPolicy.cacheDecision(
+                validatedAt: cached.validatedAt,
+                now: currentTime,
+                ttl: stampTTL,
+                allowStale: allowStale
+            )
+            switch decision {
+            case .fresh:
+                cacheLock.unlock()
+                return cached.image
+            case .staleUseAndRevalidateAsync:
+                cacheLock.unlock()
+                scheduleFaviconRevalidation(fileName: fileName)
+                return cached.image
+            case .expiredRevalidateSync:
+                break
+            }
         }
         cacheLock.unlock()
 
@@ -327,127 +368,31 @@ final class SlotIconProvider: @unchecked Sendable {
         return image
     }
 
-    func lockScreenIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        systemActionIcon(for: .lockScreen, size: size)
-    }
-
-    func systemActionIcon(for kind: SystemActionKind, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        let side = max(min(size.width, size.height), 16)
-        let key = "badge:sys:\(kind.rawValue):\(Int(side.rounded()))" as NSString
-        cacheLock.lock()
-        if let cached = generatedIconCache.object(forKey: key) {
-            cacheLock.unlock()
-            return cached
-        }
-        cacheLock.unlock()
-
-        let style: (symbol: String, top: NSColor, bottom: NSColor, borderAlpha: CGFloat, ratio: CGFloat) = switch kind {
-        case .lockScreen:
-            ("lock.fill",
-             NSColor(srgbRed: 0.23, green: 0.28, blue: 0.36, alpha: 1.0),
-             NSColor(srgbRed: 0.13, green: 0.16, blue: 0.22, alpha: 1.0),
-             0.18, 0.42)
-        case .screenshotArea:
-            ("viewfinder",
-             NSColor(srgbRed: 0.16, green: 0.62, blue: 0.96, alpha: 1.0),
-             NSColor(srgbRed: 0.05, green: 0.43, blue: 0.85, alpha: 1.0),
-             0.22, 0.44)
-        case .toggleAppearance:
-            ("circle.lefthalf.filled",
-             NSColor(srgbRed: 0.39, green: 0.36, blue: 0.82, alpha: 1.0),
-             NSColor(srgbRed: 0.21, green: 0.19, blue: 0.52, alpha: 1.0),
-             0.20, 0.44)
-        case .toggleMute:
-            ("speaker.slash.fill",
-             NSColor(srgbRed: 0.95, green: 0.44, blue: 0.27, alpha: 1.0),
-             NSColor(srgbRed: 0.78, green: 0.23, blue: 0.17, alpha: 1.0),
-             0.20, 0.42)
-        case .displaySleep:
-            ("display",
-             NSColor(srgbRed: 0.14, green: 0.56, blue: 0.56, alpha: 1.0),
-             NSColor(srgbRed: 0.07, green: 0.36, blue: 0.39, alpha: 1.0),
-             0.20, 0.42)
-        case .sleep:
-            ("moon.zzz.fill",
-             NSColor(srgbRed: 0.30, green: 0.35, blue: 0.72, alpha: 1.0),
-             NSColor(srgbRed: 0.14, green: 0.17, blue: 0.44, alpha: 1.0),
-             0.20, 0.42)
-        }
-
-        let image = badgeSymbolIcon(
-            symbolName: style.symbol,
-            accessibilityDescription: kind.defaultDisplayName,
-            topColor: style.top,
-            bottomColor: style.bottom,
-            borderAlpha: style.borderAlpha,
-            pointSizeRatio: style.ratio,
-            size: size
-        )
-        cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
-        cacheLock.unlock()
-        return image
-    }
-
-    func shortcutIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        let side = max(min(size.width, size.height), 16)
-        let key = "badge:shortcut:\(Int(side.rounded()))" as NSString
-        cacheLock.lock()
-        if let cached = generatedIconCache.object(forKey: key) {
-            cacheLock.unlock()
-            return cached
-        }
-        cacheLock.unlock()
-
-        let image = badgeSymbolIcon(
-            symbolName: "square.stack.3d.up.fill",
-            accessibilityDescription: "快捷指令",
-            topColor: NSColor(srgbRed: 0.91, green: 0.27, blue: 0.61, alpha: 1.0),
-            bottomColor: NSColor(srgbRed: 0.43, green: 0.25, blue: 0.86, alpha: 1.0),
-            borderAlpha: 0.22,
-            pointSizeRatio: 0.43,
-            size: size
-        )
-        cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
-        cacheLock.unlock()
-        return image
-    }
-
-    func returnToPreviousAppIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        let side = max(min(size.width, size.height), 16)
-        let key = "badge:return:\(Int(side.rounded()))" as NSString
-        cacheLock.lock()
-        if let cached = generatedIconCache.object(forKey: key) {
-            cacheLock.unlock()
-            return cached
-        }
-        cacheLock.unlock()
-
-        let image = badgeSymbolIcon(
-            symbolName: "arrow.uturn.backward",
-            accessibilityDescription: "返回上一个应用",
-            topColor: NSColor(srgbRed: 0.18, green: 0.54, blue: 0.98, alpha: 1.0),
-            bottomColor: NSColor(srgbRed: 0.04, green: 0.41, blue: 0.90, alpha: 1.0),
-            borderAlpha: 0.22,
-            pointSizeRatio: 0.40,
-            size: size
-        )
-        cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
-        cacheLock.unlock()
-        return image
-    }
-
-    private func workspaceIconIfPresent(atPath path: String, checkBundleInfoPlist: Bool) -> NSImage? {
+    private func workspaceIconIfPresent(atPath path: String,
+                                        checkBundleInfoPlist: Bool,
+                                        allowStale: Bool) -> NSImage? {
         let key = path as NSString
         let currentTime = now()
 
         cacheLock.lock()
-        if let cached = pathIconCache.object(forKey: key),
-           isWithinTTL(validatedAt: cached.validatedAt, now: currentTime) {
-            cacheLock.unlock()
-            return cached.image
+        if let cached = pathIconCache.object(forKey: key) {
+            let decision = TimedStampPolicy.cacheDecision(
+                validatedAt: cached.validatedAt,
+                now: currentTime,
+                ttl: stampTTL,
+                allowStale: allowStale
+            )
+            switch decision {
+            case .fresh:
+                cacheLock.unlock()
+                return cached.image
+            case .staleUseAndRevalidateAsync:
+                cacheLock.unlock()
+                schedulePathRevalidation(path: path, checkBundleInfoPlist: checkBundleInfoPlist)
+                return cached.image
+            case .expiredRevalidateSync:
+                break
+            }
         }
         cacheLock.unlock()
 
@@ -473,6 +418,203 @@ final class SlotIconProvider: @unchecked Sendable {
         return image
     }
 
+    func revalidateStaleFolderChildrenIfNeeded(_ items: [FolderItem]) {
+        let currentTime = now()
+        for item in items {
+            switch item.action {
+            case .app(let app):
+                checkAndSchedulePathRevalidationIfStale(path: app.path, checkBundleInfoPlist: true, now: currentTime)
+            case .file(let file):
+                checkAndSchedulePathRevalidationIfStale(path: file.path, checkBundleInfoPlist: false, now: currentTime)
+            case .webURL(let web):
+                if let fileName = web.cachedIconFileName,
+                   !fileName.isEmpty,
+                   !fileName.contains("/"),
+                   !fileName.contains("..") {
+                    cacheLock.lock()
+                    let isStale = faviconCache.object(forKey: fileName as NSString).map {
+                        !isWithinTTL(validatedAt: $0.validatedAt, now: currentTime)
+                    } ?? false
+                    cacheLock.unlock()
+                    if isStale {
+                        scheduleFaviconRevalidation(fileName: fileName)
+                    }
+                } else if !WebURLValidator.isWebPageURL(web.urlString) {
+                    cacheLock.lock()
+                    let cachedPath = deepLinkHandlerCache[web.urlString]
+                    let isStale = cachedPath.map { !isWithinTTL(validatedAt: $0.validatedAt, now: currentTime) } ?? false
+                    cacheLock.unlock()
+                    if isStale {
+                        scheduleDeepLinkRevalidation(urlString: web.urlString)
+                    }
+                    if let path = cachedPath?.path {
+                        checkAndSchedulePathRevalidationIfStale(path: path, checkBundleInfoPlist: true, now: currentTime)
+                    }
+                }
+            case .systemAction, .shortcut:
+                break
+            }
+        }
+    }
+
+    private func checkAndSchedulePathRevalidationIfStale(path: String, checkBundleInfoPlist: Bool, now currentTime: TimeInterval) {
+        cacheLock.lock()
+        let isStale = pathIconCache.object(forKey: path as NSString).map {
+            !isWithinTTL(validatedAt: $0.validatedAt, now: currentTime)
+        } ?? false
+        cacheLock.unlock()
+        if isStale {
+            schedulePathRevalidation(path: path, checkBundleInfoPlist: checkBundleInfoPlist)
+        }
+    }
+
+    private enum StampedCacheKind: Sendable {
+        case path
+        case favicon
+    }
+
+    private func cacheLocked(for kind: StampedCacheKind) -> NSCache<NSString, CachedFileIcon> {
+        switch kind {
+        case .path: return pathIconCache
+        case .favicon: return faviconCache
+        }
+    }
+
+    private func insertInFlightRevalidationLocked(kind: StampedCacheKind, dedupKey: String) -> Bool {
+        switch kind {
+        case .path: return inFlightPathRevalidations.insert(dedupKey).inserted
+        case .favicon: return inFlightFaviconRevalidations.insert(dedupKey).inserted
+        }
+    }
+
+    private func removeInFlightRevalidationLocked(kind: StampedCacheKind, dedupKey: String) {
+        switch kind {
+        case .path: _ = inFlightPathRevalidations.remove(dedupKey)
+        case .favicon: _ = inFlightFaviconRevalidations.remove(dedupKey)
+        }
+    }
+
+    private func schedulePathRevalidation(path: String, checkBundleInfoPlist: Bool) {
+        let dedupKey = "\(checkBundleInfoPlist ? 1 : 0):\(path)"
+        scheduleFileCacheRevalidation(
+            kind: .path,
+            keyString: path,
+            dedupKey: dedupKey,
+            stampCheck: { Self.fileStamp(atPath: path, checkBundleInfoPlist: checkBundleInfoPlist) },
+            loadImage: { NSWorkspace.shared.icon(forFile: path) }
+        )
+    }
+
+    private func scheduleFaviconRevalidation(fileName: String) {
+        let fileURL = faviconCacheDirectory.appendingPathComponent(fileName, isDirectory: false)
+        scheduleFileCacheRevalidation(
+            kind: .favicon,
+            keyString: fileName,
+            dedupKey: fileName,
+            stampCheck: { Self.fileStamp(atPath: fileURL.path, checkBundleInfoPlist: false) },
+            loadImage: {
+                guard let image = NSImage(contentsOf: fileURL), image.isValid else { return nil }
+                return image
+            }
+        )
+    }
+
+    private func scheduleFileCacheRevalidation(
+        kind: StampedCacheKind,
+        keyString: String,
+        dedupKey: String,
+        stampCheck: @escaping @Sendable () -> FileStamp?,
+        loadImage: @escaping @Sendable () -> NSImage?
+    ) {
+        cacheLock.lock()
+        guard insertInFlightRevalidationLocked(kind: kind, dedupKey: dedupKey) else {
+            cacheLock.unlock()
+            return
+        }
+        let generation = cacheGeneration
+        cacheLock.unlock()
+
+        prewarmQueue.async { [weak self] in
+            guard let self else { return }
+            let key = keyString as NSString
+            defer {
+                self.cacheLock.lock()
+                self.removeInFlightRevalidationLocked(kind: kind, dedupKey: dedupKey)
+                self.cacheLock.unlock()
+            }
+            guard let stamp = stampCheck() else {
+                self.cacheLock.lock()
+                if self.cacheGeneration == generation {
+                    self.cacheLocked(for: kind).removeObject(forKey: key)
+                    self.invalidateFolderCacheLocked()
+                }
+                self.cacheLock.unlock()
+                return
+            }
+
+            self.cacheLock.lock()
+            let cache = self.cacheLocked(for: kind)
+            let existingStamp = cache.object(forKey: key)?.stamp
+            if self.cacheGeneration == generation, let cached = cache.object(forKey: key), cached.stamp == stamp {
+                cached.validatedAt = self.now()
+                self.cacheLock.unlock()
+                return
+            }
+            self.cacheLock.unlock()
+
+            guard let freshImage = loadImage() else {
+                self.cacheLock.lock()
+                if self.cacheGeneration == generation {
+                    self.cacheLocked(for: kind).removeObject(forKey: key)
+                    self.invalidateFolderCacheLocked()
+                }
+                self.cacheLock.unlock()
+                return
+            }
+
+            self.cacheLock.lock()
+            if self.cacheGeneration == generation {
+                self.cacheLocked(for: kind).setObject(
+                    CachedFileIcon(stamp: stamp, image: freshImage, validatedAt: self.now()),
+                    forKey: key
+                )
+                if existingStamp != stamp {
+                    self.invalidateFolderCacheLocked()
+                }
+            }
+            self.cacheLock.unlock()
+        }
+    }
+
+    private func scheduleDeepLinkRevalidation(urlString: String) {
+        cacheLock.lock()
+        guard inFlightDeepLinkRevalidations.insert(urlString).inserted else {
+            cacheLock.unlock()
+            return
+        }
+        let generation = cacheGeneration
+        cacheLock.unlock()
+
+        prewarmQueue.async { [weak self] in
+            guard let self else { return }
+            defer {
+                self.cacheLock.lock()
+                self.inFlightDeepLinkRevalidations.remove(urlString)
+                self.cacheLock.unlock()
+            }
+            let resolvedPath = self.resolveDeepLinkHandlerPath(for: urlString)
+            self.cacheLock.lock()
+            if self.cacheGeneration == generation {
+                let previousPath = self.deepLinkHandlerCache[urlString]?.path
+                self.deepLinkHandlerCache[urlString] = CachedHandlerPath(path: resolvedPath, validatedAt: self.now())
+                if previousPath != resolvedPath {
+                    self.invalidateFolderCacheLocked()
+                }
+            }
+            self.cacheLock.unlock()
+        }
+    }
+
     private func isWithinTTL(validatedAt: TimeInterval, now: TimeInterval) -> Bool {
         TimedStampPolicy.isValid(validatedAt: validatedAt, now: now, ttl: stampTTL)
     }
@@ -496,89 +638,5 @@ final class SlotIconProvider: @unchecked Sendable {
             infoPlistMtimeSec: plistSec,
             infoPlistMtimeNsec: plistNsec
         )
-    }
-
-    private func badgeSymbolIcon(symbolName: String,
-                                 accessibilityDescription: String,
-                                 topColor: NSColor,
-                                 bottomColor: NSColor,
-                                 borderAlpha: CGFloat,
-                                 pointSizeRatio: CGFloat,
-                                 size: CGSize) -> NSImage {
-        let side = max(min(size.width, size.height), 16)
-        let targetSize = NSSize(width: side, height: side)
-        return NSImage(size: targetSize, flipped: false) { rect in
-            let insetRect = rect.insetBy(dx: side * 0.04, dy: side * 0.04)
-            let cornerRadius = insetRect.width * 0.22
-            let backgroundPath = NSBezierPath(roundedRect: insetRect, xRadius: cornerRadius, yRadius: cornerRadius)
-
-            let gradient = NSGradient(starting: topColor, ending: bottomColor)
-            gradient?.draw(in: backgroundPath, angle: -90)
-
-            NSColor.white.withAlphaComponent(borderAlpha).setStroke()
-            backgroundPath.lineWidth = max(1, side * 0.02)
-            backgroundPath.stroke()
-
-            let symbolConfig = NSImage.SymbolConfiguration(pointSize: side * pointSizeRatio, weight: .semibold)
-            if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityDescription)?
-                .withSymbolConfiguration(symbolConfig) {
-                let tinted = NSImage(size: symbol.size, flipped: false) { symRect in
-                    symbol.draw(in: symRect)
-                    NSColor.white.withAlphaComponent(0.96).set()
-                    symRect.fill(using: .sourceAtop)
-                    return true
-                }
-                let drawSize = symbol.size
-                let drawRect = NSRect(x: (rect.width - drawSize.width) / 2,
-                                      y: (rect.height - drawSize.height) / 2,
-                                      width: drawSize.width,
-                                      height: drawSize.height)
-                tinted.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-            }
-            return true
-        }
-    }
-
-    func fallbackIcon(name: String, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        let side = max(min(size.width, size.height), 16)
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = cleanName.isEmpty ? "?" : String(cleanName.prefix(1)).uppercased()
-        let hueIndex = cleanName.utf8.reduce(0) { ($0 * 31 + Int($1)) % 100 }
-        let key = "fallback:\(Int(side.rounded())):\(label):\(hueIndex)" as NSString
-
-        cacheLock.lock()
-        if let cached = generatedIconCache.object(forKey: key) {
-            cacheLock.unlock()
-            return cached
-        }
-        cacheLock.unlock()
-
-        let targetSize = NSSize(width: side, height: side)
-        let image = NSImage(size: targetSize, flipped: false) { rect in
-            let cornerRadius = side * 0.22
-            let path = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
-            let hue = CGFloat(hueIndex) / 100.0
-            let bg = NSColor(hue: hue, saturation: 0.58, brightness: 0.85, alpha: 1.0)
-            bg.setFill()
-            path.fill()
-
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: side * 0.46, weight: .semibold),
-                .foregroundColor: NSColor.white
-            ]
-            let attributed = NSAttributedString(string: label, attributes: attrs)
-            let strSize = attributed.size()
-            let strRect = NSRect(x: (rect.width - strSize.width) / 2,
-                                 y: (rect.height - strSize.height) / 2,
-                                 width: strSize.width,
-                                 height: strSize.height)
-            attributed.draw(in: strRect)
-            return true
-        }
-
-        cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
-        cacheLock.unlock()
-        return image
     }
 }

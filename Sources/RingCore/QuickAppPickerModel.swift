@@ -77,6 +77,13 @@ public enum QuickAppFilter {
     }
 }
 
+/// Cache validation outcome for stamp-checked filesystem caches (`SlotIconProvider`).
+public enum TimedStampDecision: Equatable, Sendable {
+    case fresh
+    case staleUseAndRevalidateAsync
+    case expiredRevalidateSync
+}
+
 /// Shared TTL validity check for short-lived filesystem stamp caches (`SlotIconProvider`,
 /// `QuickAppDiskScanCache`) so repeated checks within `ttl` avoid redundant `stat()` calls.
 public enum TimedStampPolicy: Sendable {
@@ -84,6 +91,19 @@ public enum TimedStampPolicy: Sendable {
                                now: TimeInterval,
                                ttl: TimeInterval) -> Bool {
         ttl > 0 && now >= validatedAt && (now - validatedAt) < ttl
+    }
+
+    public static func cacheDecision(validatedAt: TimeInterval,
+                                     now: TimeInterval,
+                                     ttl: TimeInterval,
+                                     allowStale: Bool) -> TimedStampDecision {
+        if isValid(validatedAt: validatedAt, now: now, ttl: ttl) {
+            return .fresh
+        }
+        if allowStale && ttl > 0 {
+            return .staleUseAndRevalidateAsync
+        }
+        return .expiredRevalidateSync
     }
 }
 

@@ -6,7 +6,13 @@ import RingCore
 
 @MainActor
 final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunching, @preconcurrency FileLaunching, @preconcurrency ScreenLocking, @preconcurrency SystemActionExecuting, @preconcurrency ShortcutLaunching {
+    private struct CachedHandlerIdentity {
+        let identity: LaunchTargetIdentity?
+        let validatedAt: TimeInterval
+    }
+
     private static let loginFrameworkPath = "/System/Library/PrivateFrameworks/login.framework/Versions/A/login"
+    private static let defaultHandlerTTL: TimeInterval = 30
     private lazy var dispatcher = SlotActionDispatcher(appLauncher: self,
                                                        webURLLauncher: self,
                                                        fileLauncher: self,
@@ -18,6 +24,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     private var pendingResolvedTarget: LaunchTargetIdentity?
     private var pendingErrorCallbacks: [UUID: (String?) -> Void] = [:]
     private var pendingTargetCallbacks: [UUID: (LaunchTargetIdentity?, String?) -> Void] = [:]
+    private var defaultHandlerCache: [String: CachedHandlerIdentity] = [:]
 
     private func registerErrorCallback(_ completion: @escaping (String?) -> Void) -> UUID {
         let id = UUID()
@@ -63,22 +70,39 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
             if let browser = reference.preferredBrowser {
                 return LaunchTargetIdentity(appReference: browser)
             }
-            guard let url = WebURLValidator.normalizedURL(from: reference.urlString),
-                  let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else {
+            guard let url = WebURLValidator.normalizedURL(from: reference.urlString) else {
                 return nil
             }
-            let bundle = Bundle(url: appURL)
-            return LaunchTargetIdentity(bundleIdentifier: bundle?.bundleIdentifier, bundlePath: appURL.path)
+            let cacheKey: String
+            if WebURLValidator.isWebPageURL(reference.urlString) {
+                cacheKey = "web:\(url.scheme?.lowercased() ?? "https")"
+            } else {
+                cacheKey = "url:\(url.absoluteString)"
+            }
+            return cachedDefaultHandlerIdentity(forKey: cacheKey, targetURL: url)
         case .file(let reference):
             let fileURL = URL(fileURLWithPath: reference.path)
-            guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: fileURL) else {
-                return nil
-            }
-            let bundle = Bundle(url: appURL)
-            return LaunchTargetIdentity(bundleIdentifier: bundle?.bundleIdentifier, bundlePath: appURL.path)
+            return cachedDefaultHandlerIdentity(forKey: "file:\(reference.path)", targetURL: fileURL)
         case .systemAction, .shortcut, .folder:
             return nil
         }
+    }
+
+    private func cachedDefaultHandlerIdentity(forKey key: String, targetURL: URL) -> LaunchTargetIdentity? {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let cached = defaultHandlerCache[key],
+           TimedStampPolicy.isValid(validatedAt: cached.validatedAt, now: now, ttl: Self.defaultHandlerTTL) {
+            return cached.identity
+        }
+        let identity: LaunchTargetIdentity?
+        if let appURL = NSWorkspace.shared.urlForApplication(toOpen: targetURL) {
+            let bundle = Bundle(url: appURL)
+            identity = LaunchTargetIdentity(bundleIdentifier: bundle?.bundleIdentifier, bundlePath: appURL.path)
+        } else {
+            identity = nil
+        }
+        defaultHandlerCache[key] = CachedHandlerIdentity(identity: identity, validatedAt: now)
+        return identity
     }
 
     @discardableResult
@@ -242,16 +266,36 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     }
 
     private static func onScreenRegularWindowPIDs() -> Set<pid_t> {
+        var pids = Set<pid_t>()
+        forEachOnScreenRegularWindowPID { ownerPID in
+            pids.insert(ownerPID)
+            return true
+        }
+        return pids
+    }
+
+    private static func hasOnScreenWindow(pid: pid_t) -> Bool {
+        var found = false
+        forEachOnScreenRegularWindowPID { ownerPID in
+            if ownerPID == pid {
+                found = true
+                return false
+            }
+            return true
+        }
+        return found
+    }
+
+    private static func forEachOnScreenRegularWindowPID(_ visitor: (pid_t) -> Bool) {
         guard let windowList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
         ) else {
-            return []
+            return
         }
         let ownerKey = Unmanaged.passUnretained(kCGWindowOwnerPID).toOpaque()
         let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
         let count = CFArrayGetCount(windowList)
-        var pids = Set<pid_t>()
         for index in 0..<count {
             guard let rawDict = CFArrayGetValueAtIndex(windowList, index) else { continue }
             let dict = unsafeBitCast(rawDict, to: CFDictionary.self)
@@ -260,13 +304,10 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
             guard layer == 0,
                   let rawOwner = CFDictionaryGetValue(dict, ownerKey) else { continue }
             let ownerPID = (unsafeBitCast(rawOwner, to: CFNumber.self) as NSNumber).int32Value
-            pids.insert(ownerPID)
+            if !visitor(ownerPID) {
+                break
+            }
         }
-        return pids
-    }
-
-    private static func hasOnScreenWindow(pid: pid_t) -> Bool {
-        onScreenRegularWindowPIDs().contains(pid)
     }
 
     private static func activateDirectly(_ app: NSRunningApplication) -> Bool {

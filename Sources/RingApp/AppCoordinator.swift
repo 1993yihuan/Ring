@@ -30,6 +30,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     var subArcView: RingSubArcView?
     var subArcState = RingSubArcState.collapsed
     var subArcPresentationSnapshot: SubArcPresentationSnapshot?
+    var subArcCachedFolder: SlotFolder?
+    var subArcCachedReturnEnabled: Bool = false
+    var subArcCachedFrontmostIdentity: RunningAppIdentity?
     var subArcDebounceTask: Task<Void, Never>?
     var latestPointerScreenLocation: CGPoint?
     var activeFrontmostIdentity: RunningAppIdentity?
@@ -92,11 +95,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// Read on every use, so a preference changed while Ring runs applies to the next round
-    /// (and to the animation already on screen, via the workspace notification).
-    var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }
+    /// Cached accessibility preference, updated via workspace notification and activation.
+    private(set) var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(AppLifecyclePolicy.activationPolicy)
@@ -144,6 +144,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
         }
         self.iconProvider?.prewarm(slots: session.slots)
+        WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
+            dataDirectory: dataDirectory,
+            configuration: session.config
+        )
 
         let updater = UpdateCoordinator.makeStarted(
             dataDirectory: dataDirectory,
@@ -197,6 +201,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     /// Restart a stopped sampler on activation without asking for permission.
     func applicationDidBecomeActive(_ notification: Notification) {
+        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        materialView.reduceMotion = reduceMotion
+        subArcView?.reduceMotion = reduceMotion
         refreshMonitorStatus()
         if !monitor.isRunning { installMonitor() }
         // A registration the system dropped with the old session is made again. An unchanged
@@ -237,6 +244,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     /// Reduce Motion switched on while the ring is moving: finish the current round now, so
     /// no part of it keeps animating behind the new preference.
     @objc private func accessibilityDisplayOptionsChanged() {
+        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        materialView.reduceMotion = reduceMotion
+        subArcView?.reduceMotion = reduceMotion
         guard reduceMotion else { return }
         // A highlight fade is the shortest one, but it must not survive the switch either.
         materialView.finishHighlight()
@@ -456,6 +466,12 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         let cachePlan = SlotIconCacheChangePolicy.plan(previous: previousConfig, next: session.config)
         if cachePlan.shouldInvalidateAll { iconProvider?.invalidateCache() }
         if cachePlan.needsPrewarm { iconProvider?.prewarm(slots: cachePlan.slotsToPrewarm) }
+        if previousConfig.slots != session.config.slots, let dataDirectory {
+            WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
+                dataDirectory: dataDirectory,
+                configuration: session.config
+            )
+        }
         ringView?.showCenterLabel = config.showCenterLabelOnHover
         syncStatusItemVisibility(show: config.showMenuBarIcon)
         // A visible ring was drawn for the old count: close it instead of pairing
