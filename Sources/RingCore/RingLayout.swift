@@ -5,9 +5,13 @@ public struct RingMetrics: Sendable, Equatable {
     /// Below this the ring is refused instead of drawn so small that the icons cannot be
     /// aimed at.
     public var hardMinIconSize: CGFloat
+    /// Target canvas scale factor (defaults to `RingPresentation.defaultScale`).
+    public var scale: CGFloat
 
-    public init(hardMinIconSize: CGFloat = 8) {
+    public init(hardMinIconSize: CGFloat = 8,
+                scale: CGFloat = RingPresentation.defaultScale) {
         self.hardMinIconSize = hardMinIconSize
+        self.scale = scale
     }
 }
 
@@ -148,8 +152,11 @@ public enum RingLayout {
                                 visible: CGRect,
                                 metrics: RingMetrics) -> RingGeometry? {
         let nominal = 2 * (RingPresentation.outerRadius + RingPresentation.shadowInset)
-        // The designed size is one constant; a screen too small for it only shrinks further.
-        let unit = min(RingPresentation.defaultScale, min(visible.width, visible.height) / nominal)
+        let targetScale = (metrics.scale.isFinite && metrics.scale > 0)
+            ? metrics.scale
+            : RingPresentation.defaultScale
+        // The designed size follows the configured preset; a screen too small for it shrinks further.
+        let unit = min(targetScale, min(visible.width, visible.height) / nominal)
         let drawnIcon = RingPresentation.iconSize * unit
         guard drawnIcon >= metrics.hardMinIconSize else { return nil }
 

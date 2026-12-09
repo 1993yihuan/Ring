@@ -37,11 +37,13 @@ extension AppCoordinator {
         let screens = NSScreen.screens
         let mouse = NSEvent.mouseLocation
         let frames = screens.map(\.frame)
+        let metrics = RingMetrics(scale: session.config.ringSize.scale)
         guard let index = RingLayout.screenIndex(for: mouse, screens: frames),
               let geometry = RingLayout.geometry(slotCount: session.slots.count,
                                                  mouse: mouse,
                                                  screens: frames,
-                                                 visibleFrames: screens.map(\.visibleFrame)) else { return nil }
+                                                 visibleFrames: screens.map(\.visibleFrame),
+                                                 metrics: metrics) else { return nil }
         return (screens[index].frame, geometry, mouse)
     }
 

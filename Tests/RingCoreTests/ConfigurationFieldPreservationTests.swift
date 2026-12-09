@@ -15,7 +15,8 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         "hapticFeedbackEnabled",
         "showCenterLabelOnHover",
         "returnToPreviousAppEnabled",
-        "showMenuBarIcon"
+        "showMenuBarIcon",
+        "ringSize"
     ]
 
     private func makeNonDefaultConfiguration() -> LauncherConfiguration {
@@ -37,7 +38,8 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
             hapticFeedbackEnabled: !LauncherConfiguration.defaultHapticFeedbackEnabled,
             showCenterLabelOnHover: !LauncherConfiguration.defaultShowCenterLabelOnHover,
             returnToPreviousAppEnabled: !LauncherConfiguration.defaultReturnToPreviousAppEnabled,
-            showMenuBarIcon: !LauncherConfiguration.defaultShowMenuBarIcon
+            showMenuBarIcon: !LauncherConfiguration.defaultShowMenuBarIcon,
+            ringSize: .spacious
         )
     }
 
@@ -52,6 +54,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(actual.showCenterLabelOnHover, expected.showCenterLabelOnHover, file: file, line: line)
         XCTAssertEqual(actual.returnToPreviousAppEnabled, expected.returnToPreviousAppEnabled, file: file, line: line)
         XCTAssertEqual(actual.showMenuBarIcon, expected.showMenuBarIcon, file: file, line: line)
+        XCTAssertEqual(actual.ringSize, expected.ringSize, file: file, line: line)
     }
 
     func testEveryConfigurationStoredPropertyIsCoveredByPreservationAudit() {
@@ -68,6 +71,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertNotEqual(config.showCenterLabelOnHover, LauncherConfiguration.defaultShowCenterLabelOnHover)
         XCTAssertNotEqual(config.returnToPreviousAppEnabled, LauncherConfiguration.defaultReturnToPreviousAppEnabled)
         XCTAssertNotEqual(config.showMenuBarIcon, LauncherConfiguration.defaultShowMenuBarIcon)
+        XCTAssertNotEqual(config.ringSize, LauncherConfiguration.defaultRingSize)
     }
 
     func testNormalizedPreservesAllNonDefaultPreferencesWhileClampingAndPadding() {
@@ -85,6 +89,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(normalized.showCenterLabelOnHover, raw.showCenterLabelOnHover)
         XCTAssertEqual(normalized.returnToPreviousAppEnabled, raw.returnToPreviousAppEnabled)
         XCTAssertEqual(normalized.showMenuBarIcon, raw.showMenuBarIcon)
+        XCTAssertEqual(normalized.ringSize, raw.ringSize)
     }
 
     func testSlotReorderingPreservesAllNonDefaultPreferencesAndHiddenTail() {

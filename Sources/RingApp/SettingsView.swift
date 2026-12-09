@@ -279,6 +279,7 @@ private struct RingMainCard: View {
                         .foregroundColor(Color.black.opacity(0.80))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 68, alignment: .leading)
 
                     HStack(spacing: 0) {
                         ForEach(LauncherConfiguration.visibleSlotRange, id: \.self) { count in
@@ -321,7 +322,7 @@ private struct RingMainCard: View {
                 // 中间垂直分割线（对齐 HTML lg:border-r border-black/[0.06]）
                 Rectangle()
                     .fill(Color.black.opacity(0.06))
-                    .frame(width: 1, height: 32)
+                    .frame(width: 1, height: 28)
 
                 // 右列：展开时长（弹性占用剩余宽度，滑块自适应伸缩）
                 HStack(alignment: .center, spacing: 8) {
@@ -410,31 +411,97 @@ private struct RingMainCard: View {
                 .fill(Color.black.opacity(0.06))
                 .frame(height: 1)
 
-            HStack(alignment: .center, spacing: 12) {
-                HStack(alignment: .center, spacing: 8) {
-                    Text("圆环中心显示文字")
+            HStack(alignment: .center, spacing: 0) {
+                // 左列：圆环尺寸三档分段胶囊（视觉与首行「可见位置数」对齐，保持卡片总高度不变）
+                HStack(alignment: .center, spacing: 10) {
+                    Text("圆环尺寸")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(Color.black.opacity(0.80))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                    Text("关闭后一并隐藏应用名、空位等所有环心文字")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(Color.black.opacity(0.45))
-                        .lineLimit(1)
-                }
+                        .frame(minWidth: 68, alignment: .leading)
 
-                Spacer(minLength: 8)
-
-                Toggle(isOn: Binding(
-                    get: { model.showCenterLabelOnHover },
-                    set: { model.setShowCenterLabelOnHover($0) }
-                )) {
-                    Text("圆环中心显示文字")
+                    HStack(spacing: 0) {
+                        ForEach(RingSizePreset.allCases, id: \.self) { preset in
+                            let isSelected = preset == model.ringSize
+                            Button(action: {
+                                guard model.ringSize != preset else { return }
+                                model.setRingSize(preset)
+                                if model.lastError == nil {
+                                    onShowToast("圆环尺寸已设为「\(preset.displayName)」（外径 \(preset.plateDiameterPoints) pt）")
+                                }
+                            }) {
+                                Text(preset.displayName)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(isSelected ? .white : Color.black.opacity(0.65))
+                                    .frame(width: 56, height: 24)
+                                    .background(
+                                        Group {
+                                            if isSelected {
+                                                RoundedRectangle(cornerRadius: 6, style: .circular)
+                                                    .fill(HTMLSpecs.accentBlue)
+                                            } else {
+                                                Color.clear
+                                            }
+                                        }
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("圆环尺寸 \(preset.displayName)")
+                            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                        }
+                    }
+                    .padding(2)
+                    .frame(width: 174, height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.black.opacity(0.06))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.black.opacity(0.04), lineWidth: 1)
+                    )
                 }
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(HTMLSpecs.accentBlue)
-                .accessibilityLabel("圆环中心显示文字")
+                .padding(.trailing, 14)
+
+                Rectangle()
+                    .fill(Color.black.opacity(0.06))
+                    .frame(width: 1, height: 28)
+
+                // 右列：圆环中心显示文字（标题 + ? 提示气泡 + 开关，确保 800×560 下不截断）
+                HStack(alignment: .center, spacing: 8) {
+                    HStack(spacing: 4) {
+                        Text("圆环中心显示文字")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(Color.black.opacity(0.80))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        ZStack {
+                            Circle()
+                                .fill(Color.black.opacity(0.07))
+                                .frame(width: 16, height: 16)
+                            Text("?")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(Color.black.opacity(0.55))
+                        }
+                        .help("关闭后一并隐藏应用名、空位等所有环心文字")
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Toggle(isOn: Binding(
+                        get: { model.showCenterLabelOnHover },
+                        set: { model.setShowCenterLabelOnHover($0) }
+                    )) {
+                        Text("圆环中心显示文字")
+                    }
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(HTMLSpecs.accentBlue)
+                    .accessibilityLabel("圆环中心显示文字")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.leading, 14)
             }
             .padding(.horizontal, 16)
             .frame(height: 44)

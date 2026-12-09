@@ -492,6 +492,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public static let defaultShowCenterLabelOnHover = true
     public static let defaultReturnToPreviousAppEnabled = true
     public static let defaultShowMenuBarIcon = true
+    public static let defaultRingSize = RingSizePreset.standard
 
     public var version: Int
     public var slots: [Slot]
@@ -509,6 +510,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public var returnToPreviousAppEnabled: Bool
     /// Whether the Ring icon is displayed in the macOS menu bar.
     public var showMenuBarIcon: Bool
+    /// Size preset applied when opening the runtime launcher ring.
+    public var ringSize: RingSizePreset
 
     public init(version: Int = LauncherConfiguration.schemaVersion,
                 slots: [Slot],
@@ -517,7 +520,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                 hapticFeedbackEnabled: Bool = LauncherConfiguration.defaultHapticFeedbackEnabled,
                 showCenterLabelOnHover: Bool = LauncherConfiguration.defaultShowCenterLabelOnHover,
                 returnToPreviousAppEnabled: Bool = LauncherConfiguration.defaultReturnToPreviousAppEnabled,
-                showMenuBarIcon: Bool = LauncherConfiguration.defaultShowMenuBarIcon) {
+                showMenuBarIcon: Bool = LauncherConfiguration.defaultShowMenuBarIcon,
+                ringSize: RingSizePreset = LauncherConfiguration.defaultRingSize) {
         self.version = version
         self.slots = slots
         self.visibleSlotCount = visibleSlotCount
@@ -526,6 +530,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         self.showCenterLabelOnHover = showCenterLabelOnHover
         self.returnToPreviousAppEnabled = returnToPreviousAppEnabled
         self.showMenuBarIcon = showMenuBarIcon
+        self.ringSize = ringSize
     }
 
     public static func empty(capacity: Int = LauncherConfiguration.slotCapacity,
@@ -536,7 +541,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                               hapticFeedbackEnabled: LauncherConfiguration.defaultHapticFeedbackEnabled,
                               showCenterLabelOnHover: LauncherConfiguration.defaultShowCenterLabelOnHover,
                               returnToPreviousAppEnabled: LauncherConfiguration.defaultReturnToPreviousAppEnabled,
-                              showMenuBarIcon: LauncherConfiguration.defaultShowMenuBarIcon)
+                              showMenuBarIcon: LauncherConfiguration.defaultShowMenuBarIcon,
+                              ringSize: LauncherConfiguration.defaultRingSize)
     }
 
     /// The milliseconds a user's text really means, or nil when it is not a whole number
@@ -658,6 +664,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         case showCenterLabelOnHover
         case returnToPreviousAppEnabled
         case showMenuBarIcon
+        case ringSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -678,6 +685,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
             ?? LauncherConfiguration.defaultReturnToPreviousAppEnabled
         showMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon)
             ?? LauncherConfiguration.defaultShowMenuBarIcon
+        ringSize = try container.decodeIfPresent(RingSizePreset.self, forKey: .ringSize)
+            ?? LauncherConfiguration.defaultRingSize
     }
 
     public func encoded() throws -> Data {

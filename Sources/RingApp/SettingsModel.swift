@@ -15,6 +15,7 @@ final class SettingsModel: ObservableObject {
     @Published var showCenterLabelOnHover: Bool
     @Published var returnToPreviousAppEnabled: Bool
     @Published var showMenuBarIcon: Bool
+    @Published var ringSize: RingSizePreset
     @Published var lastError: String?
     @Published var activePickerTarget: PickerTarget?
 
@@ -36,6 +37,7 @@ final class SettingsModel: ObservableObject {
         self.showCenterLabelOnHover = self.config.showCenterLabelOnHover
         self.returnToPreviousAppEnabled = self.config.returnToPreviousAppEnabled
         self.showMenuBarIcon = self.config.showMenuBarIcon
+        self.ringSize = self.config.ringSize
         self.store = store
         self.iconProvider = iconProvider ?? SlotIconProvider(dataDirectory: store.directory)
         self.metadataFetcher = WebMetadataFetcher(dataDirectory: store.directory)
@@ -134,6 +136,12 @@ final class SettingsModel: ObservableObject {
         commit()
     }
 
+    func setRingSize(_ preset: RingSizePreset) {
+        guard preset != ringSize else { return }
+        ringSize = preset
+        commit()
+    }
+
     func save() {
         commit()
     }
@@ -159,6 +167,7 @@ final class SettingsModel: ObservableObject {
         updated.showCenterLabelOnHover = showCenterLabelOnHover
         updated.returnToPreviousAppEnabled = returnToPreviousAppEnabled
         updated.showMenuBarIcon = showMenuBarIcon
+        updated.ringSize = ringSize
         do {
             let normalized = updated.normalized()
             try store.save(normalized)
@@ -181,5 +190,6 @@ final class SettingsModel: ObservableObject {
         showCenterLabelOnHover = source.showCenterLabelOnHover
         returnToPreviousAppEnabled = source.returnToPreviousAppEnabled
         showMenuBarIcon = source.showMenuBarIcon
+        ringSize = source.ringSize
     }
 }
