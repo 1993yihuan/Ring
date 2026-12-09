@@ -681,17 +681,17 @@ h1 {
   display: block;
 }
 
-/* Card 2: 4 Actions */
+/* Card 2: 6 Actions */
 .action-grid {
   display: grid;
-  grid-template-columns: repeat(2, 54px);
-  gap: 10px;
+  grid-template-columns: repeat(3, 46px);
+  gap: 8px;
 }
 
 .action-tile {
-  width: 54px;
-  height: 54px;
-  border-radius: 14px;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -701,8 +701,8 @@ h1 {
 }
 
 .action-tile svg {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   display: block;
 }
 

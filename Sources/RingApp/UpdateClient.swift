@@ -139,14 +139,14 @@ final class UpdateClient: Sendable {
     }
 }
 
-/// Thread-safe URLSession download delegate; `lock` guards single-shot `finished` completion.
+/// Thread-safe URLSession download delegate; `completionGate` guarantees single-shot completion
+/// invoked strictly outside any lock.
 private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let destination: URL
     private let expectedDigest: String
     private let progress: @Sendable (Double) -> Void
     private let completion: @Sendable (Result<URL, UpdateFailure>) -> Void
-    private var finished = false
-    private let lock = NSLock()
+    private let completionGate = SingleShotCompletionGate()
 
     init(destination: URL,
          expectedDigest: String,
@@ -159,10 +159,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
     }
 
     private func finish(_ result: Result<URL, UpdateFailure>) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !finished else { return }
-        finished = true
+        guard completionGate.claim() else { return }
         completion(result)
     }
 

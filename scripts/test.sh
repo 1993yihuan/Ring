@@ -17,14 +17,17 @@ rm -rf "$RING_TEST_DATA_DIR"/RingTests-* 2>/dev/null || true
 swift test --scratch-path "$BUILD/scratch-test" \
     --cache-path "$BUILD/swiftpm-cache" \
     --config-path "$BUILD/swiftpm-config" \
-    --security-path "$BUILD/swiftpm-security" 2>&1 | tee "$BUILD/test.log"
+    --security-path "$BUILD/swiftpm-security" \
+    -Xswiftc -warnings-as-errors 2>&1 | tee "$BUILD/test.log"
 
 # RingCoreTests only links RingCore; build the executable target too so RingApp
-# compile errors are caught locally and in PR CI instead of waiting for a release tag.
+# compile errors and StrictConcurrency warnings are caught locally and in PR CI
+# instead of waiting for a release tag.
 swift build --scratch-path "$BUILD/scratch-test" \
     --cache-path "$BUILD/swiftpm-cache" \
     --config-path "$BUILD/swiftpm-config" \
-    --security-path "$BUILD/swiftpm-security" 2>&1 | tee -a "$BUILD/test.log"
+    --security-path "$BUILD/swiftpm-security" \
+    -Xswiftc -warnings-as-errors 2>&1 | tee -a "$BUILD/test.log"
 
 # The release body is hand-written per version, so its format needs the same gate as the
 # code: a missing or malformed docs/release-notes/<tag>.md must fail before publishing.

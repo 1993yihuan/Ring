@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Ring — 双击 Option / Command，即刻启动</title>
-    <meta name="description" content="在光标处弹出圆环的 macOS 开源免费启动器：免辅助功能与输入监控权限，支持应用、网址、文件与锁屏、悬停返回上一个应用与原生开机自启动。">
+    <meta name="description" content="在光标处弹出圆环的 macOS 开源免费启动器：免辅助功能与输入监控权限，支持应用、网址、文件、Apple 快捷指令、6 项免权限系统动作与二层文件夹，支持悬停返回上一个应用与原生开机自启动。">
     <meta name="theme-color" content="#F7F4EF">
     <link rel="canonical" href="https://1993yihuan.github.io/Ring/">
     <meta property="og:type" content="website">
@@ -281,8 +281,8 @@
           <!-- Row 1, Card 2 -->
           <article class="bento-card bento-sand bento-span-3 bento-row-split">
             <div class="bento-copy">
-              <h3>四类动作</h3>
-              <p>应用、网址、文件与锁屏，拖拽排序。</p>
+              <h3>六类动作</h3>
+              <p>应用、网址、文件、快捷指令、6 项免权限系统动作与二层文件夹，拖拽排序。</p>
             </div>
             <div class="bento-visual visual-actions" aria-hidden="true">
               <div class="action-grid">
@@ -303,14 +303,28 @@
                 </div>
                 <div class="action-tile" title="文件与文件夹">
                   <svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M8 12.5C8 11.1 9.1 10 10.5 10H15.2L17.4 12.6H25.5C26.9 12.6 28 13.7 28 15.1V24.5C28 25.9 26.9 27 25.5 27H10.5C9.1 27 8 25.9 8 24.5V12.5Z" fill="none" stroke="#57534E" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M11.5 8.5H20.2L25.5 13.8V25.5C25.5 26.9 24.4 28 23 28H11.5C10.1 28 9 26.9 9 25.5V11C9 9.6 10.1 8.5 11.5 8.5Z" fill="none" stroke="#57534E" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M20 8.5V14H25.5" fill="none" stroke="#57534E" stroke-width="1.6" stroke-linejoin="round"/>
                   </svg>
                 </div>
-                <div class="action-tile" title="锁定屏幕">
+                <div class="action-tile" title="Apple 快捷指令">
+                  <svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                    <rect x="12.5" y="8" width="11" height="11" rx="2.8" transform="rotate(45 18 13.5)" fill="none" stroke="#57534E" stroke-width="1.8"/>
+                    <rect x="12.5" y="17" width="11" height="11" rx="2.8" transform="rotate(45 18 22.5)" fill="none" stroke="#57534E" stroke-width="1.8"/>
+                  </svg>
+                </div>
+                <div class="action-tile" title="6 项免权限系统动作">
                   <svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
                     <rect x="10.5" y="16.5" width="15" height="11" rx="2.8" fill="none" stroke="#57534E" stroke-width="1.8"/>
                     <path d="M13.5 16.5V13.2C13.5 10.7 15.5 8.8 18 8.8C20.5 8.8 22.5 10.7 22.5 13.2V16.5" fill="none" stroke="#57534E" stroke-width="1.8" stroke-linecap="round"/>
                     <circle cx="18" cy="21.8" r="1.4" fill="#57534E"/>
+                  </svg>
+                </div>
+                <div class="action-tile" title="同心外弧二层文件夹">
+                  <svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M8 12.5C8 11.1 9.1 10 10.5 10H15.2L17.4 12.6H25.5C26.9 12.6 28 13.7 28 15.1V24.5C28 25.9 26.9 27 25.5 27H10.5C9.1 27 8 25.9 8 24.5V12.5Z" fill="none" stroke="#57534E" stroke-width="1.8" stroke-linejoin="round"/>
+                    <circle cx="14.5" cy="19.5" r="1.5" fill="#57534E"/>
+                    <circle cx="21.5" cy="19.5" r="1.5" fill="#57534E"/>
                   </svg>
                 </div>
               </div>

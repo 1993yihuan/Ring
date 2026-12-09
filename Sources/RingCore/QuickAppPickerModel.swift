@@ -176,6 +176,9 @@ public struct QuickAppScanner: Sendable {
     public var diskCache: QuickAppDiskScanCache?
     public var runningApplicationsProvider: @Sendable (_ ownBundleIdentifier: String?) -> [DiscoveredItem]
 
+    /// Creates a scanner with an injectable running-applications provider.
+    /// The default empty provider is intended for unit tests only; production `RingApp` code
+    /// must use `QuickAppScanner.live(...)` so running apps are populated.
     public init(standardDirectories: [URL] = QuickAppScanner.defaultDirectories,
                 diskCache: QuickAppDiskScanCache? = .shared,
                 runningApplicationsProvider: @escaping @Sendable (_ ownBundleIdentifier: String?) -> [DiscoveredItem] = { _ in [] }) {

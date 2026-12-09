@@ -16,13 +16,11 @@ protocol UpdateServicing: AnyObject, Sendable {
     func install(_ prepared: UpdateInstaller.Prepared, target: URL) -> Result<Void, UpdateFailure>
 }
 
-/// Thread-safe live updater; `downloadLock` synchronizes access to the active `Download` handle
-/// across the caller thread and `URLSession` delegate callbacks.
-final class LiveUpdateService: UpdateServicing, @unchecked Sendable {
+/// Thread-safe live updater; every `prepare` call isolates its active `Download` handle inside a
+/// dedicated `DownloadHandleLifecycle`, so no mutable state is shared on `self`.
+final class LiveUpdateService: UpdateServicing, Sendable {
     let quitsAfterInstall = true
     private let client = UpdateClient()
-    private let downloadLock = NSLock()
-    private var download: UpdateClient.Download?
     private let workRoot: URL
     /// The bundle this process started from, captured at launch and never refreshed.
     private let launchIdentity: BundleIdentity?
@@ -58,9 +56,12 @@ final class LiveUpdateService: UpdateServicing, @unchecked Sendable {
                  completion: @escaping @Sendable (Result<UpdateInstaller.Prepared, UpdateFailure>) -> Void) -> (@Sendable () -> Void)? {
         let staging = workRoot.appendingPathComponent("staging", isDirectory: true)
         try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let handleLifecycle = DownloadHandleLifecycle<UpdateClient.Download> { $0.cancel() }
         let download = client.download(candidate, into: workRoot.appendingPathComponent("download", isDirectory: true),
-                                       progress: progress) { [weak self] result in
-            guard let self else { return }
+                                       progress: progress) { result in
+            // Release the download handle on every terminal path (download failure, extraction
+            // failure, validation failure, or success) before delivering the completion callback.
+            handleLifecycle.finish()
             switch result {
             case .failure(let failure):
                 completion(.failure(failure))
@@ -79,22 +80,13 @@ final class LiveUpdateService: UpdateServicing, @unchecked Sendable {
                         completion(.failure(.invalidPackage(problems.joined(separator: "；"))))
                         return
                     }
-                    self.downloadLock.lock()
-                    self.download = nil
-                    self.downloadLock.unlock()
                     completion(.success(prepared))
                 }
             }
         }
-        downloadLock.lock()
-        self.download = download
-        downloadLock.unlock()
-        return { [weak self] in
-            guard let self else { return }
-            self.downloadLock.lock()
-            let activeDownload = self.download
-            self.downloadLock.unlock()
-            activeDownload?.cancel()
+        handleLifecycle.attach(download)
+        return {
+            handleLifecycle.cancel()
         }
     }
 

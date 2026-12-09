@@ -373,3 +373,152 @@ final class StatusItemRightClickTests: XCTestCase {
                        "别的窗口里的右键必须原样透传")
     }
 }
+
+final class UpdateDownloadLifecycleTests: XCTestCase {
+    private final class MockDownloadHandle: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _cancelCount = 0
+        private let onCancel: (@Sendable () -> Void)?
+
+        init(onCancel: (@Sendable () -> Void)? = nil) {
+            self.onCancel = onCancel
+        }
+
+        func cancel() {
+            lock.lock()
+            _cancelCount += 1
+            lock.unlock()
+            onCancel?()
+        }
+
+        var cancelCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return _cancelCount
+        }
+    }
+
+    func testSingleShotCompletionGateClaimsOnceAndReleasesLockBeforeCallback() {
+        let gate = SingleShotCompletionGate()
+        XCTAssertFalse(gate.hasCompleted)
+        XCTAssertTrue(gate.claim())
+        XCTAssertTrue(gate.hasCompleted)
+        // Re-entering claim() immediately proves no lock is held after claim() returns.
+        XCTAssertFalse(gate.claim())
+    }
+
+    func testDownloadLifecycleReleasesHandleOnFinishAndIgnoresSubsequentCancel() {
+        let handle = MockDownloadHandle()
+        let lifecycle = DownloadHandleLifecycle<MockDownloadHandle> { $0.cancel() }
+
+        XCTAssertTrue(lifecycle.attach(handle))
+        XCTAssertTrue(lifecycle.hasActiveHandle)
+
+        lifecycle.finish()
+        XCTAssertFalse(lifecycle.hasActiveHandle)
+
+        lifecycle.cancel()
+        XCTAssertEqual(handle.cancelCount, 0)
+    }
+
+    func testDownloadLifecycleDropsStaleHandleWhenFinishPrecedesAttach() {
+        let handle = MockDownloadHandle()
+        let lifecycle = DownloadHandleLifecycle<MockDownloadHandle> { $0.cancel() }
+
+        // Simulates an ultra-fast completion (or synchronous failure) arriving before attach.
+        lifecycle.finish()
+        XCTAssertFalse(lifecycle.attach(handle))
+        XCTAssertFalse(lifecycle.hasActiveHandle)
+
+        lifecycle.cancel()
+        XCTAssertEqual(handle.cancelCount, 0)
+    }
+
+    private final class LockedLifecycleRef: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: DownloadHandleLifecycle<MockDownloadHandle>?
+
+        func set(_ newValue: DownloadHandleLifecycle<MockDownloadHandle>?) {
+            lock.lock()
+            value = newValue
+            lock.unlock()
+        }
+
+        func get() -> DownloadHandleLifecycle<MockDownloadHandle>? {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+    }
+
+    func testDownloadLifecycleCancelsOutsideLockAndHandlesCancelBeforeAttach() {
+        let lifecycleRef = LockedLifecycleRef()
+        let handle = MockDownloadHandle {
+            // Re-entering hasActiveHandle inside cancel() would deadlock if cancel ran under lock.
+            XCTAssertEqual(lifecycleRef.get()?.hasActiveHandle, false)
+        }
+        let lifecycle = DownloadHandleLifecycle<MockDownloadHandle> { $0.cancel() }
+        lifecycleRef.set(lifecycle)
+
+        lifecycle.cancel()
+        XCTAssertFalse(lifecycle.attach(handle))
+        XCTAssertFalse(lifecycle.hasActiveHandle)
+        XCTAssertEqual(handle.cancelCount, 1)
+
+        // Repeated cancellation stays idempotent.
+        lifecycle.cancel()
+        XCTAssertEqual(handle.cancelCount, 1)
+    }
+
+    func testDownloadLifecycleAttachNilMarksFinishedWithoutRetaining() {
+        let lifecycle = DownloadHandleLifecycle<MockDownloadHandle> { $0.cancel() }
+        XCTAssertFalse(lifecycle.attach(nil))
+        XCTAssertFalse(lifecycle.hasActiveHandle)
+
+        let lateHandle = MockDownloadHandle()
+        XCTAssertFalse(lifecycle.attach(lateHandle))
+        XCTAssertEqual(lateHandle.cancelCount, 0)
+    }
+
+    func testDownloadLifecycleActiveCancelRunsOnceAndReleasesHandle() {
+        let handle = MockDownloadHandle()
+        let lifecycle = DownloadHandleLifecycle<MockDownloadHandle> { $0.cancel() }
+
+        XCTAssertTrue(lifecycle.attach(handle))
+        lifecycle.cancel()
+        XCTAssertFalse(lifecycle.hasActiveHandle)
+        XCTAssertEqual(handle.cancelCount, 1)
+
+        lifecycle.cancel()
+        lifecycle.finish()
+        XCTAssertEqual(handle.cancelCount, 1)
+    }
+
+    func testDownloadLifecycleConcurrentRaceNeverCancelsMoreThanOnce() {
+        for _ in 0..<40 {
+            let handle = MockDownloadHandle()
+            let lifecycle = DownloadHandleLifecycle<MockDownloadHandle> { $0.cancel() }
+            let group = DispatchGroup()
+
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                lifecycle.attach(handle)
+                group.leave()
+            }
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                lifecycle.finish()
+                group.leave()
+            }
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                lifecycle.cancel()
+                group.leave()
+            }
+
+            XCTAssertEqual(group.wait(timeout: .now() + 5), .success)
+            XCTAssertFalse(lifecycle.hasActiveHandle)
+            XCTAssertLessThanOrEqual(handle.cancelCount, 1)
+        }
+    }
+}
