@@ -16,7 +16,8 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         "showCenterLabelOnHover",
         "returnToPreviousAppEnabled",
         "showMenuBarIcon",
-        "ringSize"
+        "ringSize",
+        "appearanceMode"
     ]
 
     private func makeNonDefaultConfiguration() -> LauncherConfiguration {
@@ -39,7 +40,8 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
             showCenterLabelOnHover: !LauncherConfiguration.defaultShowCenterLabelOnHover,
             returnToPreviousAppEnabled: !LauncherConfiguration.defaultReturnToPreviousAppEnabled,
             showMenuBarIcon: !LauncherConfiguration.defaultShowMenuBarIcon,
-            ringSize: .spacious
+            ringSize: .spacious,
+            appearanceMode: .dark
         )
     }
 
@@ -55,6 +57,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(actual.returnToPreviousAppEnabled, expected.returnToPreviousAppEnabled, file: file, line: line)
         XCTAssertEqual(actual.showMenuBarIcon, expected.showMenuBarIcon, file: file, line: line)
         XCTAssertEqual(actual.ringSize, expected.ringSize, file: file, line: line)
+        XCTAssertEqual(actual.appearanceMode, expected.appearanceMode, file: file, line: line)
     }
 
     func testEveryConfigurationStoredPropertyIsCoveredByPreservationAudit() {
@@ -72,6 +75,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertNotEqual(config.returnToPreviousAppEnabled, LauncherConfiguration.defaultReturnToPreviousAppEnabled)
         XCTAssertNotEqual(config.showMenuBarIcon, LauncherConfiguration.defaultShowMenuBarIcon)
         XCTAssertNotEqual(config.ringSize, LauncherConfiguration.defaultRingSize)
+        XCTAssertNotEqual(config.appearanceMode, LauncherConfiguration.defaultAppearanceMode)
     }
 
     func testNormalizedPreservesAllNonDefaultPreferencesWhileClampingAndPadding() {
@@ -90,6 +94,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(normalized.returnToPreviousAppEnabled, raw.returnToPreviousAppEnabled)
         XCTAssertEqual(normalized.showMenuBarIcon, raw.showMenuBarIcon)
         XCTAssertEqual(normalized.ringSize, raw.ringSize)
+        XCTAssertEqual(normalized.appearanceMode, raw.appearanceMode)
     }
 
     func testSlotReorderingPreservesAllNonDefaultPreferencesAndHiddenTail() {

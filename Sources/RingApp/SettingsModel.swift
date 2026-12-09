@@ -16,6 +16,7 @@ final class SettingsModel: ObservableObject {
     @Published var returnToPreviousAppEnabled: Bool
     @Published var showMenuBarIcon: Bool
     @Published var ringSize: RingSizePreset
+    @Published var appearanceMode: AppearanceMode
     @Published var lastError: String?
     @Published var activePickerTarget: PickerTarget?
 
@@ -38,6 +39,7 @@ final class SettingsModel: ObservableObject {
         self.returnToPreviousAppEnabled = self.config.returnToPreviousAppEnabled
         self.showMenuBarIcon = self.config.showMenuBarIcon
         self.ringSize = self.config.ringSize
+        self.appearanceMode = self.config.appearanceMode
         self.store = store
         self.iconProvider = iconProvider ?? SlotIconProvider(dataDirectory: store.directory)
         self.metadataFetcher = WebMetadataFetcher(dataDirectory: store.directory)
@@ -142,6 +144,12 @@ final class SettingsModel: ObservableObject {
         commit()
     }
 
+    func setAppearanceMode(_ mode: AppearanceMode) {
+        guard mode != appearanceMode else { return }
+        appearanceMode = mode
+        commit()
+    }
+
     func save() {
         commit()
     }
@@ -168,6 +176,7 @@ final class SettingsModel: ObservableObject {
         updated.returnToPreviousAppEnabled = returnToPreviousAppEnabled
         updated.showMenuBarIcon = showMenuBarIcon
         updated.ringSize = ringSize
+        updated.appearanceMode = appearanceMode
         do {
             let normalized = updated.normalized()
             try store.save(normalized)
@@ -191,5 +200,6 @@ final class SettingsModel: ObservableObject {
         returnToPreviousAppEnabled = source.returnToPreviousAppEnabled
         showMenuBarIcon = source.showMenuBarIcon
         ringSize = source.ringSize
+        appearanceMode = source.appearanceMode
     }
 }

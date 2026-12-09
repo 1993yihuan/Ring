@@ -145,7 +145,7 @@ struct QuickAppPickerView: View {
         VStack(spacing: 0) {
             tabHeader
             Rectangle()
-                .fill(Color.black.opacity(0.07))
+                .fill(HTMLSpecs.footerBorder)
                 .frame(height: 1)
 
             switch selectedTab {
@@ -197,13 +197,12 @@ struct QuickAppPickerView: View {
         }
         .padding(1)
         .frame(width: Self.panelSize.width, height: Self.panelSize.height)
-        .background(Color.white.opacity(0.95))
+        .background(HTMLSpecs.popoverBackground)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
+                .strokeBorder(HTMLSpecs.popoverBorder, lineWidth: 1)
         )
-        .preferredColorScheme(.light)
         .onAppear {
             setupMonitor()
             loadTabResourcesIfNeeded(for: selectedTab)
@@ -250,15 +249,15 @@ struct QuickAppPickerView: View {
                     } label: {
                         Text(tab.title)
                             .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? HTMLSpecs.textColor : Color.black.opacity(0.55))
+                            .foregroundStyle(isSelected ? HTMLSpecs.textColor : HTMLSpecs.textSecondary)
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
                             .background(
                                 Group {
                                     if isSelected {
                                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                            .fill(Color.white)
-                                            .shadow(color: Color.black.opacity(0.08), radius: 1.5, x: 0, y: 1)
+                                            .fill(HTMLSpecs.elevatedSurface)
+                                            .shadow(color: HTMLSpecs.cardShadowColor, radius: 1.5, x: 0, y: 1)
                                     } else {
                                         Color.clear
                                     }
@@ -272,7 +271,7 @@ struct QuickAppPickerView: View {
             .padding(3)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.black.opacity(0.06))
+                    .fill(HTMLSpecs.controlTrackBackground)
             )
 
             Button {
@@ -280,11 +279,11 @@ struct QuickAppPickerView: View {
             } label: {
                 Text("ESC")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.black.opacity(0.50))
+                    .foregroundStyle(HTMLSpecs.textSecondary)
                     .frame(width: 34, height: 22)
                     .background(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.controlTrackBackground)
                     )
             }
             .buttonStyle(.plain)
@@ -300,11 +299,11 @@ struct QuickAppPickerView: View {
         VStack(spacing: 0) {
             searchBar
             Rectangle()
-                .fill(Color.black.opacity(0.06))
+                .fill(HTMLSpecs.divider)
                 .frame(height: 1)
             appsGrid
             Rectangle()
-                .fill(Color.black.opacity(0.07))
+                .fill(HTMLSpecs.footerBorder)
                 .frame(height: 1)
             appsFooter
         }
@@ -315,14 +314,15 @@ struct QuickAppPickerView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13.5, weight: .medium))
                 .frame(width: 16, height: 16)
-                .foregroundStyle(Color.black.opacity(0.40))
+                .foregroundStyle(HTMLSpecs.textTertiary)
 
             TextField(
                 "搜索要分配的 Mac 应用...",
                 text: $searchText,
-                prompt: Text("搜索要分配的 Mac 应用...").foregroundColor(Color.black.opacity(0.35))
+                prompt: Text("搜索要分配的 Mac 应用...").foregroundColor(HTMLSpecs.textTertiary)
             )
                 .textFieldStyle(.plain)
+                .foregroundColor(HTMLSpecs.textColor)
                 .focused($isSearchFocused)
                 .font(.system(size: 13))
                 .onChange(of: searchText) { newQuery in
@@ -335,7 +335,7 @@ struct QuickAppPickerView: View {
                     updateFilteredCandidates(for: "", candidates: allCandidates, resetSelection: true)
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Color.black.opacity(0.35))
+                        .foregroundStyle(HTMLSpecs.textTertiary)
                 }
                 .buttonStyle(.plain)
             }
@@ -351,7 +351,7 @@ struct QuickAppPickerView: View {
                     ProgressView()
                     Text("正在扫描已安装与运行中的应用…")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.black.opacity(0.45))
+                        .foregroundStyle(HTMLSpecs.textTertiary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -360,10 +360,10 @@ struct QuickAppPickerView: View {
                     VStack(spacing: 8) {
                         Image(systemName: "questionmark.app.dashed")
                             .font(.system(size: 28))
-                            .foregroundStyle(Color.black.opacity(0.30))
+                            .foregroundStyle(HTMLSpecs.textQuaternary)
                         Text(searchText.isEmpty ? "未找到可用应用" : "未找到匹配“\(searchText)”的应用")
                             .font(.system(size: 12.5))
-                            .foregroundStyle(Color.black.opacity(0.45))
+                            .foregroundStyle(HTMLSpecs.textTertiary)
                         Button("使用访达浏览自选 .app…") {
                             removeMonitor()
                             onBrowseCustomApp()
@@ -402,7 +402,7 @@ struct QuickAppPickerView: View {
                     }
                     .overlay(alignment: .bottom) {
                         LinearGradient(
-                            colors: [Color.white.opacity(0.0), Color.white.opacity(0.92)],
+                            colors: [HTMLSpecs.popoverFadeTop, HTMLSpecs.popoverFadeBottom],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -419,7 +419,7 @@ struct QuickAppPickerView: View {
         HStack(spacing: 8) {
             Text("↑↓←→ 导航，Return 选定")
                 .font(.system(size: 11))
-                .foregroundStyle(Color.black.opacity(0.45))
+                .foregroundStyle(HTMLSpecs.textTertiary)
             Spacer()
             Button("自选 .app…") {
                 removeMonitor()
@@ -432,7 +432,7 @@ struct QuickAppPickerView: View {
         }
         .padding(.horizontal, Self.footerHorizontalPadding)
         .frame(height: Self.footerHeight)
-        .background(Color.black.opacity(0.015))
+        .background(HTMLSpecs.subtleSurface)
     }
 
     // MARK: - Tab 2: Web URL
@@ -451,7 +451,7 @@ struct QuickAppPickerView: View {
             }
 
             Rectangle()
-                .fill(Color.black.opacity(0.07))
+                .fill(HTMLSpecs.footerBorder)
                 .frame(height: 1)
 
             HStack(spacing: 10) {
@@ -471,7 +471,7 @@ struct QuickAppPickerView: View {
             }
             .padding(.horizontal, Self.footerHorizontalPadding)
             .frame(height: Self.footerHeight)
-            .background(Color.black.opacity(0.015))
+            .background(HTMLSpecs.subtleSurface)
         }
     }
 

@@ -252,10 +252,14 @@ extension AppCoordinator {
                 ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))
                 : nil
 
+            let isDark = effectiveRingIsDark
             let items = zip(folder.items, returnTargets).map { item, returnTarget in
                 RingSubArcView.Item(
                     name: item.displayName,
-                    icon: resolver.icon(for: item.action, size: CGSize(width: 64, height: 64), allowStale: true),
+                    icon: resolver.icon(for: item.action,
+                                        size: CGSize(width: 64, height: 64),
+                                        allowStale: true,
+                                        isDark: isDark),
                     hoverIcon: returnTarget != nil ? returnIcon : nil)
             }
 

@@ -27,7 +27,7 @@ enum AppIconLoader {
     }
 }
 
-/// Lightweight native update prompt card matching `SettingsRootView`'s light `.aqua` style.
+/// Lightweight native update prompt card matching `SettingsRootView`'s dynamic appearance.
 struct UpdatePromptView: View {
     @ObservedObject var update: UpdateModel
     let candidate: UpdateCandidate
@@ -77,7 +77,6 @@ struct UpdatePromptView: View {
         .padding(.bottom, 20)
         .frame(width: 430)
         .background(HTMLSpecs.windowBackground)
-        .preferredColorScheme(.light)
     }
 
     private var header: some View {
@@ -239,7 +238,6 @@ final class UpdatePromptWindowController: NSObject, NSWindowDelegate {
             newWindow.titlebarAppearsTransparent = true
             newWindow.titleVisibility = .hidden
             newWindow.backgroundColor = HTMLSpecs.windowBackgroundNS
-            newWindow.appearance = NSAppearance(named: .aqua)
             newWindow.isReleasedWhenClosed = false
             newWindow.collectionBehavior = [.moveToActiveSpace]
             newWindow.delegate = self

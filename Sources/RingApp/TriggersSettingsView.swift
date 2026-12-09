@@ -55,7 +55,7 @@ struct TriggersSettingsPage: View {
                         .disabled(recording)
                     Text("选择立即生效，保存在配置目录的 trigger.json；重启 Ring 后继续使用。")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(Color.black.opacity(0.50))
+                        .foregroundStyle(HTMLSpecs.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
@@ -79,8 +79,8 @@ struct TriggersSettingsPage: View {
     }
 
     private func optionRowBackground(selected: Bool, hovered: Bool, emphasized: Bool = false) -> some View {
-        let fill: Color = (selected || emphasized) ? HTMLSpecs.accentBlue.opacity(0.06) : (hovered ? Color.black.opacity(0.03) : Color.clear)
-        let stroke: Color = emphasized ? HTMLSpecs.accentBlue.opacity(0.45) : (selected ? HTMLSpecs.accentBlue.opacity(0.32) : Color.black.opacity(0.06))
+        let fill: Color = (selected || emphasized) ? HTMLSpecs.accentBlue.opacity(0.06) : (hovered ? HTMLSpecs.nestedSurface : Color.clear)
+        let stroke: Color = emphasized ? HTMLSpecs.accentBlue.opacity(0.45) : (selected ? HTMLSpecs.accentBlue.opacity(0.32) : HTMLSpecs.cardBorder)
         return RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(fill)
             .overlay(
@@ -104,7 +104,7 @@ struct TriggersSettingsPage: View {
                         .foregroundStyle(HTMLSpecs.textColor)
                     Text(detail)
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.black.opacity(0.50))
+                        .foregroundStyle(HTMLSpecs.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -138,11 +138,11 @@ struct TriggersSettingsPage: View {
 
                     ZStack {
                         Circle()
-                            .fill(Color.black.opacity(0.07))
+                            .fill(HTMLSpecs.badgeBackground)
                             .frame(width: 16, height: 16)
                         Text("?")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(Color.black.opacity(0.55))
+                            .foregroundColor(HTMLSpecs.textSecondary)
                     }
                     .help(Self.combinationDetailHelp)
 
@@ -155,7 +155,7 @@ struct TriggersSettingsPage: View {
                 }
                 Text("单修饰键（⌘ / ⌃ / ⌥ / ⇧）加普通键；按住唤出、先松任意键启动，按 Esc 取消录制。")
                     .font(.system(size: 12))
-                    .foregroundStyle(Color.black.opacity(0.50))
+                    .foregroundStyle(HTMLSpecs.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -193,12 +193,12 @@ struct TriggersSettingsPage: View {
         } else {
             Text("未设置")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.black.opacity(0.45))
+                .foregroundStyle(HTMLSpecs.textTertiary)
                 .padding(.horizontal, 7)
                 .frame(height: 19)
                 .background(
                     Capsule()
-                        .fill(Color.black.opacity(0.05))
+                        .fill(HTMLSpecs.badgeBackground)
                 )
         }
     }

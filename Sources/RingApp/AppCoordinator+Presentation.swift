@@ -58,9 +58,15 @@ extension AppCoordinator {
         let returnIcon: NSImage? = returnTargets.contains(where: { $0 != nil })
             ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))
             : nil
+        let isDark = effectiveRingIsDark
         let items = zip(session.slots, returnTargets).map { slot, returnTarget in
             RingView.Item(name: slot.displayName,
-                          icon: slot.action.map { resolver.icon(for: $0, size: CGSize(width: 64, height: 64), allowStale: true) },
+                          icon: slot.action.map {
+                              resolver.icon(for: $0,
+                                            size: CGSize(width: 64, height: 64),
+                                            allowStale: true,
+                                            isDark: isDark)
+                          },
                           isFilled: slot.isFilled,
                           hoverIcon: returnTarget != nil ? returnIcon : nil,
                           hoverTitle: returnTarget.map { PreviousAppTracker.centerReturnLabel(for: $0) })

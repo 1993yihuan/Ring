@@ -86,7 +86,7 @@ struct AboutSettingsPage: View {
                 .padding(.top, 4)
             Text("专为 macOS 打造的极速环形应用启动器，让高频应用切换如肌肉记忆般顺滑。")
                 .font(.system(size: 12.5))
-                .foregroundStyle(Color.black.opacity(0.60))
+                .foregroundStyle(HTMLSpecs.textBodyMuted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
                 .padding(.top, 12)
@@ -134,13 +134,13 @@ struct AboutSettingsPage: View {
         case .upToDate(let version):
             Text("已是最新版本（\(version.description)）")
                 .font(.system(size: 12.5))
-                .foregroundColor(Color.black.opacity(0.50))
+                .foregroundColor(HTMLSpecs.textSecondary)
         case .available(let candidate):
             Text("有新版本 \(candidate.version.description)").font(.system(size: 13, weight: .medium))
             if !candidate.notes.isEmpty {
                 Text(candidate.notes)
                     .font(.system(size: 11.5))
-                    .foregroundColor(Color.black.opacity(0.55))
+                    .foregroundColor(HTMLSpecs.textSecondary)
                     .frame(maxWidth: 360)
             }
         case .downloading(let progress):
@@ -171,7 +171,7 @@ private struct AboutReminderControlsView: View {
                             .foregroundColor(HTMLSpecs.textColor)
                         Text("每 24 小时在后台静默检查新版本")
                             .font(.system(size: 12))
-                            .foregroundColor(Color.black.opacity(0.50))
+                            .foregroundColor(HTMLSpecs.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 16)
@@ -189,13 +189,13 @@ private struct AboutReminderControlsView: View {
 
                 if let skipped = coordinator.skippedVersion {
                     Rectangle()
-                        .fill(Color.black.opacity(0.06))
+                        .fill(HTMLSpecs.divider)
                         .frame(height: 1)
 
                     HStack(alignment: .center) {
                         Text("已跳过版本 v\(skipped.description)")
                             .font(.system(size: 12.5))
-                            .foregroundColor(Color.black.opacity(0.65))
+                            .foregroundColor(HTMLSpecs.textBodyMuted)
                         Spacer(minLength: 16)
                         Button("恢复提醒") {
                             coordinator.restoreSkippedVersion()
@@ -217,11 +217,11 @@ struct AboutButtonStyle: ButtonStyle {
             .foregroundStyle(prominent ? Color.white : HTMLSpecs.textColor)
             .padding(.horizontal, 16)
             .frame(height: 32)
-            .background(prominent ? HTMLSpecs.accentBlue : Color.white, in: RoundedRectangle(cornerRadius: 8))
+            .background(prominent ? HTMLSpecs.accentBlue : HTMLSpecs.elevatedSurface, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 if !prominent {
                     RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
+                        .strokeBorder(HTMLSpecs.popoverBorder, lineWidth: 1)
                 }
             }
             .opacity(configuration.isPressed ? 0.85 : 1)

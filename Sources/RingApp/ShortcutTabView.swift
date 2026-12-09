@@ -44,11 +44,11 @@ struct ShortcutTabView: View {
                         HStack {
                             Text("Apple 快捷指令")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.black.opacity(0.75))
+                                .foregroundStyle(HTMLSpecs.textPrimaryMuted)
                             Spacer()
                             Text("双击指令可快速保存")
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(Color.black.opacity(0.42))
+                                .foregroundStyle(HTMLSpecs.textTertiary)
                         }
 
                         AppleShortcutPickerView(draft: $shortcutDraft,
@@ -73,7 +73,7 @@ struct ShortcutTabView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("系统快捷动作")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.black.opacity(0.75))
+                            .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
                         SystemActionGridView(iconProvider: iconProvider,
                                              selectedKind: selectedSystemActionKind,
@@ -87,7 +87,7 @@ struct ShortcutTabView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("打开文件或文件夹")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.black.opacity(0.75))
+                            .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
                         fileOrFolderCard
                     }
@@ -96,13 +96,13 @@ struct ShortcutTabView: View {
             }
 
             Rectangle()
-                .fill(Color.black.opacity(0.07))
+                .fill(HTMLSpecs.footerBorder)
                 .frame(height: 1)
 
             HStack {
                 Text("支持快捷指令、免权限系统动作及文件/文件夹（.app 自动转为应用）")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.black.opacity(0.45))
+                    .foregroundStyle(HTMLSpecs.textTertiary)
                     .lineLimit(1)
                 Spacer()
                 Button("取消") {
@@ -110,11 +110,11 @@ struct ShortcutTabView: View {
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.black.opacity(0.65))
+                .foregroundStyle(HTMLSpecs.textBodyMuted)
             }
             .padding(.horizontal, 16)
             .frame(height: 44)
-            .background(Color.black.opacity(0.015))
+            .background(HTMLSpecs.subtleSurface)
         }
     }
 
@@ -144,7 +144,7 @@ struct ShortcutTabView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hasSelectedFile ? selectedFilePath : "选择常用项目目录、文档或任意文件夹")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(Color.black.opacity(hasSelectedFile ? 0.70 : 0.50))
+                        .foregroundStyle(hasSelectedFile ? HTMLSpecs.textBodyMuted : HTMLSpecs.textSecondary)
                         .lineLimit(2)
                         .truncationMode(.middle)
                 }
@@ -172,21 +172,22 @@ struct ShortcutTabView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("显示名称")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.black.opacity(0.65))
+                        .foregroundStyle(HTMLSpecs.textBodyMuted)
 
                     HStack(spacing: 8) {
                         TextField("输入槽位名称", text: $fileDisplayName)
                             .textFieldStyle(.plain)
                             .font(.system(size: 12.5))
+                            .foregroundColor(HTMLSpecs.textColor)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 5)
                             .background(
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(Color.white)
+                                    .fill(HTMLSpecs.elevatedSurface)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
+                                    .strokeBorder(HTMLSpecs.controlBorder, lineWidth: 1)
                             )
 
                         Button("保存") {
@@ -212,12 +213,12 @@ struct ShortcutTabView: View {
 
     private var sectionCardBackground: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Color.black.opacity(0.035))
+            .fill(HTMLSpecs.itemSurface)
     }
 
     private var sectionCardBorder: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
+            .strokeBorder(HTMLSpecs.footerBorder, lineWidth: 1)
     }
 
     private func chooseFileOrFolder() {

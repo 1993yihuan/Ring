@@ -110,7 +110,7 @@ struct SlotRingPreview: View {
             VStack(spacing: 0) {
                 Text("第 \(selected.index + 1) 位")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(Color.black.opacity(0.45))
+                    .foregroundColor(HTMLSpecs.textTertiary)
                     .frame(height: 16)
                     .padding(.bottom, 2)
 
@@ -137,9 +137,9 @@ struct SlotRingPreview: View {
 
                     CenterHubCapsuleButton(
                         title: "移除",
-                        foregroundColor: Color.black.opacity(0.65),
-                        normalFill: Color.black.opacity(0.05),
-                        hoverFill: Color.black.opacity(0.10),
+                        foregroundColor: HTMLSpecs.textBodyMuted,
+                        normalFill: HTMLSpecs.badgeBackground,
+                        hoverFill: HTMLSpecs.hoverBackground,
                         accessibilityLabel: "移除槽位",
                         accessibilityHint: "点击移除第 \(selected.index + 1) 位内容"
                     ) {
@@ -154,10 +154,10 @@ struct SlotRingPreview: View {
             VStack(spacing: 4) {
                 Text("点击槽位编辑")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(Color.black.opacity(0.38))
+                    .foregroundColor(HTMLSpecs.textTertiary)
                 Text("拖拽可调换顺序")
                     .font(.system(size: 11, weight: .regular))
-                    .foregroundColor(Color.black.opacity(0.28))
+                    .foregroundColor(HTMLSpecs.textQuaternary)
             }
             .multilineTextAlignment(.center)
             .frame(width: 124)

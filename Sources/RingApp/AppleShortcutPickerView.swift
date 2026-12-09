@@ -47,12 +47,12 @@ struct AppleShortcutPickerView: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11.5))
-                .foregroundStyle(Color.black.opacity(0.4))
+                .foregroundStyle(HTMLSpecs.textTertiary)
 
             TextField(
                 "搜索本机快捷指令...",
                 text: $searchText,
-                prompt: Text("搜索本机快捷指令...").foregroundColor(Color.black.opacity(0.35))
+                prompt: Text("搜索本机快捷指令...").foregroundColor(HTMLSpecs.textTertiary)
             )
             .textFieldStyle(.plain)
             .font(.system(size: 12))
@@ -64,7 +64,7 @@ struct AppleShortcutPickerView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.black.opacity(0.35))
+                        .foregroundStyle(HTMLSpecs.textTertiary)
                 }
                 .buttonStyle(.plain)
             }
@@ -72,7 +72,7 @@ struct AppleShortcutPickerView: View {
             if !candidates.isEmpty {
                 Text("共 \(filteredCandidates.count) 项")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.black.opacity(0.40))
+                    .foregroundStyle(HTMLSpecs.textTertiary)
             }
 
             Button {
@@ -99,11 +99,11 @@ struct AppleShortcutPickerView: View {
         .frame(height: compact ? 28 : 30)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.white)
+                .fill(HTMLSpecs.elevatedSurface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
+                .strokeBorder(HTMLSpecs.popoverBorder, lineWidth: 1)
         )
     }
 
@@ -151,7 +151,7 @@ struct AppleShortcutPickerView: View {
                     .controlSize(.small)
                 Text("正在读取本机快捷指令…")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.black.opacity(0.50))
+                    .foregroundStyle(HTMLSpecs.textSecondary)
             }
             .frame(maxWidth: .infinity)
             .frame(height: compact ? 84 : 104)
@@ -176,10 +176,10 @@ struct AppleShortcutPickerView: View {
             VStack(spacing: 6) {
                 Text("本机暂无可用快捷指令")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.black.opacity(0.60))
+                    .foregroundStyle(HTMLSpecs.textBodyMuted)
                 Text("可先在系统「快捷指令」App 中创建或启用指令，再点此刷新")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.black.opacity(0.45))
+                    .foregroundStyle(HTMLSpecs.textTertiary)
                 Button("打开快捷指令") {
                     openShortcutsApp()
                 }
@@ -194,7 +194,7 @@ struct AppleShortcutPickerView: View {
         } else if filteredCandidates.isEmpty {
             Text("未找到匹配“\(searchText)”的快捷指令")
                 .font(.system(size: 11.5))
-                .foregroundStyle(Color.black.opacity(0.45))
+                .foregroundStyle(HTMLSpecs.textTertiary)
                 .frame(maxWidth: .infinity)
                 .frame(height: compact ? 76 : 92)
                 .background(emptyBoxBackground)
@@ -211,11 +211,11 @@ struct AppleShortcutPickerView: View {
             .frame(height: min(listHeight, CGFloat(filteredCandidates.count) * 32 + 8))
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white)
+                    .fill(HTMLSpecs.elevatedSurface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+                    .strokeBorder(HTMLSpecs.hairlineBorder, lineWidth: 1)
             )
         }
     }
@@ -253,7 +253,7 @@ struct AppleShortcutPickerView: View {
                     .fill(
                         isSelected
                             ? HTMLSpecs.accentBlue.opacity(0.11)
-                            : (isHovered ? Color.black.opacity(0.045) : Color.clear)
+                            : (isHovered ? HTMLSpecs.hoverBackground : Color.clear)
                     )
             )
             .contentShape(Rectangle())
@@ -278,7 +278,7 @@ struct AppleShortcutPickerView: View {
         VStack(alignment: .leading, spacing: 5) {
             Text("显示名称")
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Color.black.opacity(0.65))
+                .foregroundStyle(HTMLSpecs.textBodyMuted)
 
             HStack(spacing: 8) {
                 TextField(
@@ -287,7 +287,7 @@ struct AppleShortcutPickerView: View {
                         get: { draft.displayName },
                         set: { draft.updateDisplayName($0) }
                     ),
-                    prompt: Text("输入在圆环上显示的名称").foregroundColor(Color.black.opacity(0.35))
+                    prompt: Text("输入在圆环上显示的名称").foregroundColor(HTMLSpecs.textTertiary)
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
@@ -296,11 +296,11 @@ struct AppleShortcutPickerView: View {
                 .padding(.vertical, 5)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.white)
+                        .fill(HTMLSpecs.elevatedSurface)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
+                        .strokeBorder(HTMLSpecs.controlBorder, lineWidth: 1)
                 )
                 .onSubmit {
                     commitCurrentDraft()
@@ -320,7 +320,7 @@ struct AppleShortcutPickerView: View {
 
     private var emptyBoxBackground: some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color.white.opacity(0.7))
+            .fill(HTMLSpecs.elevatedSurfaceSoft)
     }
 
     private func commitCurrentDraft() {
@@ -376,7 +376,7 @@ struct SystemActionGridView: View {
 
                             Text(kind.subtitle)
                                 .font(.system(size: 10))
-                                .foregroundStyle(Color.black.opacity(0.50))
+                                .foregroundStyle(HTMLSpecs.textSecondary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -401,7 +401,7 @@ struct SystemActionGridView: View {
                             .fill(
                                 isSelected
                                     ? HTMLSpecs.accentBlue.opacity(isHovered ? 0.09 : 0.06)
-                                    : Color.black.opacity(isHovered ? 0.055 : 0.035)
+                                    : (isHovered ? HTMLSpecs.hoverBackground : HTMLSpecs.itemSurface)
                             )
                     )
                     .overlay(
@@ -409,7 +409,7 @@ struct SystemActionGridView: View {
                             .strokeBorder(
                                 isSelected
                                     ? HTMLSpecs.accentBlue.opacity(0.45)
-                                    : Color.black.opacity(isHovered ? 0.13 : 0.07),
+                                    : (isHovered ? HTMLSpecs.controlBorder : HTMLSpecs.footerBorder),
                                 lineWidth: 1
                             )
                     )

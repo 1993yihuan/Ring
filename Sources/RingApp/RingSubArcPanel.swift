@@ -123,6 +123,10 @@ final class RingSubArcView: NSView {
          washHost, washMask, wash, outerBezel, innerHighlight, iconHost]
     }
 
+    private var isDark: Bool {
+        effectiveAppearance.ringIsDark
+    }
+
     private func build() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -133,37 +137,32 @@ final class RingSubArcView: NSView {
         contentRoot.masksToBounds = false
         layer?.addSublayer(contentRoot)
 
-        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
-                               (nearShadow, RingMaterialTheme.nearShadow)] {
-            RingMaterialTheme.configureShadowCaster(caster, spec: spec)
+        for caster in [farShadow, nearShadow] {
             contentRoot.addSublayer(caster)
         }
 
         material.mask = materialMask
         contentRoot.addSublayer(material)
-        RingMaterialTheme.configureTintLayer(tint)
         material.addSublayer(tint)
         material.addSublayer(grain)
 
         washHost.mask = washMask
         washHost.opacity = 0
         contentRoot.addSublayer(washHost)
-        wash.fillColor = RingMaterialTheme.washFill.cgColor
         washHost.addSublayer(wash)
 
         outerBezel.fillColor = nil
-        outerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
         outerBezel.lineCap = .round
         outerBezel.lineJoin = .round
         contentRoot.addSublayer(outerBezel)
 
         innerHighlight.fillColor = nil
-        innerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.68).cgColor
         innerHighlight.lineCap = .round
         innerHighlight.lineJoin = .round
         contentRoot.addSublayer(innerHighlight)
 
         contentRoot.addSublayer(iconHost)
+        applyTheme(RingMaterialTheme.resolved(isDark: isDark))
         CATransaction.commit()
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -175,6 +174,16 @@ final class RingSubArcView: NSView {
         hasRegisteredAccessibilityObserver = true
     }
 
+    private func applyTheme(_ theme: RingMaterialTheme.Resolved) {
+        RingMaterialTheme.configureShadowCaster(farShadow, spec: theme.farShadow, theme: theme)
+        RingMaterialTheme.configureShadowCaster(nearShadow, spec: theme.nearShadow, theme: theme)
+        RingMaterialTheme.configureTintLayer(tint, theme: theme)
+        grain.opacity = theme.grainOpacity
+        wash.fillColor = theme.washFill.cgColor
+        outerBezel.strokeColor = theme.bezel.cgColor
+        innerHighlight.strokeColor = theme.subArcInnerHighlight.cgColor
+    }
+
     @objc private func accessibilityDisplayOptionsChanged() {
         reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
@@ -182,6 +191,23 @@ final class RingSubArcView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let geometry else { return }
+        prepare(geometry: geometry,
+                panelOrigin: panelOrigin,
+                items: items,
+                focusedIndex: focusedItemIndex,
+                iconProvider: iconProvider,
+                reduceMotion: reduceMotion)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        guard let geometry else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            applyTheme(RingMaterialTheme.resolved(isDark: isDark))
+            CATransaction.commit()
+            return
+        }
         prepare(geometry: geometry,
                 panelOrigin: panelOrigin,
                 items: items,
@@ -203,11 +229,13 @@ final class RingSubArcView: NSView {
             self.reduceMotion = reduceMotion
         }
         let scale = window?.backingScaleFactor ?? 2
+        let currentIsDark = isDark
         let plateSignature = SubArcLocalGeometrySignature(
             geometry: geometry,
             panelOrigin: panelOrigin,
             boundsSize: bounds.size,
-            scale: scale
+            scale: scale,
+            isDark: currentIsDark
         )
         let iconSignatures = items.map { $0.icon.map(ObjectIdentifier.init) }
 
@@ -243,6 +271,9 @@ final class RingSubArcView: NSView {
         CATransaction.setDisableActions(true)
 
         if plateNeedsRebuild {
+            let theme = RingMaterialTheme.resolved(isDark: currentIsDark)
+            applyTheme(theme)
+
             let localPlatePath = RingPresentation.selectionSectorPath(
                 centre: localCenter,
                 direction: CGPoint(x: cos(geometry.arcCenterAngleRadians),
@@ -260,8 +291,8 @@ final class RingSubArcView: NSView {
             contentRoot.position = CGPoint(x: bounds.midX, y: bounds.midY)
             contentRoot.anchorPoint = CGPoint(x: 0.5, y: 0.5)
 
-            for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
-                                   (nearShadow, RingMaterialTheme.nearShadow)] {
+            for (caster, spec) in [(farShadow, theme.farShadow),
+                                   (nearShadow, theme.nearShadow)] {
                 RingMaterialTheme.layoutShadowCaster(caster,
                                                      spec: spec,
                                                      frame: bounds,

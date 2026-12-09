@@ -59,6 +59,7 @@ struct FolderPickerTabView: View {
     @Binding var folderItems: [FolderItem]
     let onSave: (SlotFolder) -> Void
     let onCancel: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var addKind: FolderAddKind = .app
     @State private var appSearchText: String = ""
@@ -99,7 +100,7 @@ struct FolderPickerTabView: View {
     var body: some View {
         VStack(spacing: 0) {
             folderHeader
-            Rectangle().fill(Color.black.opacity(0.06)).frame(height: 1)
+            Rectangle().fill(HTMLSpecs.divider).frame(height: 1)
 
             ScrollViewReader { scrollProxy in
                 ScrollView(.vertical, showsIndicators: true) {
@@ -140,7 +141,7 @@ struct FolderPickerTabView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1)
+            Rectangle().fill(HTMLSpecs.footerBorder).frame(height: 1)
             footerBar
         }
         .onAppear {
@@ -182,7 +183,8 @@ struct FolderPickerTabView: View {
     private var folderHeader: some View {
         HStack(spacing: 10) {
             Image(nsImage: iconProvider.icon(for: SlotFolder(id: folderID, name: folderName, items: folderItems),
-                                             size: CGSize(width: 28, height: 28)))
+                                             size: CGSize(width: 28, height: 28),
+                                             isDark: colorScheme == .dark))
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 28, height: 28)
@@ -191,7 +193,7 @@ struct FolderPickerTabView: View {
             TextField(
                 "输入文件夹名称（如：工作流）",
                 text: $folderName,
-                prompt: Text("输入文件夹名称（如：工作流）").foregroundColor(Color.black.opacity(0.35))
+                prompt: Text("输入文件夹名称（如：工作流）").foregroundColor(HTMLSpecs.textTertiary)
             )
             .textFieldStyle(.plain)
             .font(.system(size: 13.5, weight: .medium))
@@ -202,12 +204,12 @@ struct FolderPickerTabView: View {
 
             Text("\(folderItems.count) / \(SlotFolder.maxItemCount) 项")
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(canAddMoreItems ? Color.black.opacity(0.45) : HTMLSpecs.accentBlue)
+                .foregroundStyle(canAddMoreItems ? HTMLSpecs.textTertiary : HTMLSpecs.accentBlue)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(
                     Capsule()
-                        .fill(canAddMoreItems ? Color.black.opacity(0.05) : HTMLSpecs.accentBlue.opacity(0.12))
+                        .fill(canAddMoreItems ? HTMLSpecs.badgeBackground : HTMLSpecs.accentBlue.opacity(0.12))
                 )
         }
         .padding(.horizontal, 16)
@@ -218,23 +220,23 @@ struct FolderPickerTabView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("文件夹内项目（拖动排序，顺时针沿外弧排列）")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Color.black.opacity(0.55))
+                .foregroundStyle(HTMLSpecs.textSecondary)
 
             if folderItems.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "tray")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.black.opacity(0.35))
+                        .foregroundStyle(HTMLSpecs.textTertiary)
                     Text("暂无项目，可从下方添加最多 \(SlotFolder.maxItemCount) 项")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.black.opacity(0.42))
+                        .foregroundStyle(HTMLSpecs.textTertiary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)
                 .padding(.horizontal, 10)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.black.opacity(0.025))
+                        .fill(HTMLSpecs.nestedSurface)
                 )
             } else {
                 VStack(spacing: Self.rowSpacing) {
@@ -268,13 +270,13 @@ struct FolderPickerTabView: View {
         }
 
         let rowFill: Color = if isDragging {
-            Color.white
+            HTMLSpecs.elevatedSurface
         } else if isEditing {
             HTMLSpecs.accentBlue.opacity(0.08)
         } else if isHovered && canReorder {
-            Color.black.opacity(0.06)
+            HTMLSpecs.hoverBackground
         } else {
-            Color.black.opacity(0.035)
+            HTMLSpecs.itemSurface
         }
 
         let borderColor: Color = if isDragging {
@@ -321,7 +323,7 @@ struct FolderPickerTabView: View {
         return HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(canReorder ? Color.black.opacity(isDragging ? 0.68 : 0.36) : Color.black.opacity(0.16))
+                .foregroundStyle(canReorder ? (isDragging ? HTMLSpecs.textBodyMuted : HTMLSpecs.textTertiary) : HTMLSpecs.textQuaternary)
                 .frame(width: 14)
 
             Image(nsImage: iconProvider.icon(for: item.action, size: CGSize(width: 22, height: 22)))
@@ -338,12 +340,12 @@ struct FolderPickerTabView: View {
 
             Text(typeLabel(for: item.action))
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(Color.black.opacity(0.50))
+                .foregroundStyle(HTMLSpecs.textSecondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color.black.opacity(0.05))
+                        .fill(HTMLSpecs.badgeBackground)
                 )
 
             if isEditing {
@@ -370,7 +372,7 @@ struct FolderPickerTabView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(isEditing ? HTMLSpecs.accentBlue : Color.black.opacity(0.45))
+                .foregroundStyle(isEditing ? HTMLSpecs.accentBlue : HTMLSpecs.textTertiary)
                 .help("编辑此子项")
             }
 
@@ -389,7 +391,7 @@ struct FolderPickerTabView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color.black.opacity(0.38))
+            .foregroundStyle(HTMLSpecs.textTertiary)
             .help("删除此子项")
         }
         .padding(.horizontal, 8)
@@ -402,7 +404,7 @@ struct FolderPickerTabView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(borderColor, lineWidth: 1)
         )
-        .shadow(color: isDragging ? Color.black.opacity(0.12) : .clear,
+        .shadow(color: isDragging ? HTMLSpecs.cardShadowColor : .clear,
                 radius: isDragging ? 6 : 0,
                 x: 0,
                 y: isDragging ? 3 : 0)
@@ -424,7 +426,7 @@ struct FolderPickerTabView: View {
             HStack(spacing: 8) {
                 Text("添加子项")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Color.black.opacity(0.55))
+                    .foregroundStyle(HTMLSpecs.textSecondary)
 
                 Picker("", selection: $addKind) {
                     ForEach(FolderAddKind.allCases) { kind in
@@ -439,7 +441,7 @@ struct FolderPickerTabView: View {
             if !canAddMoreItems {
                 Text("已达到上限 \(SlotFolder.maxItemCount) 项，可编辑、删除或拖动调整已有项目顺序")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.black.opacity(0.45))
+                    .foregroundStyle(HTMLSpecs.textTertiary)
                     .padding(.vertical, 6)
             } else {
                 switch addKind {
@@ -493,11 +495,11 @@ struct FolderPickerTabView: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.black.opacity(0.025))
+                .fill(HTMLSpecs.nestedSurface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
+                .strokeBorder(HTMLSpecs.footerBorder, lineWidth: 1)
         )
     }
 
@@ -539,11 +541,11 @@ struct FolderPickerTabView: View {
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.black.opacity(0.025))
+                    .fill(HTMLSpecs.nestedSurface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
+                    .strokeBorder(HTMLSpecs.footerBorder, lineWidth: 1)
             )
     }
 
@@ -566,7 +568,7 @@ struct FolderPickerTabView: View {
             } else {
                 Text("仅支持单层子项，不可嵌套文件夹")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.black.opacity(0.42))
+                    .foregroundStyle(HTMLSpecs.textTertiary)
             }
 
             Spacer()
@@ -578,7 +580,7 @@ struct FolderPickerTabView: View {
             }
             .buttonStyle(.plain)
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Color.black.opacity(0.65))
+            .foregroundStyle(HTMLSpecs.textBodyMuted)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
 
@@ -597,7 +599,7 @@ struct FolderPickerTabView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 44)
-        .background(Color.black.opacity(0.015))
+        .background(HTMLSpecs.subtleSurface)
     }
 
     // MARK: - Actions

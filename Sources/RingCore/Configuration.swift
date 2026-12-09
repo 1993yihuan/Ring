@@ -493,6 +493,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public static let defaultReturnToPreviousAppEnabled = true
     public static let defaultShowMenuBarIcon = true
     public static let defaultRingSize = RingSizePreset.standard
+    public static let defaultAppearanceMode = AppearanceMode.system
 
     public var version: Int
     public var slots: [Slot]
@@ -512,6 +513,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public var showMenuBarIcon: Bool
     /// Size preset applied when opening the runtime launcher ring.
     public var ringSize: RingSizePreset
+    /// Appearance mode applied across settings windows, dialogs, and the launcher ring.
+    public var appearanceMode: AppearanceMode
 
     public init(version: Int = LauncherConfiguration.schemaVersion,
                 slots: [Slot],
@@ -521,7 +524,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                 showCenterLabelOnHover: Bool = LauncherConfiguration.defaultShowCenterLabelOnHover,
                 returnToPreviousAppEnabled: Bool = LauncherConfiguration.defaultReturnToPreviousAppEnabled,
                 showMenuBarIcon: Bool = LauncherConfiguration.defaultShowMenuBarIcon,
-                ringSize: RingSizePreset = LauncherConfiguration.defaultRingSize) {
+                ringSize: RingSizePreset = LauncherConfiguration.defaultRingSize,
+                appearanceMode: AppearanceMode = LauncherConfiguration.defaultAppearanceMode) {
         self.version = version
         self.slots = slots
         self.visibleSlotCount = visibleSlotCount
@@ -531,6 +535,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         self.returnToPreviousAppEnabled = returnToPreviousAppEnabled
         self.showMenuBarIcon = showMenuBarIcon
         self.ringSize = ringSize
+        self.appearanceMode = appearanceMode
     }
 
     public static func empty(capacity: Int = LauncherConfiguration.slotCapacity,
@@ -542,7 +547,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                               showCenterLabelOnHover: LauncherConfiguration.defaultShowCenterLabelOnHover,
                               returnToPreviousAppEnabled: LauncherConfiguration.defaultReturnToPreviousAppEnabled,
                               showMenuBarIcon: LauncherConfiguration.defaultShowMenuBarIcon,
-                              ringSize: LauncherConfiguration.defaultRingSize)
+                              ringSize: LauncherConfiguration.defaultRingSize,
+                              appearanceMode: LauncherConfiguration.defaultAppearanceMode)
     }
 
     /// The milliseconds a user's text really means, or nil when it is not a whole number
@@ -665,6 +671,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         case returnToPreviousAppEnabled
         case showMenuBarIcon
         case ringSize
+        case appearanceMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -687,6 +694,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
             ?? LauncherConfiguration.defaultShowMenuBarIcon
         ringSize = try container.decodeIfPresent(RingSizePreset.self, forKey: .ringSize)
             ?? LauncherConfiguration.defaultRingSize
+        appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)
+            ?? LauncherConfiguration.defaultAppearanceMode
     }
 
     public func encoded() throws -> Data {

@@ -53,7 +53,6 @@ struct SettingsRootView: View {
         }
         .background(HTMLSpecs.windowBackground)
         .ignoresSafeArea(.container, edges: .top)
-        .preferredColorScheme(.light)
     }
 
     func makeWindow() -> NSWindow {
@@ -63,7 +62,6 @@ struct SettingsRootView: View {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.backgroundColor = HTMLSpecs.windowBackgroundNS
-        window.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
         return window
     }
@@ -110,16 +108,16 @@ struct SettingsRootView: View {
                         .font(.system(size: 11, design: .monospaced))
                 }
             }
-            .foregroundColor(Color.black.opacity(0.40))
+            .foregroundColor(HTMLSpecs.textTertiary)
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(red: 242/255, green: 243/255, blue: 245/255))
+        .background(HTMLSpecs.sidebarBackground)
         .frame(width: SettingsWindowGeometry.sidebarWidth)
         .overlay(
             Rectangle()
-                .fill(Color.black.opacity(0.07))
+                .fill(HTMLSpecs.sidebarBorder)
                 .frame(width: 1),
             alignment: .trailing
         )
@@ -180,7 +178,7 @@ private struct SidebarNavItem: View {
                             .accessibilityLabel("有可用更新")
                     }
                 }
-                .foregroundColor(isSelected ? HTMLSpecs.textColor : (isHovered ? HTMLSpecs.textColor : Color.black.opacity(0.65)))
+                .foregroundColor(isSelected ? HTMLSpecs.textColor : (isHovered ? HTMLSpecs.textColor : HTMLSpecs.textBodyMuted))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
@@ -188,10 +186,10 @@ private struct SidebarNavItem: View {
                     Group {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color(red: 223/255, green: 223/255, blue: 225/255))
+                                .fill(HTMLSpecs.sidebarSelectedBackground)
                         } else if isHovered {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.black.opacity(0.04))
+                                .fill(HTMLSpecs.inputBackground)
                         } else {
                             Color.clear
                         }
@@ -308,10 +306,63 @@ struct GeneralSettingsPage: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                SettingsPageHeading(title: "通用设置", subtitle: "本地配置文件、开机自启动、菜单栏运行方式与触控反馈偏好")
+                SettingsPageHeading(title: "通用设置", subtitle: "外观模式、本地配置文件、开机自启动、菜单栏运行方式与触控反馈偏好")
 
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("外观模式")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(HTMLSpecs.textColor)
+                                Text("跟随 macOS 系统深浅色，或固定为浅色、深色界面与圆环。")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 16)
+                            HStack(spacing: 0) {
+                                ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                                    let isSelected = mode == model.appearanceMode
+                                    Button(action: {
+                                        model.setAppearanceMode(mode)
+                                    }) {
+                                        Text(mode.displayName)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(isSelected ? .white : HTMLSpecs.textBodyMuted)
+                                            .frame(width: 64, height: 24)
+                                            .background(
+                                                Group {
+                                                    if isSelected {
+                                                        RoundedRectangle(cornerRadius: 6, style: .circular)
+                                                            .fill(HTMLSpecs.accentBlue)
+                                                    } else {
+                                                        Color.clear
+                                                    }
+                                                }
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("外观模式 \(mode.displayName)")
+                                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                                }
+                            }
+                            .padding(2)
+                            .frame(width: 196, height: 30)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(HTMLSpecs.controlTrackBackground)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
+                            )
+                        }
+
+                        Rectangle()
+                            .fill(HTMLSpecs.divider)
+                            .frame(height: 1)
+
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("配置文件存储")
@@ -319,7 +370,7 @@ struct GeneralSettingsPage: View {
                                     .foregroundColor(HTMLSpecs.textColor)
                                 Text("槽位与触发配置保存在本地 JSON 文件中，支持直接在访达中查阅或备份。")
                                     .font(.system(size: 12))
-                                    .foregroundColor(Color.black.opacity(0.50))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
@@ -330,7 +381,7 @@ struct GeneralSettingsPage: View {
                         }
 
                         Rectangle()
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
                         HStack(alignment: .center) {
@@ -340,20 +391,20 @@ struct GeneralSettingsPage: View {
                                     .foregroundColor(HTMLSpecs.textColor)
                                 Text("Dock 栏常驻运行，菜单栏图标可按需开启或隐藏；关闭设置窗口后继续在后台待命。")
                                     .font(.system(size: 12))
-                                    .foregroundColor(Color.black.opacity(0.50))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
                             Text("Dock 常驻")
                                 .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(Color.black.opacity(0.65))
+                                .foregroundColor(HTMLSpecs.textBodyMuted)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Capsule().fill(Color.black.opacity(0.05)))
+                                .background(Capsule().fill(HTMLSpecs.badgeBackground))
                         }
 
                         Rectangle()
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
                         HStack(alignment: .center) {
@@ -363,7 +414,7 @@ struct GeneralSettingsPage: View {
                                     .foregroundColor(HTMLSpecs.textColor)
                                 Text("在顶部菜单栏显示 Ring 图标；关闭后仍可通过 Dock 图标打开设置")
                                     .font(.system(size: 12))
-                                    .foregroundColor(Color.black.opacity(0.50))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
@@ -380,7 +431,7 @@ struct GeneralSettingsPage: View {
                         }
 
                         Rectangle()
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
                         VStack(alignment: .leading, spacing: 8) {
@@ -391,7 +442,7 @@ struct GeneralSettingsPage: View {
                                         .foregroundColor(HTMLSpecs.textColor)
                                     Text("登录 macOS 时自动在菜单栏启动 Ring")
                                         .font(.system(size: 12))
-                                        .foregroundColor(Color.black.opacity(0.50))
+                                        .foregroundColor(HTMLSpecs.textSecondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer(minLength: 16)
@@ -411,7 +462,7 @@ struct GeneralSettingsPage: View {
                                 HStack(alignment: .center, spacing: 12) {
                                     Text(loginItem.statusNotice ?? "已在系统登录项登记，请在「系统设置 → 通用 → 登录项与扩展」中允许 Ring 后才会开机自启动。")
                                         .font(.system(size: 11.5))
-                                        .foregroundColor(Color(red: 180/255, green: 83/255, blue: 9/255))
+                                        .foregroundColor(HTMLSpecs.warningText)
                                         .fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 8)
                                     Button("打开系统设置") {
@@ -428,7 +479,7 @@ struct GeneralSettingsPage: View {
                             } else if let notice = loginItem.statusNotice {
                                 Text(notice)
                                     .font(.system(size: 11.5))
-                                    .foregroundColor(Color.black.opacity(0.50))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
 
@@ -441,7 +492,7 @@ struct GeneralSettingsPage: View {
                         }
 
                         Rectangle()
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
                         HStack(alignment: .center) {
@@ -451,7 +502,7 @@ struct GeneralSettingsPage: View {
                                     .foregroundColor(HTMLSpecs.textColor)
                                 Text("指针划过不同主环槽位或外弧文件夹子项时触发 Force Touch 切档触感反馈")
                                     .font(.system(size: 12))
-                                    .foregroundColor(Color.black.opacity(0.50))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
@@ -468,7 +519,7 @@ struct GeneralSettingsPage: View {
                         }
 
                         Rectangle()
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
                         HStack(alignment: .center) {
@@ -478,7 +529,7 @@ struct GeneralSettingsPage: View {
                                     .foregroundColor(HTMLSpecs.textColor)
                                 Text("当前应用已在最前台时，悬停显示返回图标，松手切回上一个应用")
                                     .font(.system(size: 12))
-                                    .foregroundColor(Color.black.opacity(0.50))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)

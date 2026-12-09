@@ -2,10 +2,13 @@ import AppKit
 import RingCore
 
 extension SlotIconProvider {
-    func icon(for folder: SlotFolder, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
+    func icon(for folder: SlotFolder,
+              size: CGSize = CGSize(width: 64, height: 64),
+              allowStale: Bool = false,
+              isDark: Bool = false) -> NSImage {
         let side = max(min(size.width, size.height), 16)
         let previewItems = Array(folder.items.prefix(4))
-        let key = FolderIconCacheKey.folderSignature(items: previewItems, side: Int(side.rounded())) as NSString
+        let key = FolderIconCacheKey.folderSignature(items: previewItems, side: Int(side.rounded()), isDark: isDark) as NSString
 
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
@@ -19,7 +22,7 @@ extension SlotIconProvider {
 
         let cellSide = max((side - side * 0.28 - side * 0.08) / 2, 8)
         let miniIcons = previewItems.map {
-            icon(for: $0.action, size: CGSize(width: cellSide * 2, height: cellSide * 2), allowStale: allowStale)
+            icon(for: $0.action, size: CGSize(width: cellSide * 2, height: cellSide * 2), allowStale: allowStale, isDark: isDark)
         }
 
         let targetSize = NSSize(width: side, height: side)
@@ -28,15 +31,24 @@ extension SlotIconProvider {
             let cornerRadius = insetRect.width * 0.24
             let backgroundPath = NSBezierPath(roundedRect: insetRect, xRadius: cornerRadius, yRadius: cornerRadius)
 
-            let topColor = NSColor(srgbRed: 0xEA / 255, green: 0xE4 / 255, blue: 0xDB / 255, alpha: 0.94)
-            let bottomColor = NSColor(srgbRed: 0xD8 / 255, green: 0xD1 / 255, blue: 0xC6 / 255, alpha: 0.96)
+            let topColor = isDark
+                ? NSColor(srgbRed: 0x3C / 255, green: 0x3A / 255, blue: 0x37 / 255, alpha: 0.96)
+                : NSColor(srgbRed: 0xEA / 255, green: 0xE4 / 255, blue: 0xDB / 255, alpha: 0.94)
+            let bottomColor = isDark
+                ? NSColor(srgbRed: 0x2C / 255, green: 0x2A / 255, blue: 0x28 / 255, alpha: 0.98)
+                : NSColor(srgbRed: 0xD8 / 255, green: 0xD1 / 255, blue: 0xC6 / 255, alpha: 0.96)
             NSGradient(starting: topColor, ending: bottomColor)?.draw(in: backgroundPath, angle: -90)
 
-            NSColor.white.withAlphaComponent(0.62).setStroke()
+            let innerStroke = isDark
+                ? NSColor.white.withAlphaComponent(0.14)
+                : NSColor.white.withAlphaComponent(0.62)
+            innerStroke.setStroke()
             backgroundPath.lineWidth = max(1, side * 0.02)
             backgroundPath.stroke()
 
-            let outerStroke = NSColor(srgbRed: 0xB7 / 255, green: 0xAF / 255, blue: 0xA4 / 255, alpha: 0.55)
+            let outerStroke = isDark
+                ? NSColor(srgbRed: 0x10 / 255, green: 0x10 / 255, blue: 0x0F / 255, alpha: 0.72)
+                : NSColor(srgbRed: 0xB7 / 255, green: 0xAF / 255, blue: 0xA4 / 255, alpha: 0.55)
             outerStroke.setStroke()
             backgroundPath.lineWidth = max(0.75, side * 0.015)
             backgroundPath.stroke()
@@ -47,7 +59,10 @@ extension SlotIconProvider {
                     .withSymbolConfiguration(symbolConfig) {
                     let tinted = NSImage(size: symbol.size, flipped: false) { symRect in
                         symbol.draw(in: symRect)
-                        NSColor(srgbRed: 0x6E / 255, green: 0x68 / 255, blue: 0x62 / 255, alpha: 0.85).set()
+                        let symbolTint = isDark
+                            ? NSColor.white.withAlphaComponent(0.58)
+                            : NSColor(srgbRed: 0x6E / 255, green: 0x68 / 255, blue: 0x62 / 255, alpha: 0.85)
+                        symbolTint.set()
                         symRect.fill(using: .sourceAtop)
                         return true
                     }

@@ -2,38 +2,6 @@ import AppKit
 import RingCore
 import SwiftUI
 
-/// HTML 原型标准设计规范定义（像素级对齐 ring_macos.html 浅色模式 computed styles）
-enum HTMLSpecs {
-    // 窗口与画布
-    static let windowBackground = Color(red: 246/255, green: 246/255, blue: 248/255) // #F6F6F8
-    static let windowBackgroundNS = NSColor(red: 246/255, green: 246/255, blue: 248/255, alpha: 1.0)
-    static let textColor = Color(red: 29/255, green: 29/255, blue: 31/255) // #1D1D1F
-    static let textColorNS = NSColor(red: 29/255, green: 29/255, blue: 31/255, alpha: 1.0)
-    static let textSecondary = Color.black.opacity(0.50)
-    static let accentBlue = Color(red: 0/255, green: 122/255, blue: 255/255) // #007AFF
-    static let accentBlueNS = NSColor(red: 0/255, green: 122/255, blue: 255/255, alpha: 1.0)
-
-    // 控件卡片 (.mac-card)
-    static let cardBackground = Color.white.opacity(0.92)
-    static let cardBorder = Color.black.opacity(0.06)
-    static let cardCorner: CGFloat = 12
-    static let cardHeight: CGFloat = 60
-    static let cardShadowColor = Color.black.opacity(0.03)
-
-    // 外环与内孔 (#ringOuter & .ring-hole)
-    static let ringDiameter: CGFloat = 324
-    static let holeDiameter: CGFloat = 152
-    static let sectorInnerRadius: CGFloat = 76
-    static let sectorOuterRadius: CGFloat = 160
-    static let slotRadiusPercent: CGFloat = 0.362 // 324 * 0.362 = 117.288pt
-    static let sectorLineColor = Color.black.opacity(0.06)
-
-    // 底栏 (footer) - 精准对齐 HTML computed #F9F9FA
-    static let footerHeight: CGFloat = 54
-    static let footerBackground = Color(red: 249/255, green: 249/255, blue: 250/255)
-    static let footerBorder = Color.black.opacity(0.07)
-}
-
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     let activeTrigger: TriggerBinding
@@ -72,8 +40,8 @@ struct SettingsView: View {
                     .padding(.vertical, 5)
                     .background(
                         Capsule()
-                            .fill(Color(red: 24/255, green: 24/255, blue: 27/255).opacity(0.92))
-                            .shadow(color: Color.black.opacity(0.15), radius: 6, x: 0, y: 2)
+                            .fill(HTMLSpecs.toastBackground)
+                            .shadow(color: HTMLSpecs.cardShadowColor, radius: 6, x: 0, y: 2)
                     )
                     .padding(.horizontal, 16)
                     .padding(.bottom, 10)
@@ -229,16 +197,16 @@ private struct RingMainCard: View {
                     .frame(width: 6, height: 6)
                 Text("已配置 \(filledCount) / \(model.visibleSlotCount)")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(Color.black.opacity(0.70))
+                    .foregroundColor(HTMLSpecs.textBodyMuted)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(
                 Capsule()
-                    .fill(Color.black.opacity(0.05))
+                    .fill(HTMLSpecs.badgeBackground)
             )
 
-            // 预览动画按钮（白底微阴影，播放图标）
+            // 预览动画按钮（微阴影，播放图标）
             Button(action: {
                 playRingAnimation()
             }) {
@@ -254,13 +222,13 @@ private struct RingMainCard: View {
                 .padding(.vertical, 4)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white)
+                        .fill(HTMLSpecs.elevatedSurface)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+                        .strokeBorder(HTMLSpecs.hairlineBorder, lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.03), radius: 1, x: 0, y: 1)
+                .shadow(color: HTMLSpecs.cardShadowColor, radius: 1, x: 0, y: 1)
             }
             .buttonStyle(.plain)
             .help(previewButtonHelp)
@@ -276,7 +244,7 @@ private struct RingMainCard: View {
                 HStack(alignment: .center, spacing: 10) {
                     Text("可见位置数")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(Color.black.opacity(0.80))
+                        .foregroundColor(HTMLSpecs.textPrimaryMuted)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .frame(minWidth: 68, alignment: .leading)
@@ -290,7 +258,7 @@ private struct RingMainCard: View {
                             }) {
                                 Text("\(count)")
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(isSelected ? .white : Color.black.opacity(0.65))
+                                    .foregroundColor(isSelected ? .white : HTMLSpecs.textBodyMuted)
                                     .frame(width: 28, height: 24)
                                     .background(
                                         Group {
@@ -310,18 +278,18 @@ private struct RingMainCard: View {
                     .frame(width: 174, height: 30)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.controlTrackBackground)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.black.opacity(0.04), lineWidth: 1)
+                            .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
                     )
                 }
                 .padding(.trailing, 14)
 
                 // 中间垂直分割线（对齐 HTML lg:border-r border-black/[0.06]）
                 Rectangle()
-                    .fill(Color.black.opacity(0.06))
+                    .fill(HTMLSpecs.divider)
                     .frame(width: 1, height: 28)
 
                 // 右列：展开时长（弹性占用剩余宽度，滑块自适应伸缩）
@@ -329,16 +297,16 @@ private struct RingMainCard: View {
                     HStack(spacing: 4) {
                         Text("展开时长")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundColor(Color.black.opacity(0.80))
+                            .foregroundColor(HTMLSpecs.textPrimaryMuted)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                         ZStack {
                             Circle()
-                                .fill(Color.black.opacity(0.07))
+                                .fill(HTMLSpecs.badgeBackground)
                                 .frame(width: 16, height: 16)
                             Text("?")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(Color.black.opacity(0.55))
+                                .foregroundColor(HTMLSpecs.textSecondary)
                         }
                         .help("0 表示立即显示（范围 0–2000 毫秒）")
                     }
@@ -385,7 +353,7 @@ private struct RingMainCard: View {
                                 }
                             Text("ms")
                                 .font(.system(size: 11))
-                                .foregroundColor(Color.black.opacity(0.45))
+                                .foregroundColor(HTMLSpecs.textTertiary)
                                 .padding(.leading, 3)
                         }
                         .padding(.horizontal, 6)
@@ -393,11 +361,11 @@ private struct RingMainCard: View {
                         .frame(width: 70, height: 26)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.white)
+                                .fill(HTMLSpecs.elevatedSurface)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
+                                .strokeBorder(HTMLSpecs.controlBorder, lineWidth: 1)
                         )
                     }
                 }
@@ -408,7 +376,7 @@ private struct RingMainCard: View {
             .frame(height: 50)
 
             Rectangle()
-                .fill(Color.black.opacity(0.06))
+                .fill(HTMLSpecs.divider)
                 .frame(height: 1)
 
             HStack(alignment: .center, spacing: 0) {
@@ -416,7 +384,7 @@ private struct RingMainCard: View {
                 HStack(alignment: .center, spacing: 10) {
                     Text("圆环尺寸")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(Color.black.opacity(0.80))
+                        .foregroundColor(HTMLSpecs.textPrimaryMuted)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .frame(minWidth: 68, alignment: .leading)
@@ -433,7 +401,7 @@ private struct RingMainCard: View {
                             }) {
                                 Text(preset.displayName)
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(isSelected ? .white : Color.black.opacity(0.65))
+                                    .foregroundColor(isSelected ? .white : HTMLSpecs.textBodyMuted)
                                     .frame(width: 56, height: 24)
                                     .background(
                                         Group {
@@ -455,17 +423,17 @@ private struct RingMainCard: View {
                     .frame(width: 174, height: 30)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.black.opacity(0.06))
+                            .fill(HTMLSpecs.controlTrackBackground)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.black.opacity(0.04), lineWidth: 1)
+                            .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
                     )
                 }
                 .padding(.trailing, 14)
 
                 Rectangle()
-                    .fill(Color.black.opacity(0.06))
+                    .fill(HTMLSpecs.divider)
                     .frame(width: 1, height: 28)
 
                 // 右列：圆环中心显示文字（标题 + ? 提示气泡 + 开关，确保 800×560 下不截断）
@@ -473,16 +441,16 @@ private struct RingMainCard: View {
                     HStack(spacing: 4) {
                         Text("圆环中心显示文字")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundColor(Color.black.opacity(0.80))
+                            .foregroundColor(HTMLSpecs.textPrimaryMuted)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                         ZStack {
                             Circle()
-                                .fill(Color.black.opacity(0.07))
+                                .fill(HTMLSpecs.badgeBackground)
                                 .frame(width: 16, height: 16)
                             Text("?")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(Color.black.opacity(0.55))
+                                .foregroundColor(HTMLSpecs.textSecondary)
                         }
                         .help("关闭后一并隐藏应用名、空位等所有环心文字")
                     }
@@ -637,19 +605,19 @@ struct MacKbdText: View {
     var body: some View {
         Text(key)
             .font(.system(size: 11, weight: .medium))
-            .foregroundColor(Color.black.opacity(0.75))
+            .foregroundColor(HTMLSpecs.textPrimaryMuted)
             .padding(.horizontal, 5)
             .frame(minWidth: 20)
             .frame(height: 19)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.white.opacity(0.85))
+                    .fill(HTMLSpecs.elevatedSurfaceSoft)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
+                    .strokeBorder(HTMLSpecs.controlBorder, lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.06), radius: 0, x: 0, y: 1)
+            .shadow(color: HTMLSpecs.cardShadowColor, radius: 0, x: 0, y: 1)
     }
 }
 
@@ -680,7 +648,7 @@ struct SettingsFooterView: View {
             } else {
                 Text("所有更改已保存")
                     .font(.system(size: 12))
-                    .foregroundColor(Color.black.opacity(0.45))
+                    .foregroundColor(HTMLSpecs.textTertiary)
             }
         }
         .frame(minHeight: HTMLSpecs.footerHeight)

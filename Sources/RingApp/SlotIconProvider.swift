@@ -129,7 +129,7 @@ final class SlotIconProvider: @unchecked Sendable {
         folderCacheKeys.removeAll()
     }
 
-    func prewarm(slots: [Slot], size: CGSize = CGSize(width: 64, height: 64)) {
+    func prewarm(slots: [Slot], size: CGSize = CGSize(width: 64, height: 64), isDark: Bool = false) {
         let actions = slots.compactMap(\.action)
         prewarmQueue.async { [weak self] in
             guard let self else { return }
@@ -139,10 +139,10 @@ final class SlotIconProvider: @unchecked Sendable {
             _ = self.shortcutIcon(size: size)
             _ = self.returnToPreviousAppIcon(size: size)
             for action in actions {
-                _ = self.icon(for: action, size: size)
+                _ = self.icon(for: action, size: size, isDark: isDark)
                 if case .folder(let folder) = action {
                     for item in folder.items {
-                        _ = self.icon(for: item.action, size: size)
+                        _ = self.icon(for: item.action, size: size, isDark: isDark)
                     }
                 }
             }
@@ -159,7 +159,10 @@ final class SlotIconProvider: @unchecked Sendable {
         }
     }
 
-    func icon(for action: SlotAction, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
+    func icon(for action: SlotAction,
+              size: CGSize = CGSize(width: 64, height: 64),
+              allowStale: Bool = false,
+              isDark: Bool = false) -> NSImage {
         switch action {
         case .app(let app):
             return icon(forApp: app, size: size, allowStale: allowStale)
@@ -172,12 +175,15 @@ final class SlotIconProvider: @unchecked Sendable {
         case .shortcut:
             return shortcutIcon(size: size)
         case .folder(let folder):
-            return icon(for: folder, size: size, allowStale: allowStale)
+            return icon(for: folder, size: size, allowStale: allowStale, isDark: isDark)
         }
     }
 
-    func icon(for leafAction: LeafSlotAction, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
-        icon(for: leafAction.asSlotAction, size: size, allowStale: allowStale)
+    func icon(for leafAction: LeafSlotAction,
+              size: CGSize = CGSize(width: 64, height: 64),
+              allowStale: Bool = false,
+              isDark: Bool = false) -> NSImage {
+        icon(for: leafAction.asSlotAction, size: size, allowStale: allowStale, isDark: isDark)
     }
 
     /// Returns a cached candidate icon without performing `stat()` or `NSWorkspace` IPC on the

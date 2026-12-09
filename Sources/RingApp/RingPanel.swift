@@ -36,7 +36,13 @@ private enum RingPalette {
     static let actionDark = NSColor.white.withAlphaComponent(0.66)
     static let emptyWell = NSColor(srgbRed: 0xE7 / 255, green: 0xE2 / 255, blue: 0xDA / 255, alpha: 1)
     static let emptyWellEdge = NSColor(srgbRed: 0xBD / 255, green: 0xB7 / 255, blue: 0xAE / 255, alpha: 1)
+    static let emptyWellInnerHighlight = NSColor.white.withAlphaComponent(0.55)
     static let emptyWellPlus = NSColor(srgbRed: 0x8A / 255, green: 0x85 / 255, blue: 0x80 / 255, alpha: 1)
+
+    static let emptyWellDark = NSColor(srgbRed: 0x31 / 255, green: 0x2F / 255, blue: 0x2D / 255, alpha: 1)
+    static let emptyWellEdgeDark = NSColor(srgbRed: 0x15 / 255, green: 0x14 / 255, blue: 0x13 / 255, alpha: 0.88)
+    static let emptyWellInnerHighlightDark = NSColor.white.withAlphaComponent(0.10)
+    static let emptyWellPlusDark = NSColor.white.withAlphaComponent(0.48)
 }
 
 /// Small view covering only the centre hole + shadow margin so hover text updates never
@@ -265,6 +271,8 @@ final class RingView: NSView {
     private var emptyWell: NSImage?
     private var emptyWellCGImage: CGImage?
     private var emptyWellSize = CGSize.zero
+    private var emptyWellIsDark: Bool?
+    private var hasRegisteredSystemThemeObserver = false
 
     private var hoveredIndex: Int? { decision?.slot }
 
@@ -278,6 +286,16 @@ final class RingView: NSView {
         build()
     }
 
+    deinit {
+        if hasRegisteredSystemThemeObserver {
+            DistributedNotificationCenter.default().removeObserver(
+                self,
+                name: SystemAppearance.interfaceThemeChangedNotification,
+                object: nil
+            )
+        }
+    }
+
     override var isFlipped: Bool { false }
 
     private func build() {
@@ -288,6 +306,18 @@ final class RingView: NSView {
         layer?.addSublayer(iconHost)
         CATransaction.commit()
         addSubview(centerView)
+
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(systemInterfaceThemeDidChange),
+            name: SystemAppearance.interfaceThemeChangedNotification,
+            object: nil
+        )
+        hasRegisteredSystemThemeObserver = true
+    }
+
+    @objc private func systemInterfaceThemeDidChange() {
+        layoutCenterView()
     }
 
     override func layout() {
@@ -317,12 +347,17 @@ final class RingView: NSView {
         emptyWell = nil
         emptyWellCGImage = nil
         emptyWellSize = .zero
+        emptyWellIsDark = nil
         lastIconRebuildSignature = nil
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         layoutCenterView()
+        emptyWell = nil
+        emptyWellCGImage = nil
+        emptyWellSize = .zero
+        emptyWellIsDark = nil
         lastIconRebuildSignature = nil
         rebuildIcons()
         // The rebuild resets every container to its idle rect, so the hover growth of the
@@ -346,7 +381,7 @@ final class RingView: NSView {
             plateSize: geometry.plateRect.size,
             iconFrames: geometry.iconFrames,
             scale: window?.backingScaleFactor ?? 2,
-            isDark: isDark,
+            isDark: isPlateDark,
             items: items.map {
                 IconItemSignature(
                     name: $0.name,
@@ -389,8 +424,15 @@ final class RingView: NSView {
 
     // MARK: - Drawn centre
 
-    private var isDark: Bool {
-        effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    private var isPlateDark: Bool {
+        effectiveAppearance.ringIsDark
+    }
+
+    /// The center hole is transparent and exposes the desktop or underlying windows, so
+    /// center copy contrast must follow the macOS system appearance rather than Ring's
+    /// forced appearance override.
+    private var isSystemDarkForCenterText: Bool {
+        SystemAppearance.currentIsDark()
     }
 
     private func layoutCenterView() {
@@ -402,7 +444,7 @@ final class RingView: NSView {
         if centerView.frame != frame {
             centerView.frame = frame
         }
-        centerView.configure(unit: unit, textWidth: width, isDark: isDark)
+        centerView.configure(unit: unit, textWidth: width, isDark: isSystemDarkForCenterText)
     }
 
     private func syncCenterText() {
@@ -579,10 +621,12 @@ final class RingView: NSView {
             return decodeCGImage(icon)
         }
         guard size.width > 0, size.height > 0 else { return nil }
-        if emptyWell == nil || emptyWellSize != size {
-            let built = makeEmptyWell(size: size)
+        let plateDark = isPlateDark
+        if emptyWell == nil || emptyWellSize != size || emptyWellIsDark != plateDark {
+            let built = makeEmptyWell(size: size, isDark: plateDark)
             emptyWell = built
             emptyWellSize = size
+            emptyWellIsDark = plateDark
             var rect = CGRect(origin: .zero, size: built.size)
             emptyWellCGImage = built.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         }
@@ -597,10 +641,15 @@ final class RingView: NSView {
         return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
     }
 
-    /// `<circle r="35.2" fill="#E7E2DA">` with its two hairlines and a `#8A8580` plus.
-    private func makeEmptyWell(size: CGSize) -> NSImage {
+    /// `<circle r="35.2" fill="#E7E2DA">` with its two hairlines and a `#8A8580` plus in light mode,
+    /// and a recessed charcoal ceramic variant in dark mode.
+    private func makeEmptyWell(size: CGSize, isDark: Bool) -> NSImage {
         let side = min(size.width, size.height)
         let unit = side / RingPresentation.emptyWellDiameter
+        let fillColor = isDark ? RingPalette.emptyWellDark : RingPalette.emptyWell
+        let edgeColor = isDark ? RingPalette.emptyWellEdgeDark : RingPalette.emptyWellEdge
+        let innerHighlightColor = isDark ? RingPalette.emptyWellInnerHighlightDark : RingPalette.emptyWellInnerHighlight
+        let plusColor = isDark ? RingPalette.emptyWellPlusDark : RingPalette.emptyWellPlus
         return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             let centre = CGPoint(x: rect.midX, y: rect.midY)
             let radius = side / 2 - RingPresentation.bezelWidth * unit / 2
@@ -608,16 +657,16 @@ final class RingView: NSView {
                                                    y: centre.y - radius,
                                                    width: radius * 2,
                                                    height: radius * 2))
-            RingPalette.emptyWell.setFill()
+            fillColor.setFill()
             well.fill()
-            RingPalette.emptyWellEdge.setStroke()
+            edgeColor.setStroke()
             well.lineWidth = RingPresentation.bezelWidth * unit
             well.stroke()
             let inner = NSBezierPath(ovalIn: CGRect(x: centre.x - radius + 1.15 * unit,
                                                     y: centre.y - radius + 1.15 * unit,
                                                     width: (radius - 1.15 * unit) * 2,
                                                     height: (radius - 1.15 * unit) * 2))
-            NSColor.white.withAlphaComponent(0.55).setStroke()
+            innerHighlightColor.setStroke()
             inner.lineWidth = 0.9 * unit
             inner.stroke()
             let arm = 7.6 * unit
@@ -628,7 +677,7 @@ final class RingView: NSView {
             plus.line(to: CGPoint(x: centre.x, y: centre.y + arm))
             plus.lineWidth = 1.65 * unit
             plus.lineCapStyle = .round
-            RingPalette.emptyWellPlus.setStroke()
+            plusColor.setStroke()
             plus.stroke()
             return true
         }

@@ -325,9 +325,9 @@ public enum FolderIconCacheKey {
         }
     }
 
-    public static func folderSignature(items: [FolderItem], side: Int) -> String {
+    public static func folderSignature(items: [FolderItem], side: Int, isDark: Bool = false) -> String {
         let parts = items.prefix(4).map { itemKey(for: $0.action) }.joined(separator: ";")
-        return "folder:\(side):\(parts)"
+        return "folder:\(side):\(isDark ? "dark" : "light"):\(parts)"
     }
 
     private static func encodeParts(_ prefix: String, _ parts: [String]) -> String {

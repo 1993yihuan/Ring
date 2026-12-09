@@ -65,7 +65,7 @@ struct WebURLFormView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("网址或应用链接")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.black.opacity(0.75))
+                    .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
                 TextField(
                     "例如 github.com 或 obsidian://open",
@@ -82,7 +82,7 @@ struct WebURLFormView: View {
                             }
                         }
                     ),
-                    prompt: Text("例如 github.com 或 obsidian://open").foregroundColor(Color.black.opacity(0.35))
+                    prompt: Text("例如 github.com 或 obsidian://open").foregroundColor(HTMLSpecs.textTertiary)
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -92,7 +92,7 @@ struct WebURLFormView: View {
                 .padding(.vertical, compact ? 6 : 7)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.black.opacity(0.04))
+                        .fill(HTMLSpecs.inputBackground)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -114,7 +114,7 @@ struct WebURLFormView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("图标与显示名称")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.black.opacity(0.75))
+                    .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
                 HStack(alignment: .center, spacing: 12) {
                     let previewSide: CGFloat = compact ? 38 : 44
@@ -125,7 +125,7 @@ struct WebURLFormView: View {
                         .clipShape(RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous)
-                                .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+                                .strokeBorder(HTMLSpecs.hairlineBorder, lineWidth: 1)
                         )
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -137,7 +137,7 @@ struct WebURLFormView: View {
                                     draft.form.updateDisplayName(newValue)
                                 }
                             ),
-                            prompt: Text("显示名称（默认使用网页标题或域名）").foregroundColor(Color.black.opacity(0.35))
+                            prompt: Text("显示名称（默认使用网页标题或域名）").foregroundColor(HTMLSpecs.textTertiary)
                         )
                         .textFieldStyle(.plain)
                         .font(.system(size: 13))
@@ -146,11 +146,11 @@ struct WebURLFormView: View {
                         .padding(.vertical, compact ? 5 : 6)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.black.opacity(0.04))
+                                .fill(HTMLSpecs.inputBackground)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
+                                .strokeBorder(HTMLSpecs.popoverBorder, lineWidth: 1)
                         )
 
                         HStack(spacing: 6) {
@@ -170,7 +170,7 @@ struct WebURLFormView: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .foregroundStyle(canFetchWebMetadata ? HTMLSpecs.accentBlue : Color.black.opacity(0.30))
+                            .foregroundStyle(canFetchWebMetadata ? HTMLSpecs.accentBlue : HTMLSpecs.textQuaternary)
                             .disabled(!canFetchWebMetadata || urlForm.isFetchingMetadata)
 
                             Spacer()
@@ -183,7 +183,7 @@ struct WebURLFormView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("打开方式")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.black.opacity(0.75))
+                    .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
                 Menu {
                     Button {
@@ -221,18 +221,18 @@ struct WebURLFormView: View {
                         Spacer()
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Color.black.opacity(0.45))
+                            .foregroundStyle(HTMLSpecs.textTertiary)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, compact ? 6 : 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.black.opacity(0.04))
+                            .fill(HTMLSpecs.inputBackground)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.black.opacity(0.10), lineWidth: 1)
+                            .strokeBorder(HTMLSpecs.popoverBorder, lineWidth: 1)
                     )
                     .contentShape(Rectangle())
                 }
@@ -257,9 +257,9 @@ struct WebURLFormView: View {
 
     private var urlBorderColor: Color {
         let trimmed = urlForm.urlInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return Color.black.opacity(0.10) }
+        if trimmed.isEmpty { return HTMLSpecs.popoverBorder }
         switch urlValidation {
-        case .valid: return Color.black.opacity(0.14)
+        case .valid: return HTMLSpecs.controlBorder
         case .invalid: return Color.red.opacity(0.65)
         }
     }
@@ -270,20 +270,20 @@ struct WebURLFormView: View {
         if trimmed.isEmpty {
             Text("支持裸域名自动补全（如 github.com）、https:// 及自定义应用链接")
                 .font(.system(size: 11))
-                .foregroundStyle(Color.black.opacity(0.45))
+                .foregroundStyle(HTMLSpecs.textTertiary)
         } else {
             switch urlValidation {
             case .valid(let normalized, let isWebPage):
                 if isWebPage && normalized != trimmed {
                     Text("将保存为：\(normalized)")
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.black.opacity(0.50))
+                        .foregroundStyle(HTMLSpecs.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 } else {
                     Text(isWebPage ? "网页地址格式有效" : "应用链接格式有效")
                         .font(.system(size: 11))
-                        .foregroundStyle(Color(red: 16/255, green: 145/255, blue: 95/255))
+                        .foregroundStyle(HTMLSpecs.successText)
                 }
             case .invalid(let message):
                 Text(message)

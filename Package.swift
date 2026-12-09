@@ -28,6 +28,13 @@ let package = Package(
             swiftSettings: [
                 .enableExperimentalFeature("StrictConcurrency")
             ]
+        ),
+        .testTarget(
+            name: "RingAppTests",
+            dependencies: ["RingApp", "RingCore"],
+            swiftSettings: [
+                .enableExperimentalFeature("StrictConcurrency")
+            ]
         )
     ],
     swiftLanguageModes: [.v5]

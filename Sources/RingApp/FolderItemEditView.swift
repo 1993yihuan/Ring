@@ -81,11 +81,11 @@ struct FolderAppCandidatePicker: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.black.opacity(0.4))
+                    .foregroundStyle(HTMLSpecs.textTertiary)
                 TextField(
                     "筛选应用...",
                     text: $searchText,
-                    prompt: Text("筛选应用...").foregroundColor(Color.black.opacity(0.35))
+                    prompt: Text("筛选应用...").foregroundColor(HTMLSpecs.textTertiary)
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
@@ -97,7 +97,7 @@ struct FolderAppCandidatePicker: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 12))
-                            .foregroundStyle(Color.black.opacity(0.35))
+                            .foregroundStyle(HTMLSpecs.textTertiary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -105,7 +105,7 @@ struct FolderAppCandidatePicker: View {
                 if !allCandidates.isEmpty {
                     Text("共 \(candidates.count) 项")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(Color.black.opacity(0.40))
+                        .foregroundStyle(HTMLSpecs.textTertiary)
                 }
 
                 Button("自选") {
@@ -120,7 +120,7 @@ struct FolderAppCandidatePicker: View {
             .frame(height: 28)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.black.opacity(0.04))
+                    .fill(HTMLSpecs.inputBackground)
             )
 
             if candidates.isEmpty {
@@ -129,7 +129,7 @@ struct FolderAppCandidatePicker: View {
                          ? "正在扫描本机应用..."
                          : (searchText.isEmpty ? "未找到可用应用" : "未找到匹配“\(searchText)”的应用"))
                         .font(.system(size: 11.5))
-                        .foregroundStyle(Color.black.opacity(0.45))
+                        .foregroundStyle(HTMLSpecs.textTertiary)
 
                     Spacer()
 
@@ -144,7 +144,7 @@ struct FolderAppCandidatePicker: View {
                 .padding(.horizontal, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.black.opacity(0.025))
+                        .fill(HTMLSpecs.nestedSurface)
                 )
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
@@ -168,7 +168,7 @@ struct FolderAppCandidatePicker: View {
                             .padding(.vertical, 5)
                             .background(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(isCurrent ? HTMLSpecs.accentBlue.opacity(0.12) : Color.black.opacity(0.035))
+                                    .fill(isCurrent ? HTMLSpecs.accentBlue.opacity(0.12) : HTMLSpecs.itemSurface)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -273,7 +273,7 @@ struct FolderItemEditSectionView: View {
 
                 Text("正在编辑：\(editingItem.displayName)")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.black.opacity(0.65))
+                    .foregroundStyle(HTMLSpecs.textBodyMuted)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -413,7 +413,7 @@ struct FolderItemEditSectionView: View {
 
                 Text(pendingApp?.path ?? path)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.black.opacity(0.70))
+                    .foregroundStyle(HTMLSpecs.textBodyMuted)
                     .lineLimit(2)
                     .truncationMode(.middle)
 
@@ -437,12 +437,12 @@ struct FolderItemEditSectionView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("显示名称")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.black.opacity(0.65))
+                        .foregroundStyle(HTMLSpecs.textBodyMuted)
 
                     TextField(
                         "输入显示名称",
                         text: editFileDisplayNameBinding,
-                        prompt: Text("输入显示名称").foregroundColor(Color.black.opacity(0.35))
+                        prompt: Text("输入显示名称").foregroundColor(HTMLSpecs.textTertiary)
                     )
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
@@ -451,11 +451,11 @@ struct FolderItemEditSectionView: View {
                     .padding(.vertical, 5)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.white)
+                            .fill(HTMLSpecs.elevatedSurface)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
+                            .strokeBorder(HTMLSpecs.controlBorder, lineWidth: 1)
                     )
                 }
             }

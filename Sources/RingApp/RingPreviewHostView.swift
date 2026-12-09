@@ -35,6 +35,11 @@ final class RingPreviewHostView: NSView {
     private var lastRenderedSlots: [Slot]?
     private var lastRenderedBoundsSize: CGSize?
     private var lastRenderedScale: CGFloat?
+    private var lastRenderedIsDark: Bool?
+
+    private var isDark: Bool {
+        effectiveAppearance.ringIsDark
+    }
 
     // 拖拽状态（4pt 阈值与内部槽位身份隔离）
     var dragCandidateIndex: Int?
@@ -91,19 +96,13 @@ final class RingPreviewHostView: NSView {
 
         let scale = window?.backingScaleFactor ?? 2.0
 
-        // 0. 外环底盘层（不透明 #F6F6F8 阻隔阴影透入盘面，外阴影向下方扩散，避免 isFlipped 下向上溢入上方卡片）
-        ringBackdropLayer.fillColor = HTMLSpecs.windowBackgroundNS.cgColor
-        ringBackdropLayer.shadowColor = NSColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 0.12).cgColor
+        // 0. 外环底盘层（不透明底色阻隔阴影透入盘面，外阴影向下方扩散，避免 isFlipped 下向上溢入上方卡片）
         ringBackdropLayer.shadowOpacity = 1.0
         ringBackdropLayer.shadowRadius = 18.0
         ringBackdropLayer.shadowOffset = RingPreviewLayoutHelper.downwardShadowOffset(verticalDistance: 14.0, isFlipped: isFlipped)
         layer?.addSublayer(ringBackdropLayer)
 
-        // 1. 外环渐变图层（145°，左上 #FFFFFF 85% 到右下 #EBEDF2 72%）
-        backgroundRingLayer.colors = [
-            NSColor(white: 1.0, alpha: 0.85).cgColor,
-            NSColor(red: 235/255, green: 237/255, blue: 242/255, alpha: 0.72).cgColor
-        ]
+        // 1. 外环渐变图层（145°）
         let angle = 145.0 * CGFloat.pi / 180.0
         let direction = CGPoint(x: sin(angle), y: -cos(angle))
         let extent = (abs(direction.x) + abs(direction.y)) / 2
@@ -112,31 +111,24 @@ final class RingPreviewHostView: NSView {
         backgroundRingLayer.cornerRadius = HTMLSpecs.ringDiameter / 2
         layer?.addSublayer(backgroundRingLayer)
 
-        ringOutlineLayer.fillColor = NSColor(white: 0, alpha: 0.06).cgColor
         ringOutlineLayer.fillRule = .evenOdd
         layer?.addSublayer(ringOutlineLayer)
 
         // CSS inset 0 1px 1px: cast from outside the circle and clip to the plate.
         ringHighlightClipLayer.cornerRadius = HTMLSpecs.ringDiameter / 2
         ringHighlightClipLayer.masksToBounds = true
-        ringHighlightLayer.fillColor = NSColor.white.cgColor
         ringHighlightLayer.fillRule = .evenOdd
-        ringHighlightLayer.shadowColor = NSColor.white.cgColor
-        ringHighlightLayer.shadowOpacity = 0.9
         ringHighlightLayer.shadowRadius = 0.5
         ringHighlightLayer.shadowOffset = CGSize(width: 0, height: -1)
         ringHighlightClipLayer.addSublayer(ringHighlightLayer)
         layer?.addSublayer(ringHighlightClipLayer)
 
         // 2. 放射状扇区分割线图层
-        sectorLinesLayer.strokeColor = NSColor(white: 0.0, alpha: 0.06).cgColor
         sectorLinesLayer.lineWidth = 1.0
         layer?.addSublayer(sectorLinesLayer)
 
         // 3. 中心圆孔 Hub 材质层（置于槽位层之下，确保 1.5× 放大图标不被中心盘边缘遮挡；上层交互由 SwiftUI centerHub 托管）
-        centerHubLayer.backgroundColor = HTMLSpecs.windowBackgroundNS.cgColor
         centerHubLayer.cornerRadius = HTMLSpecs.holeDiameter / 2
-        centerHubLayer.borderColor = NSColor(white: 0.0, alpha: 0.05).cgColor
         centerHubLayer.borderWidth = 1.0
         centerHubLayer.masksToBounds = true
         layer?.addSublayer(centerHubLayer)
@@ -144,8 +136,6 @@ final class RingPreviewHostView: NSView {
         // 内阴影
         centerHubInnerShadowLayer.fillColor = NSColor.black.cgColor
         centerHubInnerShadowLayer.fillRule = .evenOdd
-        centerHubInnerShadowLayer.shadowColor = NSColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 1).cgColor
-        centerHubInnerShadowLayer.shadowOpacity = 0.07
         centerHubInnerShadowLayer.shadowRadius = 4
         centerHubInnerShadowLayer.shadowOffset = CGSize(width: 0, height: 2)
         centerHubLayer.addSublayer(centerHubInnerShadowLayer)
@@ -156,9 +146,7 @@ final class RingPreviewHostView: NSView {
 
         // 5. 选中态发光轮廓层
         focusHighlightLayer.fillColor = nil
-        focusHighlightLayer.strokeColor = HTMLSpecs.accentBlueNS.cgColor
         focusHighlightLayer.lineWidth = 2.5
-        focusHighlightLayer.shadowColor = HTMLSpecs.accentBlueNS.withAlphaComponent(0.38).cgColor
         focusHighlightLayer.shadowOpacity = 1.0
         focusHighlightLayer.shadowRadius = 8.0
         focusHighlightLayer.shadowOffset = CGSize(width: 0, height: -4.0)
@@ -185,6 +173,8 @@ final class RingPreviewHostView: NSView {
         dragGhostLayer.shadowOffset = CGSize(width: 0, height: -4)
         dragGhostLayer.isHidden = true
         layer?.addSublayer(dragGhostLayer)
+
+        applyAppearanceTheme()
 
         if !hasRegisteredAccessibilityObserver {
             hasRegisteredAccessibilityObserver = true
@@ -222,9 +212,65 @@ final class RingPreviewHostView: NSView {
         super.viewWillMove(toWindow: newWindow)
     }
 
+    private func applyAppearanceTheme() {
+        let dark = isDark
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+
+            let windowBG = HTMLSpecs.windowBackgroundNS.cgColor
+            ringBackdropLayer.fillColor = windowBG
+            ringBackdropLayer.shadowColor = dark
+                ? NSColor.black.withAlphaComponent(0.45).cgColor
+                : NSColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 0.12).cgColor
+
+            backgroundRingLayer.colors = dark
+                ? [
+                    NSColor(srgbRed: 54/255, green: 54/255, blue: 58/255, alpha: 0.94).cgColor,
+                    NSColor(srgbRed: 38/255, green: 38/255, blue: 42/255, alpha: 0.88).cgColor
+                ]
+                : [
+                    NSColor(white: 1.0, alpha: 0.85).cgColor,
+                    NSColor(red: 235/255, green: 237/255, blue: 242/255, alpha: 0.72).cgColor
+                ]
+
+            ringOutlineLayer.fillColor = (dark ? NSColor(white: 1, alpha: 0.10) : NSColor(white: 0, alpha: 0.06)).cgColor
+
+            ringHighlightLayer.fillColor = (dark ? NSColor(white: 1, alpha: 0.14) : NSColor.white).cgColor
+            ringHighlightLayer.shadowColor = (dark ? NSColor(white: 1, alpha: 0.16) : NSColor.white).cgColor
+            ringHighlightLayer.shadowOpacity = dark ? 0.65 : 0.9
+
+            sectorLinesLayer.strokeColor = (dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.06)).cgColor
+
+            centerHubLayer.backgroundColor = windowBG
+            centerHubLayer.borderColor = (dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.05)).cgColor
+
+            centerHubInnerShadowLayer.shadowColor = dark
+                ? NSColor.black.cgColor
+                : NSColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 1).cgColor
+            centerHubInnerShadowLayer.shadowOpacity = dark ? 0.35 : 0.07
+
+            let accent = HTMLSpecs.accentBlueNS
+            focusHighlightLayer.strokeColor = accent.cgColor
+            focusHighlightLayer.shadowColor = accent.withAlphaComponent(dark ? 0.50 : 0.38).cgColor
+
+            CATransaction.commit()
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        applyAppearanceTheme()
+        lastRenderedIsDark = nil
+        needsLayout = true
         window?.invalidateCursorRects(for: self)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearanceTheme()
+        lastRenderedIsDark = nil
+        needsLayout = true
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -291,7 +337,8 @@ final class RingPreviewHostView: NSView {
             focusedSlotIndex = nil
         }
         let scale = window?.backingScaleFactor ?? 2.0
-        let needsRebuild = RingPreviewLayoutHelper.shouldRebuildSlotLayers(
+        let currentIsDark = isDark
+        let needsRebuild = lastRenderedIsDark != currentIsDark || RingPreviewLayoutHelper.shouldRebuildSlotLayers(
             previousSlots: lastRenderedSlots,
             currentSlots: slots,
             previousSize: lastRenderedBoundsSize,
@@ -368,7 +415,8 @@ final class RingPreviewHostView: NSView {
         centerHubInnerShadowLayer.frame = hubBounds
 
         let scale = window?.backingScaleFactor ?? 2.0
-        let needsRebuild = RingPreviewLayoutHelper.shouldRebuildSlotLayers(
+        let currentIsDark = isDark
+        let needsRebuild = lastRenderedIsDark != currentIsDark || RingPreviewLayoutHelper.shouldRebuildSlotLayers(
             previousSlots: lastRenderedSlots,
             currentSlots: slots,
             previousSize: lastRenderedBoundsSize,
@@ -376,10 +424,12 @@ final class RingPreviewHostView: NSView {
             previousScale: lastRenderedScale,
             currentScale: scale)
         if needsRebuild {
+            applyAppearanceTheme()
             layoutSlotLayers(cx: cx, cy: cy, count: count)
             lastRenderedSlots = slots
             lastRenderedBoundsSize = bounds.size
             lastRenderedScale = scale
+            lastRenderedIsDark = currentIsDark
         }
         updateFocusAndHub()
 
@@ -422,17 +472,18 @@ final class RingPreviewHostView: NSView {
                 iconLayer.masksToBounds = true
                 iconLayer.contentsScale = scale
                 let resolver = iconProvider ?? SlotIconProvider(dataDirectory: FileManager.default.homeDirectoryForCurrentUser)
-                iconLayer.contents = resolver.icon(for: action, size: CGSize(width: innerSide, height: innerSide))
+                iconLayer.contents = resolver.icon(for: action, size: CGSize(width: innerSide, height: innerSide), isDark: isDark)
                 slotLayer.addSublayer(iconLayer)
             } else {
                 // 呼应桌面真实圆环空槽：轻盈圆形虚线凹槽 + 柔和居中加号
                 slotLayer.backgroundColor = nil
+                let dark = isDark
                 let wellRect = CGRect(origin: .zero, size: CGSize(width: iconSize, height: iconSize))
                 let wellLayer = CAShapeLayer()
                 wellLayer.frame = wellRect
                 wellLayer.path = CGPath(ellipseIn: wellRect.insetBy(dx: 0.75, dy: 0.75), transform: nil)
-                wellLayer.fillColor = NSColor(white: 0.0, alpha: 0.03).cgColor
-                wellLayer.strokeColor = NSColor(white: 0.0, alpha: 0.18).cgColor
+                wellLayer.fillColor = (dark ? NSColor(white: 1.0, alpha: 0.05) : NSColor(white: 0.0, alpha: 0.03)).cgColor
+                wellLayer.strokeColor = (dark ? NSColor(white: 1.0, alpha: 0.22) : NSColor(white: 0.0, alpha: 0.18)).cgColor
                 wellLayer.lineWidth = 1.25
                 wellLayer.lineDashPattern = [3.5, 3.0]
                 wellLayer.lineCap = .round
@@ -450,7 +501,7 @@ final class RingPreviewHostView: NSView {
                 plusLayer.frame = wellRect
                 plusLayer.path = plusPath
                 plusLayer.fillColor = nil
-                plusLayer.strokeColor = NSColor(white: 0.0, alpha: 0.30).cgColor
+                plusLayer.strokeColor = (dark ? NSColor(white: 1.0, alpha: 0.42) : NSColor(white: 0.0, alpha: 0.30)).cgColor
                 plusLayer.lineWidth = 1.6
                 plusLayer.lineCap = .round
                 slotLayer.addSublayer(plusLayer)

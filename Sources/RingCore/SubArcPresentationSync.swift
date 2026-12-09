@@ -60,6 +60,7 @@ public struct SubArcLocalItemGeometrySignature: Equatable, Sendable {
 public struct SubArcLocalGeometrySignature: Equatable, Sendable {
     public let boundsSize: CGSize
     public let scale: CGFloat
+    public let isDark: Bool
     public let localCenterXSteps: Int64
     public let localCenterYSteps: Int64
     public let unit: CGFloat
@@ -75,9 +76,11 @@ public struct SubArcLocalGeometrySignature: Equatable, Sendable {
     public init(geometry: RingSubArcGeometry,
                 panelOrigin: CGPoint,
                 boundsSize: CGSize,
-                scale: CGFloat) {
+                scale: CGFloat,
+                isDark: Bool = false) {
         self.boundsSize = boundsSize
         self.scale = scale
+        self.isDark = isDark
         self.localCenterXSteps = Int64(((geometry.ringCenter.x - panelOrigin.x) * 10_000).rounded())
         self.localCenterYSteps = Int64(((geometry.ringCenter.y - panelOrigin.y) * 10_000).rounded())
         self.unit = geometry.unit

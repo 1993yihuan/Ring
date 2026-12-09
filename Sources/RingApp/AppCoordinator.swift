@@ -143,7 +143,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         } catch {
             NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
         }
-        self.iconProvider?.prewarm(slots: session.slots)
+        applyAppearanceMode(session.config.appearanceMode)
+        self.iconProvider?.prewarm(slots: session.slots, isDark: effectiveRingIsDark)
         WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
             dataDirectory: dataDirectory,
             configuration: session.config
@@ -463,9 +464,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         let previousConfig = session.config
         let countChanged = config.visibleSlotCount != session.visibleSlotCount
         session.update(config: config)
+        if previousConfig.appearanceMode != session.config.appearanceMode {
+            applyAppearanceMode(session.config.appearanceMode)
+        }
         let cachePlan = SlotIconCacheChangePolicy.plan(previous: previousConfig, next: session.config)
         if cachePlan.shouldInvalidateAll { iconProvider?.invalidateCache() }
-        if cachePlan.needsPrewarm { iconProvider?.prewarm(slots: cachePlan.slotsToPrewarm) }
+        if cachePlan.needsPrewarm {
+            iconProvider?.prewarm(slots: cachePlan.slotsToPrewarm, isDark: effectiveRingIsDark)
+        }
         if previousConfig.slots != session.config.slots, let dataDirectory {
             WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
                 dataDirectory: dataDirectory,
@@ -477,6 +483,25 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         // A visible ring was drawn for the old count: close it instead of pairing
         // that geometry with the new slot list. The next open uses the new value.
         if countChanged { cancelRing() }
+    }
+
+    var effectiveRingIsDark: Bool {
+        switch session.config.appearanceMode {
+        case .system:
+            return SystemAppearance.currentIsDark()
+        case .light:
+            return false
+        case .dark:
+            return true
+        }
+    }
+
+    func applyAppearanceMode(_ mode: AppearanceMode) {
+        guard let app = NSApp else { return }
+        let target = mode.nsAppearance
+        if app.appearance?.name != target?.name {
+            app.appearance = target
+        }
     }
 
     @objc func quit() {

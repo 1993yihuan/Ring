@@ -37,6 +37,7 @@ final class RingMaterialView: NSView {
     private var preparedSize = CGSize.zero
     private var preparedSlotCount: Int = 0
     private var preparedScale: CGFloat = 0
+    private var preparedIsDark: Bool?
     private var lastSelectedSlot: Int?
     private var currentHighlightAngle: Double = 0
     var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -79,6 +80,10 @@ final class RingMaterialView: NSView {
          washHost, washMask, wash, outerBezel, outerHighlight, innerBezel, innerHighlight]
     }
 
+    private var isDark: Bool {
+        effectiveAppearance.ringIsDark
+    }
+
     private func build() {
         // One disabled-action transaction around the whole assembly: adding a sublayer has a
         // default fade, and no part of this ring may ever animate.
@@ -92,15 +97,12 @@ final class RingMaterialView: NSView {
         staticPlateLayer.shouldRasterize = true
         layer?.addSublayer(staticPlateLayer)
 
-        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
-                               (nearShadow, RingMaterialTheme.nearShadow)] {
-            RingMaterialTheme.configureShadowCaster(caster, spec: spec)
+        for caster in [farShadow, nearShadow] {
             staticPlateLayer.addSublayer(caster)
         }
 
         material.mask = materialMask
         staticPlateLayer.addSublayer(material)
-        RingMaterialTheme.configureTintLayer(tint)
         material.addSublayer(tint)
         material.addSublayer(grain)
 
@@ -110,19 +112,13 @@ final class RingMaterialView: NSView {
             edge.lineJoin = .miter
             staticPlateLayer.addSublayer(edge)
         }
-        // `#C9C3B9` at 1.15, white at 70% / 65% and 1.05.
-        outerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
-        innerBezel.strokeColor = RingMaterialTheme.bezel.cgColor
-        outerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.70).cgColor
-        innerHighlight.strokeColor = NSColor.white.withAlphaComponent(0.65).cgColor
 
         washHost.mask = washMask
         washHost.opacity = 0
         layer?.addSublayer(washHost)
-        // The band's own bezel grey at 62%: the pad is the band a shade deeper, so it stays
-        // in the warm family and the grain under it still shows through.
-        wash.fillColor = RingMaterialTheme.washFill.cgColor
         washHost.addSublayer(wash)
+
+        applyTheme(RingMaterialTheme.resolved(isDark: isDark))
         CATransaction.commit()
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -132,6 +128,18 @@ final class RingMaterialView: NSView {
             object: nil
         )
         hasRegisteredAccessibilityObserver = true
+    }
+
+    private func applyTheme(_ theme: RingMaterialTheme.Resolved) {
+        RingMaterialTheme.configureShadowCaster(farShadow, spec: theme.farShadow, theme: theme)
+        RingMaterialTheme.configureShadowCaster(nearShadow, spec: theme.nearShadow, theme: theme)
+        RingMaterialTheme.configureTintLayer(tint, theme: theme)
+        grain.opacity = theme.grainOpacity
+        outerBezel.strokeColor = theme.bezel.cgColor
+        innerBezel.strokeColor = theme.bezel.cgColor
+        outerHighlight.strokeColor = theme.outerHighlight.cgColor
+        innerHighlight.strokeColor = theme.innerHighlight.cgColor
+        wash.fillColor = theme.washFill.cgColor
     }
 
     @objc private func accessibilityDisplayOptionsChanged() {
@@ -153,19 +161,34 @@ final class RingMaterialView: NSView {
         prepare(geometry: geometry)
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if let geometry {
+            prepare(geometry: geometry)
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            applyTheme(RingMaterialTheme.resolved(isDark: isDark))
+            CATransaction.commit()
+        }
+    }
+
     /// Lays the whole plate out for one geometry. Every path is written complete, so the
     /// ring is fully visible before the window is ordered front.
     func prepare(geometry: RingGeometry) {
         self.geometry = geometry
         let count = geometry.iconFrames.count
         let scale = window?.backingScaleFactor ?? 2
+        let currentIsDark = isDark
         if preparedSize == bounds.size,
            preparedSlotCount == count,
            preparedScale == scale,
+           preparedIsDark == currentIsDark,
            bounds.size != .zero {
             layoutWash(animate: false)
             return
         }
+        let theme = RingMaterialTheme.resolved(isDark: currentIsDark)
         let plate = geometry.plateRect
         let unit = RingPresentation.unit(plateRect: plate)
         let centre = CGPoint(x: plate.midX, y: plate.midY)
@@ -185,6 +208,7 @@ final class RingMaterialView: NSView {
         staticPlateLayer.masksToBounds = false
         staticPlateLayer.shouldRasterize = true
         staticPlateLayer.rasterizationScale = scale
+        applyTheme(theme)
 
         for host in [material, washHost] {
             host.frame = bounds
@@ -217,8 +241,8 @@ final class RingMaterialView: NSView {
             grainScale = scale
         }
 
-        for (caster, spec) in [(farShadow, RingMaterialTheme.farShadow),
-                               (nearShadow, RingMaterialTheme.nearShadow)] {
+        for (caster, spec) in [(farShadow, theme.farShadow),
+                               (nearShadow, theme.nearShadow)] {
             RingMaterialTheme.layoutShadowCaster(caster,
                                                  spec: spec,
                                                  frame: bounds,
@@ -240,6 +264,7 @@ final class RingMaterialView: NSView {
         preparedSize = bounds.size
         preparedSlotCount = count
         preparedScale = scale
+        preparedIsDark = currentIsDark
 
         layoutWash(animate: false)
     }

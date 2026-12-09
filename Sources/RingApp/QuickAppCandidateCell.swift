@@ -25,7 +25,7 @@ struct QuickAppCandidateCell: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.black.opacity(0.05))
+                            .fill(HTMLSpecs.badgeBackground)
                             .frame(width: 44, height: 44)
                     }
 
@@ -33,7 +33,7 @@ struct QuickAppCandidateCell: View {
                         Circle()
                             .fill(Color(red: 52 / 255, green: 199 / 255, blue: 89 / 255))
                             .frame(width: 7.5, height: 7.5)
-                            .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                            .overlay(Circle().stroke(HTMLSpecs.avatarDotBorder, lineWidth: 1.5))
                             .offset(x: 2, y: -2)
                     }
                 }
@@ -51,7 +51,7 @@ struct QuickAppCandidateCell: View {
             .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? HTMLSpecs.accentBlue.opacity(0.07) : (isHovered ? Color.black.opacity(0.05) : .clear))
+                    .fill(isSelected ? HTMLSpecs.accentBlue.opacity(0.07) : (isHovered ? HTMLSpecs.hoverBackground : .clear))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
