@@ -4,10 +4,11 @@ import RingCore
 import SwiftUI
 
 struct SystemHapticFeedbackPerformer: RingHapticFeedbackPerforming {
-    func performAlignmentFeedback() {
-        // Immediate alignment feedback avoids backlog during fast pointer sweeps and degrades
-        // silently to a no-op when Force Touch hardware is unavailable.
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    func performSelectionFeedback() {
+        // Immediate level-change feedback uses the clearest public Force Touch detent while
+        // avoiding backlog during fast pointer sweeps, and degrades silently to a no-op when
+        // Force Touch hardware is unavailable.
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
     }
 }
 

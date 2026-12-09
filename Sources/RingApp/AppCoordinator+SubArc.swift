@@ -70,7 +70,7 @@ extension AppCoordinator {
                                                    slots: session.slots,
                                                    isRingVisible: session.isVisible,
                                                    isEnabled: allowHaptics && session.config.hapticFeedbackEnabled) {
-            hapticPerformer.performAlignmentFeedback()
+            hapticPerformer.performSelectionFeedback()
         }
     }
 
@@ -164,7 +164,7 @@ extension AppCoordinator {
                                                             slots: self.session.slots,
                                                             isRingVisible: self.session.isVisible,
                                                             isEnabled: self.session.config.hapticFeedbackEnabled) {
-                self.hapticPerformer.performAlignmentFeedback()
+                self.hapticPerformer.performSelectionFeedback()
             }
         }
     }

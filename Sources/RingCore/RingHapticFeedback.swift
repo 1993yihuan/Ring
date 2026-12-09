@@ -1,8 +1,8 @@
 import Foundation
 
-/// Performs tactile feedback when the pointer enters a newly highlighted configured slot.
+/// Performs tactile selection feedback when the pointer enters a newly highlighted configured slot.
 public protocol RingHapticFeedbackPerforming {
-    func performAlignmentFeedback()
+    func performSelectionFeedback()
 }
 
 public enum RingHapticTarget: Equatable, Sendable {
