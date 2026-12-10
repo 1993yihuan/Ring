@@ -7,12 +7,14 @@
 # build.sh ad-hoc signs with `codesign --sign -`. This script does not
 # notarize, does not use a Developer ID, and does not put a zip in the image.
 #
-# The DMG is created with `hdiutil create -format UDZO`. Its volume root is
-# Ring.app (open the image and drag or run the app). After hdiutil returns,
-# the script attaches that file and requires all of:
+# The DMG is staged with Ring.app, an /Applications symlink, a hidden Retina
+# background TIFF, and a deterministic Finder .DS_Store layout written into a
+# writable HFS+ UDRW image before converting to compressed UDZO. After
+# hdiutil returns, the script attaches the final DMG read-only and requires:
 #   codesign --verify --strict
 #   Signature=adhoc
 #   lipo -archs equal to the requested architecture and nothing else
+#   Finder drag-and-drop layout verified (Ring.app, /Applications symlink, .DS_Store, .background)
 #
 # RING_OUTPUT_DIR selects where Ring.app is written. It must stay inside the
 # project. Default: <project>/build/package-<arch>
@@ -123,14 +125,23 @@ built_raw="$(lipo -archs "${app}/Contents/MacOS/Ring")"
 require_exact_arch "$built_raw" "$arch" "build.sh"
 
 stage_dir=""
+dmg_work_dir=""
+rw_mountpoint=""
 mountpoint=""
 cleanup() {
-    if [[ -n "$mountpoint" ]]; then
-        hdiutil detach "$mountpoint" >/dev/null 2>&1 \
-            || hdiutil detach -force "$mountpoint" >/dev/null 2>&1 \
-            || true
-        rm -rf "$mountpoint"
-        mountpoint=""
+    for mp in "$mountpoint" "$rw_mountpoint"; do
+        if [[ -n "$mp" ]]; then
+            hdiutil detach "$mp" >/dev/null 2>&1 \
+                || hdiutil detach -force "$mp" >/dev/null 2>&1 \
+                || true
+            rm -rf "$mp"
+        fi
+    done
+    mountpoint=""
+    rw_mountpoint=""
+    if [[ -n "$dmg_work_dir" ]]; then
+        rm -rf "$dmg_work_dir"
+        dmg_work_dir=""
     fi
     if [[ -n "$stage_dir" ]]; then
         rm -rf "$stage_dir"
@@ -145,6 +156,9 @@ trap cleanup EXIT
 # ditto keeps the bundle layout and the ad-hoc signature; a zip would not.
 stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-stage.XXXXXX")"
 ditto "$app" "${stage_dir}/Ring.app"
+ln -s /Applications "${stage_dir}/Applications"
+mkdir -p "${stage_dir}/.background"
+"${ROOT}/scripts/make-dmg-background.sh" "${stage_dir}/.background/background.tiff"
 
 zip_in_stage="$(find "$stage_dir" -name '*.zip' -print)"
 if [[ -n "$zip_in_stage" ]]; then
@@ -153,17 +167,41 @@ if [[ -n "$zip_in_stage" ]]; then
     exit 1
 fi
 
-echo "==> hdiutil create -volname Ring -srcfolder ${stage_dir} -ov -format UDZO ${dmg}"
-rm -f -- "$dmg"
+dmg_work_dir="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-rw.XXXXXX")"
+dmg_rw="${dmg_work_dir}/Ring-rw.dmg"
+echo "==> hdiutil create -volname Ring -srcfolder ${stage_dir} -ov -fs HFS+ -format UDRW ${dmg_rw}"
 hdiutil create \
     -volname "Ring" \
     -srcfolder "$stage_dir" \
     -ov \
-    -format UDZO \
-    "$dmg"
+    -fs HFS+ \
+    -format UDRW \
+    "$dmg_rw"
 
 rm -rf "$stage_dir"
 stage_dir=""
+
+rw_mountpoint="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-rw-mount.XXXXXX")"
+echo "==> configuring Finder layout in ${dmg_rw}"
+hdiutil attach -nobrowse -noautoopen -noverify -readwrite -mountpoint "$rw_mountpoint" "$dmg_rw"
+chflags hidden "${rw_mountpoint}/.background"
+python3 "${ROOT}/scripts/lib/dmg-dsstore.py" write "$rw_mountpoint" "Ring" ".background/background.tiff"
+sync
+hdiutil detach "$rw_mountpoint"
+detached_rw="$rw_mountpoint"
+rw_mountpoint=""
+rm -rf "$detached_rw"
+
+echo "==> hdiutil convert ${dmg_rw} -format UDZO -imagekey zlib-level=9 -o ${dmg}"
+rm -f -- "$dmg"
+hdiutil convert \
+    "$dmg_rw" \
+    -format UDZO \
+    -imagekey zlib-level=9 \
+    -o "$dmg"
+
+rm -rf "$dmg_work_dir"
+dmg_work_dir=""
 
 if [[ ! -s "$dmg" ]]; then
     echo "hdiutil did not create ${dmg}" >&2
@@ -172,11 +210,11 @@ fi
 
 mountpoint="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-mount.XXXXXX")"
 echo "==> attaching ${dmg}"
-hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$mountpoint" "$dmg"
 
 bundled="${mountpoint}/Ring.app"
-if [[ ! -d "${bundled}/Contents/MacOS" ]]; then
-    echo "DMG is missing a top-level Ring.app bundle" >&2
+if [[ -L "$bundled" || ! -d "${bundled}/Contents/MacOS" ]]; then
+    echo "DMG is missing a non-symlink top-level Ring.app bundle" >&2
     ls -la "$mountpoint" >&2
     exit 1
 fi
@@ -187,6 +225,9 @@ if [[ -n "$zip_in_image" ]]; then
     printf '%s\n' "$zip_in_image" >&2
     exit 1
 fi
+
+echo "==> verifying Finder drag-and-drop DMG layout"
+python3 "${ROOT}/scripts/lib/dmg-dsstore.py" verify "$mountpoint" ".background/background.tiff"
 
 echo "==> codesign --verify --strict ${bundled}"
 codesign --verify --strict "$bundled"

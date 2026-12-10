@@ -41,3 +41,6 @@ swift build --scratch-path "$BUILD/scratch-test" \
 
 # Verify the whitelisted dev-build cleaner without touching real build artifacts.
 ./scripts/test-clean-dev-builds.sh
+
+# Verify headless DMG background generation, .DS_Store layout, and guard rejections.
+./scripts/test-dmg-layout.sh
