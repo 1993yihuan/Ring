@@ -287,6 +287,7 @@ extension AppCoordinator {
         beginExit()
         show(decision: nil)
         activeScreenFrame = nil
+        activeScreenVisibleFrame = nil
         activeReturnTargets = []
         activeFrontmostIdentity = nil
         keepingOverlayForRelease = keepOverlayForRelease

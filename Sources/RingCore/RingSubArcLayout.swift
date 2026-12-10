@@ -115,6 +115,22 @@ public enum RingSubArcLayout {
     public static let minimumSpanDegrees: CGFloat = 34
     public static let cornerRadiusBase: CGFloat = RingPresentation.selectionCornerRadius
 
+    /// Resolves the usable screen bounds (`visibleFrame`) for outer-arc clamping.
+    /// Prefers the recorded `activeVisibleFrame`; when absent, matches the screen containing
+    /// `ringCenter` via `RingLayout.frameContains` before falling back to `fallbackVisibleFrame`.
+    public static func resolveVisibleFrame(ringCenter: CGPoint,
+                                           activeVisibleFrame: CGRect?,
+                                           screens: [(frame: CGRect, visibleFrame: CGRect)],
+                                           fallbackVisibleFrame: CGRect? = nil) -> CGRect? {
+        if let activeVisibleFrame, !activeVisibleFrame.isNull, !activeVisibleFrame.isEmpty {
+            return activeVisibleFrame
+        }
+        if let matched = screens.first(where: { RingLayout.frameContains($0.frame, ringCenter) }) {
+            return matched.visibleFrame
+        }
+        return fallbackVisibleFrame ?? screens.first?.visibleFrame
+    }
+
     /// Computes symmetric outer-arc geometry around `parentSlotIndex` sharing `ringCenter` and `unit`.
     /// When the outer arc would cross outside `visibleFrame`, rotates the sub-arc around the fixed
     /// `ringCenter` by the minimum angle needed to keep all items inside `visibleFrame`.

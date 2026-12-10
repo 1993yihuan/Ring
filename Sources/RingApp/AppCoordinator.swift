@@ -38,6 +38,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     var activeFrontmostIdentity: RunningAppIdentity?
     /// The screen the ring was opened on: the only place a click may launch or cancel.
     var activeScreenFrame: CGRect?
+    /// The usable visible area (`visibleFrame`) of the screen the ring was opened on,
+    /// excluding menu bar and Dock for main-ring and outer-arc edge avoidance.
+    var activeScreenVisibleFrame: CGRect?
     /// Which entry opened the ring. The Option gesture releases to launch; the menu entry
     /// clicks, and keeps the whole-screen angular rule.
     var inputMode: RingInputMode = .angularClick
@@ -99,14 +102,6 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private(set) var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(AppLifecyclePolicy.activationPolicy)
-        NSApp.mainMenu = AppMainMenu.makeMainMenu(
-            settingsTarget: self,
-            settingsAction: #selector(openSettings),
-            quitTarget: self,
-            quitAction: #selector(quit)
-        )
-
         let executable = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0])
         // Support folder lookup is the only system query here: the choice between project
         // data/ and the user's folder lives in ProjectPaths, not at each call site.
@@ -120,6 +115,23 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         self.iconProvider = SlotIconProvider(dataDirectory: dataDirectory)
         let store = SlotStore(directory: dataDirectory)
         self.store = store
+
+        do {
+            session.update(config: try store.load())
+        } catch {
+            NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
+        }
+
+        // Apply normalized activation policy and menu bar visibility after loading config so
+        // menu-bar-only launches never flash a Dock icon before switching to `.accessory`.
+        applyActivationPolicy(showDockIcon: session.config.showDockIcon)
+        AppLocalization.shared.onResolvedLanguageChange = { [weak self] _ in
+            self?.refreshLocalizedAppKitSurface()
+        }
+        AppLocalization.shared.apply(appLanguage: session.config.appLanguage)
+        refreshLocalizedAppKitSurface()
+        applyAppearanceMode(session.config.appearanceMode)
+
         // Built here, before the sampler starts: the trigger decides what it watches.
         let trigger = TriggerController(store: TriggerStore(directory: dataDirectory),
                                         registrar: hotKey,
@@ -138,17 +150,6 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         // Only listener state is logged; no keyboard content is recorded.
         monitor.diagnosticFile = dataDirectory.appendingPathComponent("listen-diagnostics.log")
 
-        do {
-            session.update(config: try store.load())
-        } catch {
-            NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
-        }
-        AppLocalization.shared.onResolvedLanguageChange = { [weak self] _ in
-            self?.refreshLocalizedAppKitSurface()
-        }
-        AppLocalization.shared.apply(appLanguage: session.config.appLanguage)
-        refreshLocalizedAppKitSurface()
-        applyAppearanceMode(session.config.appearanceMode)
         self.iconProvider?.prewarm(slots: session.slots, isDark: effectiveRingIsDark)
         WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
             dataDirectory: dataDirectory,
@@ -494,11 +495,30 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                 configuration: session.config
             )
         }
-        ringView?.showCenterLabel = config.showCenterLabelOnHover
-        syncStatusItemVisibility(show: config.showMenuBarIcon)
+        ringView?.showCenterLabel = session.config.showCenterLabelOnHover
+        if previousConfig.showDockIcon != session.config.showDockIcon {
+            applyActivationPolicy(showDockIcon: session.config.showDockIcon, restoreSettingsFocusIfVisible: true)
+        }
+        syncStatusItemVisibility(show: session.config.showMenuBarIcon)
         // A visible ring was drawn for the old count: close it instead of pairing
         // that geometry with the new slot list. The next open uses the new value.
         if countChanged { cancelRing() }
+    }
+
+    func applyActivationPolicy(showDockIcon: Bool, restoreSettingsFocusIfVisible: Bool = false) {
+        guard let app = NSApp else { return }
+        let targetPolicy = AppLifecyclePolicy.activationPolicy(showDockIcon: showDockIcon)
+        if app.activationPolicy() != targetPolicy {
+            app.setActivationPolicy(targetPolicy)
+        }
+        if restoreSettingsFocusIfVisible {
+            settingsController.restoreFrontmostIfVisible()
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.settingsController.restoreFrontmostIfVisible()
+                }
+            }
+        }
     }
 
     var effectiveRingIsDark: Bool {

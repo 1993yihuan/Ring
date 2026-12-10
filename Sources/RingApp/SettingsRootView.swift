@@ -393,50 +393,74 @@ struct GeneralSettingsPage: View {
                             .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(RingLocalization.text(.generalRunModeTitle))
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(HTMLSpecs.textColor)
-                                Text(RingLocalization.text(.generalRunModeSubtitle))
-                                    .font(.system(size: 12))
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .center) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(RingLocalization.text(.generalShowDockIconTitle))
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundColor(HTMLSpecs.textColor)
+                                    Text(RingLocalization.text(.generalShowDockIconSubtitle))
+                                        .font(.system(size: 12))
+                                        .foregroundColor(HTMLSpecs.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 16)
+                                Toggle(isOn: Binding(
+                                    get: { model.showDockIcon },
+                                    set: { model.setShowDockIcon($0) }
+                                )) {
+                                    Text(RingLocalization.text(.generalShowDockIconTitle))
+                                }
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .tint(HTMLSpecs.accentBlue)
+                                .disabled(model.isDockIconToggleDisabled)
+                                .accessibilityLabel(RingLocalization.text(.generalShowDockIconTitle))
+                            }
+
+                            if model.isDockIconToggleDisabled {
+                                Text(RingLocalization.text(.generalShowDockIconDisabledHint))
+                                    .font(.system(size: 11.5))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Spacer(minLength: 16)
-                            Text(RingLocalization.text(.generalRunModeDockBadge))
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(HTMLSpecs.textBodyMuted)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(HTMLSpecs.badgeBackground))
                         }
 
                         Rectangle()
                             .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(RingLocalization.text(.generalShowMenuBarTitle))
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(HTMLSpecs.textColor)
-                                Text(RingLocalization.text(.generalShowMenuBarSubtitle))
-                                    .font(.system(size: 12))
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .center) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(RingLocalization.text(.generalShowMenuBarTitle))
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundColor(HTMLSpecs.textColor)
+                                    Text(RingLocalization.text(.generalShowMenuBarSubtitle))
+                                        .font(.system(size: 12))
+                                        .foregroundColor(HTMLSpecs.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 16)
+                                Toggle(isOn: Binding(
+                                    get: { model.showMenuBarIcon },
+                                    set: { model.setShowMenuBarIcon($0) }
+                                )) {
+                                    Text(RingLocalization.text(.generalShowMenuBarTitle))
+                                }
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .tint(HTMLSpecs.accentBlue)
+                                .disabled(model.isMenuBarIconToggleDisabled)
+                                .accessibilityLabel(RingLocalization.text(.generalShowMenuBarTitle))
+                            }
+
+                            if model.isMenuBarIconToggleDisabled {
+                                Text(RingLocalization.text(.generalShowMenuBarDisabledHint))
+                                    .font(.system(size: 11.5))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Spacer(minLength: 16)
-                            Toggle(isOn: Binding(
-                                get: { model.showMenuBarIcon },
-                                set: { model.setShowMenuBarIcon($0) }
-                            )) {
-                                Text(RingLocalization.text(.generalShowMenuBarTitle))
-                            }
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel(RingLocalization.text(.generalShowMenuBarTitle))
                         }
 
                         Rectangle()

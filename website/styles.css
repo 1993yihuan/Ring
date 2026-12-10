@@ -130,6 +130,12 @@ button {
   box-shadow: 0 2px 6px rgba(23, 23, 22, 0.14);
 }
 
+.nav-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .nav nav {
   display: flex;
   align-items: center;
@@ -138,6 +144,36 @@ button {
   font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--ink-soft);
+}
+
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--sand);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.lang-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--fine);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.lang-btn.is-active {
+  background: var(--ivory);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(48, 42, 36, 0.12);
 }
 
 .nav nav a {
@@ -877,6 +913,124 @@ h1 {
   transform: translateX(18px);
 }
 
+/* Card 6: Dual Appearance & 3 Sizes */
+.theme-swatches {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  padding: 4px 0;
+}
+
+.theme-swatch {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 10px rgba(48, 42, 36, 0.08);
+}
+
+.theme-swatch-light {
+  background: linear-gradient(160deg, #faf7f2 0%, #ebe5da 100%);
+}
+
+.theme-swatch-dark {
+  background: linear-gradient(160deg, #2f2e2c 0%, #1f1e1c 100%);
+  border-color: rgba(68, 64, 60, 0.7);
+}
+
+.swatch-ring {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 5px solid #dfd8cd;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+.theme-swatch-dark .swatch-ring {
+  border-color: #464441;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.size-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid var(--border);
+}
+
+.size-dot {
+  border-radius: 50%;
+  border: 2px solid var(--ink-soft);
+}
+
+.size-dot-s { width: 8px; height: 8px; }
+.size-dot-m { width: 11px; height: 11px; }
+.size-dot-l { width: 14px; height: 14px; border-color: var(--cyan-deep); }
+
+/* Card 7: Haptic Detent */
+.haptic-waves {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #faf7f2 0%, #ede7dd 100%);
+  border: 1px solid var(--border);
+}
+
+.wave-bar {
+  width: 5px;
+  height: 14px;
+  border-radius: 999px;
+  background: #b6afa4;
+}
+
+.wave-bar.is-mid {
+  height: 22px;
+  background: #7b7671;
+}
+
+.wave-bar.is-peak {
+  height: 30px;
+  background: var(--cyan-deep);
+}
+
+/* Card 8: Bilingual */
+.bilingual-pills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid var(--border);
+}
+
+.bi-pill {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--fine);
+  white-space: nowrap;
+}
+
+.bi-pill.is-active {
+  background: var(--button);
+  color: var(--button-text);
+}
+
 /* 3-Step Guide */
 .steps-grid {
   margin: 0;
@@ -1045,10 +1199,6 @@ h1 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .bento-span-2:last-child {
-    grid-column: span 2;
-  }
-
   .steps-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1189,8 +1339,17 @@ h1 {
   }
 
   .nav nav {
-    gap: 11px;
-    font-size: 13.5px;
+    gap: 9px;
+    font-size: 13px;
+  }
+
+  .nav-right {
+    gap: 8px;
+  }
+
+  .lang-btn {
+    padding: 0 7px;
+    font-size: 11.5px;
   }
 
   h1 {

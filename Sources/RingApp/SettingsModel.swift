@@ -14,6 +14,7 @@ final class SettingsModel: ObservableObject {
     @Published var hapticFeedbackEnabled: Bool
     @Published var showCenterLabelOnHover: Bool
     @Published var returnToPreviousAppEnabled: Bool
+    @Published var showDockIcon: Bool
     @Published var showMenuBarIcon: Bool
     @Published var ringSize: RingSizePreset
     @Published var appearanceMode: AppearanceMode
@@ -40,6 +41,7 @@ final class SettingsModel: ObservableObject {
         self.hapticFeedbackEnabled = self.config.hapticFeedbackEnabled
         self.showCenterLabelOnHover = self.config.showCenterLabelOnHover
         self.returnToPreviousAppEnabled = self.config.returnToPreviousAppEnabled
+        self.showDockIcon = self.config.showDockIcon
         self.showMenuBarIcon = self.config.showMenuBarIcon
         self.ringSize = self.config.ringSize
         self.appearanceMode = self.config.appearanceMode
@@ -137,9 +139,33 @@ final class SettingsModel: ObservableObject {
         commit()
     }
 
+    var isDockIconToggleDisabled: Bool {
+        EntryVisibilityPolicy.isDockToggleDisabled(showDockIcon: showDockIcon, showMenuBarIcon: showMenuBarIcon)
+    }
+
+    var isMenuBarIconToggleDisabled: Bool {
+        EntryVisibilityPolicy.isMenuBarToggleDisabled(showDockIcon: showDockIcon, showMenuBarIcon: showMenuBarIcon)
+    }
+
+    func setShowDockIcon(_ enabled: Bool) {
+        let next = EntryVisibilityPolicy.togglingDockIcon(
+            to: enabled,
+            current: EntryVisibilityPolicy.State(showDockIcon: showDockIcon, showMenuBarIcon: showMenuBarIcon)
+        )
+        guard next.showDockIcon != showDockIcon || next.showMenuBarIcon != showMenuBarIcon else { return }
+        showDockIcon = next.showDockIcon
+        showMenuBarIcon = next.showMenuBarIcon
+        commit()
+    }
+
     func setShowMenuBarIcon(_ enabled: Bool) {
-        guard enabled != showMenuBarIcon else { return }
-        showMenuBarIcon = enabled
+        let next = EntryVisibilityPolicy.togglingMenuBarIcon(
+            to: enabled,
+            current: EntryVisibilityPolicy.State(showDockIcon: showDockIcon, showMenuBarIcon: showMenuBarIcon)
+        )
+        guard next.showDockIcon != showDockIcon || next.showMenuBarIcon != showMenuBarIcon else { return }
+        showDockIcon = next.showDockIcon
+        showMenuBarIcon = next.showMenuBarIcon
         commit()
     }
 
@@ -188,6 +214,7 @@ final class SettingsModel: ObservableObject {
         updated.hapticFeedbackEnabled = hapticFeedbackEnabled
         updated.showCenterLabelOnHover = showCenterLabelOnHover
         updated.returnToPreviousAppEnabled = returnToPreviousAppEnabled
+        updated.showDockIcon = showDockIcon
         updated.showMenuBarIcon = showMenuBarIcon
         updated.ringSize = ringSize
         updated.appearanceMode = appearanceMode
@@ -213,6 +240,7 @@ final class SettingsModel: ObservableObject {
         hapticFeedbackEnabled = source.hapticFeedbackEnabled
         showCenterLabelOnHover = source.showCenterLabelOnHover
         returnToPreviousAppEnabled = source.returnToPreviousAppEnabled
+        showDockIcon = source.showDockIcon
         showMenuBarIcon = source.showMenuBarIcon
         ringSize = source.ringSize
         appearanceMode = source.appearanceMode

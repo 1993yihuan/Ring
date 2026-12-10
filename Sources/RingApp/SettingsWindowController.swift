@@ -106,6 +106,20 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.title = RingLocalization.text(.settingsWindowTitle)
     }
 
+    /// Re-activates the app and brings the open Settings window back to key/front after a
+    /// runtime `activationPolicy` change (`.regular` <-> `.accessory`) so it never loses focus.
+    func restoreFrontmostIfVisible() {
+        guard let window, window.isVisible else { return }
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
     func invalidate() {
         cancelDeferredRelease()
         releaseResources()

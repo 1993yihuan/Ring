@@ -62,6 +62,8 @@ final class DockAndMenuBarTests: XCTestCase {
 
     func testLifecyclePolicyMatchesRegularDockPersistentBehavior() {
         XCTAssertEqual(AppLifecyclePolicy.activationPolicy, .regular)
+        XCTAssertEqual(AppLifecyclePolicy.activationPolicy(showDockIcon: true), .regular)
+        XCTAssertEqual(AppLifecyclePolicy.activationPolicy(showDockIcon: false), .accessory)
         XCTAssertFalse(AppLifecyclePolicy.terminatesAfterLastWindowClosed)
         XCTAssertFalse(AppLifecyclePolicy.opensSettingsOnLaunch)
         XCTAssertTrue(AppLifecyclePolicy.shouldOpenSettingsOnReopen(hasVisibleWindows: false))
@@ -186,5 +188,74 @@ final class DockAndMenuBarTests: XCTestCase {
         XCTAssertEqual(state, State(hasItem: false, buildCount: 2, removeCount: 2, monitorCount: 0))
         apply(true)
         XCTAssertEqual(state, State(hasItem: true, buildCount: 3, removeCount: 2, monitorCount: 1))
+    }
+
+    func testShowDockIconCompatibilityAntiLockoutNormalizationAndPolicy() throws {
+        XCTAssertTrue(LauncherConfiguration.defaultShowDockIcon)
+        XCTAssertTrue(LauncherConfiguration.empty().showDockIcon)
+
+        let legacyJSON = """
+        {
+          "version": 1,
+          "slots": [
+            { "id": "11111111-1111-1111-1111-111111111111" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let decodedLegacy = try LauncherConfiguration.decoded(from: legacyJSON)
+        XCTAssertTrue(decodedLegacy.showDockIcon)
+        XCTAssertTrue(decodedLegacy.showMenuBarIcon)
+
+        // Both disabled in hand-edited JSON -> preserves showDockIcon = false and restores showMenuBarIcon = true.
+        let bothDisabledJSON = """
+        {
+          "version": 1,
+          "showDockIcon": false,
+          "showMenuBarIcon": false,
+          "slots": []
+        }
+        """.data(using: .utf8)!
+        let normalizedBothDisabled = try LauncherConfiguration.decoded(from: bothDisabledJSON)
+        XCTAssertFalse(normalizedBothDisabled.showDockIcon)
+        XCTAssertTrue(normalizedBothDisabled.showMenuBarIcon)
+
+        // Direct normalized() check on double-false state.
+        var manualBothFalse = LauncherConfiguration.empty()
+        manualBothFalse.showDockIcon = false
+        manualBothFalse.showMenuBarIcon = false
+        let normalizedManual = manualBothFalse.normalized()
+        XCTAssertFalse(normalizedManual.showDockIcon)
+        XCTAssertTrue(normalizedManual.showMenuBarIcon)
+
+        // Persist menu-bar-only mode (showDockIcon = false, showMenuBarIcon = true) cleanly.
+        let scratchDir = testScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratchDir) }
+        let store = SlotStore(directory: scratchDir)
+        try store.save(normalizedManual)
+        let reloaded = try store.load()
+        XCTAssertFalse(reloaded.showDockIcon)
+        XCTAssertTrue(reloaded.showMenuBarIcon)
+
+        // EntryVisibilityPolicy toggle-disabled and mutual-exclusion transitions.
+        XCTAssertFalse(EntryVisibilityPolicy.isDockToggleDisabled(showDockIcon: true, showMenuBarIcon: true))
+        XCTAssertFalse(EntryVisibilityPolicy.isMenuBarToggleDisabled(showDockIcon: true, showMenuBarIcon: true))
+
+        XCTAssertTrue(EntryVisibilityPolicy.isDockToggleDisabled(showDockIcon: true, showMenuBarIcon: false))
+        XCTAssertFalse(EntryVisibilityPolicy.isMenuBarToggleDisabled(showDockIcon: true, showMenuBarIcon: false))
+
+        XCTAssertFalse(EntryVisibilityPolicy.isDockToggleDisabled(showDockIcon: false, showMenuBarIcon: true))
+        XCTAssertTrue(EntryVisibilityPolicy.isMenuBarToggleDisabled(showDockIcon: false, showMenuBarIcon: true))
+
+        let refuseTurningOffLastDock = EntryVisibilityPolicy.togglingDockIcon(
+            to: false,
+            current: .init(showDockIcon: true, showMenuBarIcon: false)
+        )
+        XCTAssertEqual(refuseTurningOffLastDock, .init(showDockIcon: true, showMenuBarIcon: false))
+
+        let refuseTurningOffLastMenuBar = EntryVisibilityPolicy.togglingMenuBarIcon(
+            to: false,
+            current: .init(showDockIcon: false, showMenuBarIcon: true)
+        )
+        XCTAssertEqual(refuseTurningOffLastMenuBar, .init(showDockIcon: false, showMenuBarIcon: true))
     }
 }

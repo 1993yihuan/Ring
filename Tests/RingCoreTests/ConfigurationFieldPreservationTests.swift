@@ -15,13 +15,15 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         "hapticFeedbackEnabled",
         "showCenterLabelOnHover",
         "returnToPreviousAppEnabled",
+        "showDockIcon",
         "showMenuBarIcon",
         "ringSize",
         "appearanceMode",
         "appLanguage"
     ]
 
-    private func makeNonDefaultConfiguration() -> LauncherConfiguration {
+    private func makeNonDefaultConfiguration(showDockIcon: Bool = false,
+                                             showMenuBarIcon: Bool = true) -> LauncherConfiguration {
         var slots = (0..<LauncherConfiguration.slotCapacity).map { _ in Slot() }
         slots[0].action = .app(AppReference(bundleIdentifier: "com.apple.Safari",
                                             displayName: "Safari",
@@ -40,7 +42,8 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
             hapticFeedbackEnabled: !LauncherConfiguration.defaultHapticFeedbackEnabled,
             showCenterLabelOnHover: !LauncherConfiguration.defaultShowCenterLabelOnHover,
             returnToPreviousAppEnabled: !LauncherConfiguration.defaultReturnToPreviousAppEnabled,
-            showMenuBarIcon: !LauncherConfiguration.defaultShowMenuBarIcon,
+            showDockIcon: showDockIcon,
+            showMenuBarIcon: showMenuBarIcon,
             ringSize: .spacious,
             appearanceMode: .dark,
             appLanguage: .en
@@ -57,6 +60,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(actual.hapticFeedbackEnabled, expected.hapticFeedbackEnabled, file: file, line: line)
         XCTAssertEqual(actual.showCenterLabelOnHover, expected.showCenterLabelOnHover, file: file, line: line)
         XCTAssertEqual(actual.returnToPreviousAppEnabled, expected.returnToPreviousAppEnabled, file: file, line: line)
+        XCTAssertEqual(actual.showDockIcon, expected.showDockIcon, file: file, line: line)
         XCTAssertEqual(actual.showMenuBarIcon, expected.showMenuBarIcon, file: file, line: line)
         XCTAssertEqual(actual.ringSize, expected.ringSize, file: file, line: line)
         XCTAssertEqual(actual.appearanceMode, expected.appearanceMode, file: file, line: line)
@@ -76,7 +80,9 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertNotEqual(config.hapticFeedbackEnabled, LauncherConfiguration.defaultHapticFeedbackEnabled)
         XCTAssertNotEqual(config.showCenterLabelOnHover, LauncherConfiguration.defaultShowCenterLabelOnHover)
         XCTAssertNotEqual(config.returnToPreviousAppEnabled, LauncherConfiguration.defaultReturnToPreviousAppEnabled)
-        XCTAssertNotEqual(config.showMenuBarIcon, LauncherConfiguration.defaultShowMenuBarIcon)
+        XCTAssertNotEqual(config.showDockIcon, LauncherConfiguration.defaultShowDockIcon)
+        let menuBarHiddenConfig = makeNonDefaultConfiguration(showDockIcon: true, showMenuBarIcon: false)
+        XCTAssertNotEqual(menuBarHiddenConfig.showMenuBarIcon, LauncherConfiguration.defaultShowMenuBarIcon)
         XCTAssertNotEqual(config.ringSize, LauncherConfiguration.defaultRingSize)
         XCTAssertNotEqual(config.appearanceMode, LauncherConfiguration.defaultAppearanceMode)
         XCTAssertNotEqual(config.appLanguage, LauncherConfiguration.defaultAppLanguage)
@@ -96,6 +102,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(normalized.hapticFeedbackEnabled, raw.hapticFeedbackEnabled)
         XCTAssertEqual(normalized.showCenterLabelOnHover, raw.showCenterLabelOnHover)
         XCTAssertEqual(normalized.returnToPreviousAppEnabled, raw.returnToPreviousAppEnabled)
+        XCTAssertEqual(normalized.showDockIcon, raw.showDockIcon)
         XCTAssertEqual(normalized.showMenuBarIcon, raw.showMenuBarIcon)
         XCTAssertEqual(normalized.ringSize, raw.ringSize)
         XCTAssertEqual(normalized.appearanceMode, raw.appearanceMode)
@@ -132,10 +139,13 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
     }
 
     func testJSONRoundTripPreservesAllNonDefaultPreferences() throws {
-        let config = makeNonDefaultConfiguration()
-        let data = try config.encoded()
-        let decoded = try LauncherConfiguration.decoded(from: data)
-
-        XCTAssertEqual(decoded, config)
+        for config in [
+            makeNonDefaultConfiguration(showDockIcon: false, showMenuBarIcon: true),
+            makeNonDefaultConfiguration(showDockIcon: true, showMenuBarIcon: false)
+        ] {
+            let data = try config.encoded()
+            let decoded = try LauncherConfiguration.decoded(from: data)
+            XCTAssertEqual(decoded, config)
+        }
     }
 }

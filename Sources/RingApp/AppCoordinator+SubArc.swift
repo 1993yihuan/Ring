@@ -173,11 +173,11 @@ extension AppCoordinator {
     }
 
     private func activeSubArcVisibleFrame(for ringCenter: CGPoint) -> CGRect? {
-        if let activeScreenFrame {
-            return activeScreenFrame
-        }
-        let matchingScreen = NSScreen.screens.first(where: { $0.frame.contains(ringCenter) }) ?? NSScreen.main
-        return matchingScreen?.visibleFrame
+        let screenPairs = NSScreen.screens.map { (frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        return RingSubArcLayout.resolveVisibleFrame(ringCenter: ringCenter,
+                                                    activeVisibleFrame: activeScreenVisibleFrame,
+                                                    screens: screenPairs,
+                                                    fallbackVisibleFrame: NSScreen.main?.visibleFrame)
     }
 
     private func syncSubArcPanelPresentation(wasExpanded: Bool) {

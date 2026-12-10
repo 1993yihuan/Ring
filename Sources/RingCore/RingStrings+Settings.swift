@@ -18,11 +18,12 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
     case generalConfigStorageTitle
     case generalConfigStorageSubtitle
     case generalRevealInFinder
-    case generalRunModeTitle
-    case generalRunModeSubtitle
-    case generalRunModeDockBadge
+    case generalShowDockIconTitle
+    case generalShowDockIconSubtitle
+    case generalShowDockIconDisabledHint
     case generalShowMenuBarTitle
     case generalShowMenuBarSubtitle
+    case generalShowMenuBarDisabledHint
     case generalLaunchAtLoginTitle
     case generalLaunchAtLoginSubtitle
     case generalLaunchAtLoginApprovalFallback
@@ -131,8 +132,8 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "通用设置", en: "General")
         case .generalHeadingSubtitle:
             return LocalizedPair(
-                zh: "外观模式、界面语言、本地配置文件、开机自启动、菜单栏运行方式与触控反馈偏好",
-                en: "Appearance, language, local configuration, launch at login, menu bar behavior, and feedback preferences"
+                zh: "外观模式、界面语言、本地配置文件、开机自启动、图标显示方式与触控反馈偏好",
+                en: "Appearance, language, local configuration, launch at login, icon visibility, and feedback preferences"
             )
         case .generalAppearanceTitle:
             return LocalizedPair(zh: "外观模式", en: "Appearance")
@@ -152,20 +153,22 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "槽位与触发配置保存在本地 JSON 文件中，支持直接在访达中查阅或备份。", en: "Slots and trigger preferences are stored as local JSON files for easy backup.")
         case .generalRevealInFinder:
             return LocalizedPair(zh: "在访达中显示", en: "Reveal in Finder")
-        case .generalRunModeTitle:
-            return LocalizedPair(zh: "运行模式", en: "Running Mode")
-        case .generalRunModeSubtitle:
-            return LocalizedPair(zh: "Dock 栏常驻运行，菜单栏图标可按需开启或隐藏；关闭设置窗口后继续在后台待命。", en: "Stays active in the Dock with an optional menu bar icon; remains ready after closing Settings.")
-        case .generalRunModeDockBadge:
-            return LocalizedPair(zh: "Dock 常驻", en: "Dock Resident")
+        case .generalShowDockIconTitle:
+            return LocalizedPair(zh: "在 Dock 显示图标", en: "Show Dock Icon")
+        case .generalShowDockIconSubtitle:
+            return LocalizedPair(zh: "在程序坞显示 Ring 图标；关闭后将以纯菜单栏模式运行", en: "Show Ring in the Dock; turn off to run as a menu-bar-only app")
+        case .generalShowDockIconDisabledHint:
+            return LocalizedPair(zh: "菜单栏图标已关闭，需保留 Dock 图标作为设置入口", en: "Menu bar icon is hidden; keep the Dock icon to open Settings")
         case .generalShowMenuBarTitle:
             return LocalizedPair(zh: "在菜单栏显示图标", en: "Show Menu Bar Icon")
         case .generalShowMenuBarSubtitle:
-            return LocalizedPair(zh: "在顶部菜单栏显示 Ring 图标；关闭后仍可通过 Dock 图标打开设置", en: "Show Ring in the menu bar; you can always open Settings from the Dock icon")
+            return LocalizedPair(zh: "在顶部菜单栏显示 Ring 图标；左键打开设置，右键可退出", en: "Show Ring in the menu bar; click to open Settings or right-click to quit")
+        case .generalShowMenuBarDisabledHint:
+            return LocalizedPair(zh: "Dock 图标已关闭，需保留菜单栏图标作为设置入口", en: "Dock icon is hidden; keep the menu bar icon to open Settings")
         case .generalLaunchAtLoginTitle:
             return LocalizedPair(zh: "开机自启动", en: "Launch at Login")
         case .generalLaunchAtLoginSubtitle:
-            return LocalizedPair(zh: "登录 macOS 时自动在菜单栏启动 Ring", en: "Automatically launch Ring when logging in to macOS")
+            return LocalizedPair(zh: "登录 macOS 时自动启动 Ring", en: "Automatically launch Ring when logging in to macOS")
         case .generalLaunchAtLoginApprovalFallback:
             return LocalizedPair(zh: "已在系统登录项登记，请在「系统设置 → 通用 → 登录项与扩展」中允许 Ring 后才会开机自启动。", en: "Registered as a login item. Allow Ring in System Settings → General → Login Items & Extensions to start at login.")
         case .generalOpenSystemSettings:

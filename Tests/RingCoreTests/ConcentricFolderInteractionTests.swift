@@ -581,4 +581,130 @@ struct ConcentricFolderInteractionTests {
         #expect(overflowed.state == .collapsed)
         #expect(overflowed.mainSlotIndex == 2)
     }
+
+    @Test
+    func resolveVisibleFramePrefersActiveVisibleFrameAndUsesHalfOpenScreenFallback() throws {
+        let leftFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let leftVisible = CGRect(x: 0, y: 70, width: 1440, height: 805)
+        let rightFrame = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
+        let rightVisible = CGRect(x: 1440, y: 0, width: 1920, height: 1055)
+        let screens: [(frame: CGRect, visibleFrame: CGRect)] = [
+            (leftFrame, leftVisible),
+            (rightFrame, rightVisible)
+        ]
+
+        let recorded = CGRect(x: 10, y: 80, width: 1400, height: 780)
+        let preferred = RingSubArcLayout.resolveVisibleFrame(ringCenter: CGPoint(x: 200, y: 200),
+                                                             activeVisibleFrame: recorded,
+                                                             screens: screens,
+                                                             fallbackVisibleFrame: leftVisible)
+        #expect(preferred == recorded)
+
+        // Shared boundary x = 1440 belongs to right screen under half-open RingLayout.frameContains.
+        let boundaryResolved = RingSubArcLayout.resolveVisibleFrame(ringCenter: CGPoint(x: 1440, y: 500),
+                                                                     activeVisibleFrame: nil,
+                                                                     screens: screens,
+                                                                     fallbackVisibleFrame: leftVisible)
+        #expect(boundaryResolved == rightVisible)
+
+        // Outside all screens falls back to provided fallbackVisibleFrame.
+        let outsideResolved = RingSubArcLayout.resolveVisibleFrame(ringCenter: CGPoint(x: -50, y: 500),
+                                                                    activeVisibleFrame: nil,
+                                                                    screens: screens,
+                                                                    fallbackVisibleFrame: rightVisible)
+        #expect(outsideResolved == rightVisible)
+    }
+
+    @Test
+    func subArcAvoidsMenuBarDockAndMultiScreenEdgesUsingVisibleFrame() throws {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        // Top menu bar = 25pt (maxY = 875), bottom Dock = 70pt (minY = 70), left Dock = 60pt (minX = 60)
+        let visibleFrame = CGRect(x: 60, y: 70, width: 1380, height: 805)
+        let screens = [(frame: screenFrame, visibleFrame: visibleFrame)]
+        let metrics = RingMetrics(scale: RingPresentation.defaultScale)
+
+        let edgeCases: [(mouse: CGPoint, slot: Int)] = [
+            (CGPoint(x: 720, y: 890), 0), // near top menu bar -> slot 0 (12 o'clock)
+            (CGPoint(x: 720, y: 20), 4),  // near bottom Dock -> slot 4 (6 o'clock)
+            (CGPoint(x: 10, y: 450), 6)   // near left Dock -> slot 6 (9 o'clock)
+        ]
+
+        for scenario in edgeCases {
+            let main = try #require(
+                RingLayout.geometry(slotCount: 8,
+                                    mouse: scenario.mouse,
+                                    screens: [screenFrame],
+                                    visibleFrames: [visibleFrame],
+                                    metrics: metrics)
+            )
+            let ringCenter = RingPointer.ringCenter(of: main)
+            let unit = RingPresentation.unit(plateRect: main.plateRect)
+            let resolvedVisible = try #require(
+                RingSubArcLayout.resolveVisibleFrame(ringCenter: ringCenter,
+                                                     activeVisibleFrame: visibleFrame,
+                                                     screens: screens,
+                                                     fallbackVisibleFrame: nil)
+            )
+            let subArc = try #require(
+                RingSubArcLayout.computeLayout(ringCenter: ringCenter,
+                                               unit: unit,
+                                               parentSlotIndex: scenario.slot,
+                                               visibleSlotCount: 8,
+                                               itemCount: 4,
+                                               visibleFrame: resolvedVisible)
+            )
+
+            #expect(abs(subArc.clampedDeltaAngleRadians) > 0.05)
+            for item in subArc.items {
+                #expect(visibleFrame.contains(item.center))
+                let outerPoint = CGPoint(
+                    x: subArc.ringCenter.x + cos(item.angleRadians) * subArc.outerRadius,
+                    y: subArc.ringCenter.y + sin(item.angleRadians) * subArc.outerRadius
+                )
+                #expect(visibleFrame.contains(outerPoint))
+            }
+        }
+
+        // Multi-screen: right screen with top menu bar (maxY = 1055 vs frame maxY = 1080) and right Dock (maxX = 3280).
+        let rightFrame = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
+        let rightVisible = CGRect(x: 1440, y: 0, width: 1840, height: 1055)
+        let multiScreens = [
+            (frame: screenFrame, visibleFrame: visibleFrame),
+            (frame: rightFrame, visibleFrame: rightVisible)
+        ]
+        let multiMain = try #require(
+            RingLayout.geometry(slotCount: 8,
+                                mouse: CGPoint(x: 3340, y: 1070),
+                                screens: [screenFrame, rightFrame],
+                                visibleFrames: [visibleFrame, rightVisible],
+                                metrics: metrics)
+        )
+        let multiCenter = RingPointer.ringCenter(of: multiMain)
+        let multiUnit = RingPresentation.unit(plateRect: multiMain.plateRect)
+        let resolvedMultiVisible = try #require(
+            RingSubArcLayout.resolveVisibleFrame(ringCenter: multiCenter,
+                                                 activeVisibleFrame: nil,
+                                                 screens: multiScreens,
+                                                 fallbackVisibleFrame: nil)
+        )
+        #expect(resolvedMultiVisible == rightVisible)
+
+        let multiSubArc = try #require(
+            RingSubArcLayout.computeLayout(ringCenter: multiCenter,
+                                           unit: multiUnit,
+                                           parentSlotIndex: 0, // top edge against menu bar
+                                           visibleSlotCount: 8,
+                                           itemCount: 4,
+                                           visibleFrame: resolvedMultiVisible)
+        )
+        #expect(abs(multiSubArc.clampedDeltaAngleRadians) > 0.05)
+        for item in multiSubArc.items {
+            #expect(rightVisible.contains(item.center))
+            let outerPoint = CGPoint(
+                x: multiSubArc.ringCenter.x + cos(item.angleRadians) * multiSubArc.outerRadius,
+                y: multiSubArc.ringCenter.y + sin(item.angleRadians) * multiSubArc.outerRadius
+            )
+            #expect(rightVisible.contains(outerPoint))
+        }
+    }
 }

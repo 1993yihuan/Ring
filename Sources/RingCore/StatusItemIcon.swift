@@ -118,6 +118,10 @@ public enum AppLifecyclePolicy {
     public static let terminatesAfterLastWindowClosed: Bool = false
     public static let opensSettingsOnLaunch: Bool = false
 
+    public static func activationPolicy(showDockIcon: Bool) -> NSApplication.ActivationPolicy {
+        showDockIcon ? .regular : .accessory
+    }
+
     public static func shouldOpenSettingsOnReopen(hasVisibleWindows: Bool) -> Bool {
         true
     }

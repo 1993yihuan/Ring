@@ -27,24 +27,26 @@ extension AppCoordinator {
         // display, the menu entry stays on its own screen.
         monitor.forwardsPointerMoves = (mode == .holdToLaunch)
         activeScreenFrame = current.frame
+        activeScreenVisibleFrame = current.visibleFrame
         presentPanel(geometry: current.geometry, initialMouse: current.mouse)
         presentOverlay(on: current.frame)
     }
 
     /// The screen under the pointer at open time decides both where the ring is drawn and
     /// which screen may launch: another screen never starts anything.
-    private func currentGeometry() -> (frame: CGRect, geometry: RingGeometry, mouse: CGPoint)? {
+    private func currentGeometry() -> (frame: CGRect, visibleFrame: CGRect, geometry: RingGeometry, mouse: CGPoint)? {
         let screens = NSScreen.screens
         let mouse = NSEvent.mouseLocation
         let frames = screens.map(\.frame)
+        let visibleFrames = screens.map(\.visibleFrame)
         let metrics = RingMetrics(scale: session.config.ringSize.scale)
         guard let index = RingLayout.screenIndex(for: mouse, screens: frames),
               let geometry = RingLayout.geometry(slotCount: session.slots.count,
                                                  mouse: mouse,
                                                  screens: frames,
-                                                 visibleFrames: screens.map(\.visibleFrame),
+                                                 visibleFrames: visibleFrames,
                                                  metrics: metrics) else { return nil }
-        return (screens[index].frame, geometry, mouse)
+        return (frames[index], visibleFrames[index], geometry, mouse)
     }
 
     func presentPanel(geometry: RingGeometry, initialMouse: CGPoint? = nil) {
