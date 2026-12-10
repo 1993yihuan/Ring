@@ -231,16 +231,7 @@ final class UpdatePromptWindowController: NSObject, NSWindowDelegate {
                 existing.contentViewController = NSHostingController(rootView: rootView)
             }
         } else {
-            let hosting = NSHostingController(rootView: rootView)
-            let newWindow = NSWindow(contentViewController: hosting)
-            newWindow.styleMask = [.titled, .closable, .fullSizeContentView]
-            newWindow.title = "发现新版本"
-            newWindow.titlebarAppearsTransparent = true
-            newWindow.titleVisibility = .hidden
-            newWindow.backgroundColor = HTMLSpecs.windowBackgroundNS
-            newWindow.isReleasedWhenClosed = false
-            newWindow.collectionBehavior = [.moveToActiveSpace]
-            newWindow.delegate = self
+            let newWindow = makeWindow(rootView: rootView)
             window = newWindow
             win = newWindow
         }
@@ -258,6 +249,21 @@ final class UpdatePromptWindowController: NSObject, NSWindowDelegate {
 
     func dismiss() {
         closeProgrammatically()
+    }
+
+    /// Builds the update prompt window with dynamic system/app appearance inheritance (never locks `.aqua`).
+    func makeWindow(rootView: UpdatePromptView) -> NSWindow {
+        let hosting = NSHostingController(rootView: rootView)
+        let newWindow = NSWindow(contentViewController: hosting)
+        newWindow.styleMask = [.titled, .closable, .fullSizeContentView]
+        newWindow.title = "发现新版本"
+        newWindow.titlebarAppearsTransparent = true
+        newWindow.titleVisibility = .hidden
+        newWindow.backgroundColor = HTMLSpecs.windowBackgroundNS
+        newWindow.isReleasedWhenClosed = false
+        newWindow.collectionBehavior = [.moveToActiveSpace]
+        newWindow.delegate = self
+        return newWindow
     }
 
     private func closeProgrammatically() {

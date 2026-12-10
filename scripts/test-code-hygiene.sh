@@ -342,6 +342,53 @@ public protocol RingHapticFeedbackPerforming {
 EOF
 expect_refusal "RingHapticFeedbackPerforming 协议注释缺少 outer-arc 说明" "$f23/Sources" "$f23/Tests"
 
+# 25. Tests/ 直接使用 FileManager.default.temporaryDirectory -> 拒绝。
+f24="$WORK/test-system-tempdir"
+mkdir -p "$f24/Sources/RingCore" "$f24/Tests/RingAppTests"
+printf 'import Foundation\nlet dir = FileManager.default.temporaryDirectory\n' > "$f24/Tests/RingAppTests/BadTempTests.swift"
+expect_refusal "Tests 直接使用 FileManager.default.temporaryDirectory" "$f24/Sources" "$f24/Tests"
+
+# 26. Tests/ 直接使用 NSTemporaryDirectory() -> 拒绝。
+f25="$WORK/test-ns-tempdir"
+mkdir -p "$f25/Sources/RingCore" "$f25/Tests/RingCoreTests"
+printf 'import Foundation\nlet dir = NSTemporaryDirectory()\n' > "$f25/Tests/RingCoreTests/BadNSTempTests.swift"
+expect_refusal "Tests 直接使用 NSTemporaryDirectory()" "$f25/Sources" "$f25/Tests"
+
+# 27. Tests/ 仅在注释中提及 temporaryDirectory 并调用 testScratchDirectory() -> 通过。
+f26="$WORK/test-valid-scratch"
+mkdir -p "$f26/Sources/RingCore" "$f26/Tests/RingAppTests"
+cat > "$f26/Tests/RingAppTests/GoodScratchTests.swift" <<'EOF'
+import Foundation
+// Never use FileManager.default.temporaryDirectory; keep artifacts inside build/test-data.
+let dir = testScratchDirectory()
+EOF
+expect_pass "Tests 使用 testScratchDirectory() 且注释提及 temporaryDirectory" "$f26/Sources" "$f26/Tests"
+
+# 28. 非 RingMaterialTheme.swift 文件重复硬编码深色陶瓷色板 -> 拒绝。
+f27="$WORK/duplicated-dark-palette"
+mkdir -p "$f27/Sources/RingApp" "$f27/Tests/RingCoreTests"
+printf 'let top = NSColor(srgbRed: 0x2F / 255, green: 0x2E / 255, blue: 0x2C / 255, alpha: 1)\n' > "$f27/Sources/RingApp/DuplicateDarkPlateView.swift"
+expect_refusal "非主题文件重复硬编码深色陶瓷色板" "$f27/Sources" "$f27/Tests"
+
+# 29. RingPanel.swift 空位深色孔洞色（非陶瓷主色板）与 AppearanceMode+AppKit.swift 合法构造 NSAppearance -> 通过。
+f28="$WORK/valid-appearance-and-empty-well"
+mkdir -p "$f28/Sources/RingApp" "$f28/Tests/RingCoreTests"
+printf 'let emptyWellDark = NSColor(srgbRed: 0x31 / 255, green: 0x2F / 255, blue: 0x2D / 255, alpha: 1)\n' > "$f28/Sources/RingApp/RingPanel.swift"
+printf 'let light = NSAppearance(named: .aqua)\nlet dark = NSAppearance(named: .darkAqua)\n' > "$f28/Sources/RingApp/AppearanceMode+AppKit.swift"
+expect_pass "合法深色空位色与 AppearanceMode+AppKit.swift 构造 NSAppearance" "$f28/Sources" "$f28/Tests"
+
+# 30. 非 AppearanceMode+AppKit.swift 直接构造 NSAppearance(named: .aqua) -> 拒绝。
+f29="$WORK/hardcoded-nsappearance"
+mkdir -p "$f29/Sources/RingApp" "$f29/Tests/RingCoreTests"
+printf 'window.appearance = NSAppearance(named: .aqua)\n' > "$f29/Sources/RingApp/UpdatePromptView.swift"
+expect_refusal "业务视图直接调用 NSAppearance(named: .aqua)" "$f29/Sources" "$f29/Tests"
+
+# 31. 非 SettingsTheme.swift 手工复制设置页分段胶囊轨道 -> 拒绝。
+f30="$WORK/duplicated-segmented-track"
+mkdir -p "$f30/Sources/RingApp" "$f30/Tests/RingCoreTests"
+printf '.strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)\n' > "$f30/Sources/RingApp/SettingsView.swift"
+expect_refusal "设置页手工复制分段胶囊轨道（未使用 SettingsSegmentedControl）" "$f30/Sources" "$f30/Tests"
+
 rm -rf "$WORK"
 
 if [ "$failures" -eq 0 ]; then

@@ -8,9 +8,7 @@ final class SettingsRedesignTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        tempDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RingSettingsRedesignTests-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        tempDirectory = testScratchDirectory()
     }
 
     override func tearDown() {

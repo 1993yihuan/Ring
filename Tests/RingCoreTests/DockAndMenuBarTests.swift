@@ -134,8 +134,7 @@ final class DockAndMenuBarTests: XCTestCase {
         XCTAssertFalse(SlotReordering.moveSlot(in: hidden, from: 0, to: 1).showMenuBarIcon)
         XCTAssertFalse(RingPreviewSlotSwap.swap(in: hidden, source: 0, destination: 1).showMenuBarIcon)
 
-        let scratchDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ring-menubar-config-\(UUID().uuidString)", isDirectory: true)
+        let scratchDir = testScratchDirectory()
         defer { try? FileManager.default.removeItem(at: scratchDir) }
         let store = SlotStore(directory: scratchDir)
         try store.save(hidden)

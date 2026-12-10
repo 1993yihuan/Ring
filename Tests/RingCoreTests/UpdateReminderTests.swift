@@ -224,9 +224,9 @@ final class UpdateReminderTests: XCTestCase {
     }
 
     func testStoreRoundTripMissingFileAndCorruptFileTolerance() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ring-update-reminder-tests-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = testScratchDirectory()
+        let dir = root.appendingPathComponent("store", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
 
         let store = UpdateReminderStore(directory: dir)
         XCTAssertEqual(try store.load(), .empty)

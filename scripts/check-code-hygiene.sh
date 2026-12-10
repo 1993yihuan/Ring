@@ -3,8 +3,10 @@
 #   1. RingCore framework boundary: only approved core frameworks are allowed, and
 #      AppKit usage is frozen to the existing 2-file allowlist (never SwiftUI).
 #   2. Single-file line-count limit: all Swift files stay <= 800 lines.
-#   3. Shared ring material theme: warm ceramic plate palette stays exclusively in
-#      Sources/RingApp/RingMaterialTheme.swift instead of being duplicated across views.
+#   3. Shared ring material theme & appearance boundary: light warm-ceramic and dark
+#      charcoal-ceramic plate palettes stay exclusively in Sources/RingApp/RingMaterialTheme.swift,
+#      NSAppearance(named:) stays exclusively in Sources/RingApp/AppearanceMode+AppKit.swift,
+#      and segmented track borders stay in Sources/RingApp/SettingsTheme.swift (SettingsSegmentedControl).
 #   4. SlotAction <-> README.md & website/index.html doc sync: every SlotAction case
 #      in Configuration.swift must be mapped here and documented in both README and website.
 #   5. StrictConcurrency lock-in: every target in Package.swift must keep StrictConcurrency
@@ -16,6 +18,9 @@
 #   8. Haptic copy & protocol doc parity: block stale wording (`触控板轻微震动反馈`), keep
 #      SettingsRootView.swift title/Toggle/accessibilityLabel synced with README.md and mention
 #      outer-arc items, and keep RingHapticFeedbackPerforming doc aligned with slot + outer-arc.
+#   9. Project-scoped test scratch directory: Tests/ must use testScratchDirectory()
+#      (RING_TEST_DATA_DIR / build/test-data) and never FileManager.default.temporaryDirectory
+#      or NSTemporaryDirectory().
 #
 # Exits 2 on any violation.
 set -euo pipefail
@@ -147,7 +152,11 @@ if [ -d "$SOURCES_DIR/RingApp" ]; then
             base="$(basename "$file")"
             case "$kind" in
                 PALETTE)
-                    violation "Sources/RingApp/${base} 重复硬编码了圆环暖纸色板，请统一引用 RingMaterialTheme" ;;
+                    violation "Sources/RingApp/${base} 重复硬编码了圆环浅/深色陶瓷色板，请统一引用 RingMaterialTheme" ;;
+                APPEARANCE_OVERRIDE)
+                    violation "Sources/RingApp/${base} 禁止直接调用 NSAppearance(named:...)，请统一通过 AppearanceMode+AppKit.swift 映射外观模式" ;;
+                SEGMENTED_TRACK)
+                    violation "Sources/RingApp/${base} 禁止手工复制设置页分段胶囊轨道（controlTrackBorder），请统一复用 SettingsSegmentedControl" ;;
                 SCANNER)
                     violation "Sources/RingApp/${base} 禁止直接调用 QuickAppScanner(...)，请统一使用 QuickAppScanner.live(...) 以免运行中应用列表静默为空" ;;
                 LEGACY_HAPTIC)
@@ -163,13 +172,24 @@ if [ -d "$SOURCES_DIR/RingApp" ]; then
             }
             {
                 base = basename(FILENAME)
+                code = $0
+                sub(/\/\/.*$/, "", code)
                 if (base != "RingMaterialTheme.swift" && !seen_palette[FILENAME] &&
-                    $0 ~ /0xF6[[:space:]]*\/[[:space:]]*255|0xEE[[:space:]]*\/[[:space:]]*255|0xE3[[:space:]]*\/[[:space:]]*255/) {
+                    (code ~ /0xF6[[:space:]]*\/[[:space:]]*255|0xEE[[:space:]]*\/[[:space:]]*255|0xE3[[:space:]]*\/[[:space:]]*255/ ||
+                     code ~ /0x2F[[:space:]]*\/[[:space:]]*255.*0x2E[[:space:]]*\/[[:space:]]*255|0x26[[:space:]]*\/[[:space:]]*255.*0x25[[:space:]]*\/[[:space:]]*255|0x1F[[:space:]]*\/[[:space:]]*255.*0x1E[[:space:]]*\/[[:space:]]*255/)) {
                     seen_palette[FILENAME] = 1
                     print "PALETTE\t" FILENAME
                 }
-                code = $0
-                sub(/\/\/.*$/, "", code)
+                if (base != "AppearanceMode+AppKit.swift" && !seen_appearance[FILENAME] &&
+                    code ~ /(^|[^A-Za-z0-9_])NSAppearance[[:space:]]*\([[:space:]]*named[[:space:]]*:/) {
+                    seen_appearance[FILENAME] = 1
+                    print "APPEARANCE_OVERRIDE\t" FILENAME
+                }
+                if (base != "SettingsTheme.swift" && !seen_segmented[FILENAME] &&
+                    code ~ /(^|[^A-Za-z0-9_])controlTrackBorder([^A-Za-z0-9_]|$)/) {
+                    seen_segmented[FILENAME] = 1
+                    print "SEGMENTED_TRACK\t" FILENAME
+                }
                 if (base != "QuickAppScanner+Live.swift" && !seen_scanner[FILENAME] &&
                     code ~ /(^|[^A-Za-z0-9_])QuickAppScanner[[:space:]]*\(/) {
                     seen_scanner[FILENAME] = 1
@@ -322,6 +342,32 @@ check_no_nonisolated_unsafe() {
 check_no_nonisolated_unsafe "$SOURCES_DIR" "Sources"
 check_no_nonisolated_unsafe "$TESTS_DIR" "Tests"
 
+# 10. Disallow system temp directories in Tests/ (must stay in project build/test-data via testScratchDirectory()).
+if [ -d "$TESTS_DIR" ]; then
+    test_swift_files=()
+    while IFS= read -r -d '' file; do
+        test_swift_files+=("$file")
+    done < <(find "$TESTS_DIR" -type f -name '*.swift' -print0 | sort -z)
+    if [ "${#test_swift_files[@]}" -gt 0 ]; then
+        while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            rel="Tests/${file#"$TESTS_DIR"/}"
+            violation "${rel} 禁止直接使用系统临时目录（FileManager.default.temporaryDirectory / NSTemporaryDirectory），请统一调用 testScratchDirectory()"
+        done < <(awk '
+            {
+                code = $0
+                sub(/\/\/.*$/, "", code)
+                if (!seen[FILENAME] &&
+                    (code ~ /FileManager[[:space:]]*\.[[:space:]]*default[[:space:]]*\.[[:space:]]*temporaryDirectory/ ||
+                     code ~ /(^|[^A-Za-z0-9_])NSTemporaryDirectory[[:space:]]*\(/)) {
+                    seen[FILENAME] = 1
+                    print FILENAME
+                }
+            }
+        ' "${test_swift_files[@]}")
+    fi
+fi
+
 # 9. Keep haptic UI copy, README, and RingHapticFeedbackPerforming doc comment aligned.
 if [ -f "$README_PATH" ] && grep -Fq -- '触控板轻微震动反馈' "$README_PATH"; then
     violation "README.md 仍包含过时文案「触控板轻微震动反馈」，请同步当前切档触感设置名称"
@@ -442,4 +488,4 @@ if [ "$violations" -gt 0 ]; then
     exit 2
 fi
 
-echo "OK code hygiene: ${checked_files} Swift files checked (imports, line-count, theme, docs/website sync, StrictConcurrency, scanner & haptic guards clean)"
+echo "OK code hygiene: ${checked_files} Swift files checked (imports, line-count, theme/appearance/segmented, test-scratch, docs/website sync, StrictConcurrency, scanner & haptic guards clean)"

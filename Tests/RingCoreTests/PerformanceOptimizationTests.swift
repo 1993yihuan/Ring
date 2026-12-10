@@ -222,9 +222,7 @@ final class PerformanceOptimizationTests: XCTestCase {
     }
 
     func testQuickAppDiskScanCacheHitsWithinTTLAndInvalidatesOnExpiryOrMtimeChange() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ring-disk-scan-cache-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let root = testScratchDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
 
         func createDummyApp(named name: String, bundleID: String) throws {

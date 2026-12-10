@@ -18,6 +18,20 @@ private final class StubTapKeySink: TapKeySink {
     func resetSamplingBaseline() {}
 }
 
+private final class StubUpdateService: UpdateServicing {
+    let quitsAfterInstall = false
+    func fetchReleases(ifNoneMatch etag: String?,
+                       completion: @escaping @Sendable (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void) {}
+    func prepare(_ candidate: UpdateCandidate,
+                 progress: @escaping @Sendable (Double) -> Void,
+                 completion: @escaping @Sendable (Result<UpdateInstaller.Prepared, UpdateFailure>) -> Void) -> (@Sendable () -> Void)? {
+        nil
+    }
+    func install(_ prepared: UpdateInstaller.Prepared, target: URL) -> Result<Void, UpdateFailure> {
+        .success(())
+    }
+}
+
 @MainActor
 final class AppearanceThemeTests: XCTestCase {
     func testAppearanceModeMapsToExpectedNSAppearance() {
@@ -73,9 +87,7 @@ final class AppearanceThemeTests: XCTestCase {
     }
 
     func testSettingsModelPersistsAppearanceModeAndFiresOnConfigChange() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ring-appearance-test-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempDir = testScratchDirectory()
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let store = SlotStore(directory: tempDir)
@@ -97,9 +109,7 @@ final class AppearanceThemeTests: XCTestCase {
     }
 
     func testFolderIconRendersDistinctLightAndDarkBitmaps() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ring-folder-icon-test-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempDir = testScratchDirectory()
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let provider = SlotIconProvider(dataDirectory: tempDir)
@@ -116,9 +126,7 @@ final class AppearanceThemeTests: XCTestCase {
     }
 
     func testSettingsWindowDoesNotHardcodeLightAppearanceOverride() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ring-window-test-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempDir = testScratchDirectory()
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let store = SlotStore(directory: tempDir)
@@ -128,8 +136,36 @@ final class AppearanceThemeTests: XCTestCase {
             sink: StubTapKeySink()
         )
         let model = SettingsModel(config: .empty(), store: store)
-        let root = SettingsRootView(model: model, trigger: trigger, version: "0.5.3")
+        let root = SettingsRootView(model: model, trigger: trigger, version: "0.5.4")
         let window = root.makeWindow()
+        XCTAssertNil(window.appearance)
+    }
+
+    func testUpdatePromptWindowDoesNotHardcodeLightAppearanceOverride() {
+        let updateModel = UpdateModel(service: StubUpdateService())
+        let controller = UpdatePromptWindowController(
+            updateModel: updateModel,
+            onRemindLater: { _ in },
+            onSkipVersion: { _ in }
+        )
+        let candidate = UpdateCandidate(
+            version: SemanticVersion(major: 0, minor: 5, patch: 5),
+            notes: "测试更新说明",
+            asset: ReleaseAssetInfo(
+                name: "Ring-0.5.5-arm64.dmg",
+                size: 1024,
+                digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                browserDownloadURL: "https://example.invalid/Ring.dmg"
+            ),
+            digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        )
+        let rootView = UpdatePromptView(
+            update: updateModel,
+            candidate: candidate,
+            onRemindLater: {},
+            onSkipVersion: {}
+        )
+        let window = controller.makeWindow(rootView: rootView)
         XCTAssertNil(window.appearance)
     }
 

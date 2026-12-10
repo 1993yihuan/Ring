@@ -251,3 +251,53 @@ enum HTMLSpecs {
         dark: RGBA(1, 1, 1, 0.08)
     )
 }
+
+/// 设置页共享分段胶囊选择器：统一封装轨道/选中态视觉规范与无障碍标签/选中语义，避免各页面重复复制漂移。
+struct SettingsSegmentedControl<Option: Hashable>: View {
+    let options: [Option]
+    let selection: Option
+    let itemWidth: CGFloat
+    let trackWidth: CGFloat
+    let label: (Option) -> String
+    let accessibilityLabel: (Option) -> String
+    let onSelect: (Option) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                let isSelected = option == selection
+                Button(action: {
+                    onSelect(option)
+                }) {
+                    Text(label(option))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(isSelected ? .white : HTMLSpecs.textBodyMuted)
+                        .frame(width: itemWidth, height: 24)
+                        .background(
+                            Group {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 6, style: .circular)
+                                        .fill(HTMLSpecs.accentBlue)
+                                } else {
+                                    Color.clear
+                                }
+                            }
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibilityLabel(option))
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+            }
+        }
+        .padding(2)
+        .frame(width: trackWidth, height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(HTMLSpecs.controlTrackBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
+        )
+    }
+}

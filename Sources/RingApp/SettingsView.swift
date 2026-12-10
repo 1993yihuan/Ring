@@ -249,40 +249,17 @@ private struct RingMainCard: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .frame(minWidth: 68, alignment: .leading)
 
-                    HStack(spacing: 0) {
-                        ForEach(LauncherConfiguration.visibleSlotRange, id: \.self) { count in
-                            let isSelected = count == model.visibleSlotCount
-                            Button(action: {
-                                model.setVisibleSlotCount(count)
-                                sanitizeSelection()
-                            }) {
-                                Text("\(count)")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(isSelected ? .white : HTMLSpecs.textBodyMuted)
-                                    .frame(width: 28, height: 24)
-                                    .background(
-                                        Group {
-                                            if isSelected {
-                                                RoundedRectangle(cornerRadius: 6, style: .circular)
-                                                    .fill(HTMLSpecs.accentBlue)
-                                            } else {
-                                                Color.clear
-                                            }
-                                        }
-                                    )
-                            }
-                            .buttonStyle(.plain)
+                    SettingsSegmentedControl(
+                        options: Array(LauncherConfiguration.visibleSlotRange),
+                        selection: model.visibleSlotCount,
+                        itemWidth: 28,
+                        trackWidth: 174,
+                        label: { "\($0)" },
+                        accessibilityLabel: { "可见位置数 \($0)" },
+                        onSelect: { count in
+                            model.setVisibleSlotCount(count)
+                            sanitizeSelection()
                         }
-                    }
-                    .padding(2)
-                    .frame(width: 174, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(HTMLSpecs.controlTrackBackground)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
                     )
                 }
                 .padding(.trailing, 14)
@@ -389,45 +366,20 @@ private struct RingMainCard: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .frame(minWidth: 68, alignment: .leading)
 
-                    HStack(spacing: 0) {
-                        ForEach(RingSizePreset.allCases, id: \.self) { preset in
-                            let isSelected = preset == model.ringSize
-                            Button(action: {
-                                guard model.ringSize != preset else { return }
-                                model.setRingSize(preset)
-                                if model.lastError == nil {
-                                    onShowToast("圆环尺寸已设为「\(preset.displayName)」（外径 \(preset.plateDiameterPoints) pt）")
-                                }
-                            }) {
-                                Text(preset.displayName)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(isSelected ? .white : HTMLSpecs.textBodyMuted)
-                                    .frame(width: 56, height: 24)
-                                    .background(
-                                        Group {
-                                            if isSelected {
-                                                RoundedRectangle(cornerRadius: 6, style: .circular)
-                                                    .fill(HTMLSpecs.accentBlue)
-                                            } else {
-                                                Color.clear
-                                            }
-                                        }
-                                    )
+                    SettingsSegmentedControl(
+                        options: RingSizePreset.allCases,
+                        selection: model.ringSize,
+                        itemWidth: 56,
+                        trackWidth: 174,
+                        label: { $0.displayName },
+                        accessibilityLabel: { "圆环尺寸 \($0.displayName)" },
+                        onSelect: { preset in
+                            guard model.ringSize != preset else { return }
+                            model.setRingSize(preset)
+                            if model.lastError == nil {
+                                onShowToast("圆环尺寸已设为「\(preset.displayName)」（外径 \(preset.plateDiameterPoints) pt）")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("圆环尺寸 \(preset.displayName)")
-                            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                         }
-                    }
-                    .padding(2)
-                    .frame(width: 174, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(HTMLSpecs.controlTrackBackground)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
                     )
                 }
                 .padding(.trailing, 14)

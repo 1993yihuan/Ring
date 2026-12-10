@@ -201,10 +201,7 @@ struct Wave1EfficiencyTests {
 
     @Test
     func quickAppScannerReadsInfoPlistDirectlyAndFallsBackSafelyWithoutInfoPlist() throws {
-        let root = FileManager.default.temporaryDirectory
-            .resolvingSymlinksInPath()
-            .appendingPathComponent("ring-plist-scan-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let root = testScratchDirectory().resolvingSymlinksInPath()
         defer { try? FileManager.default.removeItem(at: root) }
 
         // App with standard Contents/Info.plist

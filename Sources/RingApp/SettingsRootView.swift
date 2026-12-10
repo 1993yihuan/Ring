@@ -321,41 +321,16 @@ struct GeneralSettingsPage: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
-                            HStack(spacing: 0) {
-                                ForEach(AppearanceMode.allCases, id: \.self) { mode in
-                                    let isSelected = mode == model.appearanceMode
-                                    Button(action: {
-                                        model.setAppearanceMode(mode)
-                                    }) {
-                                        Text(mode.displayName)
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundColor(isSelected ? .white : HTMLSpecs.textBodyMuted)
-                                            .frame(width: 64, height: 24)
-                                            .background(
-                                                Group {
-                                                    if isSelected {
-                                                        RoundedRectangle(cornerRadius: 6, style: .circular)
-                                                            .fill(HTMLSpecs.accentBlue)
-                                                    } else {
-                                                        Color.clear
-                                                    }
-                                                }
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("外观模式 \(mode.displayName)")
-                                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                            SettingsSegmentedControl(
+                                options: AppearanceMode.allCases,
+                                selection: model.appearanceMode,
+                                itemWidth: 64,
+                                trackWidth: 196,
+                                label: { $0.displayName },
+                                accessibilityLabel: { "外观模式 \($0.displayName)" },
+                                onSelect: { mode in
+                                    model.setAppearanceMode(mode)
                                 }
-                            }
-                            .padding(2)
-                            .frame(width: 196, height: 30)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(HTMLSpecs.controlTrackBackground)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
                             )
                         }
 
