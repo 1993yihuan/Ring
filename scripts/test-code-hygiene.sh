@@ -389,6 +389,105 @@ mkdir -p "$f30/Sources/RingApp" "$f30/Tests/RingCoreTests"
 printf '.strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)\n' > "$f30/Sources/RingApp/SettingsView.swift"
 expect_refusal "设置页手工复制分段胶囊轨道（未使用 SettingsSegmentedControl）" "$f30/Sources" "$f30/Tests"
 
+# 32. 本地化触感 key 写法：标题/Toggle/accessibilityLabel key 一致且词条表与 README 对齐 -> 通过。
+f31="$WORK/valid-localized-haptic"
+mkdir -p "$f31/Sources/RingApp" "$f31/Sources/RingCore" "$f31/Tests/RingCoreTests"
+cat > "$f31/Sources/RingCore/RingStrings+Settings.swift" <<'EOF'
+public enum RingSettingsStringKey: String {
+    case generalHapticTitle
+    case generalHapticSubtitle
+    var pair: LocalizedPair {
+        switch self {
+        case .generalHapticTitle:
+            return LocalizedPair(zh: "触控板切档触感反馈", en: "Trackpad Haptic Feedback")
+        case .generalHapticSubtitle:
+            return LocalizedPair(zh: "划过主环槽位或外弧文件夹子项时触发", en: "Detent across main-ring slots or outer-arc items")
+        }
+    }
+}
+EOF
+cat > "$f31/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+HStack(alignment: .center) {
+    VStack(alignment: .leading, spacing: 3) {
+        Text(RingLocalization.text(.generalHapticTitle))
+        Text(RingLocalization.text(.generalHapticSubtitle))
+    }
+    Toggle(isOn: Binding(get: { model.hapticFeedbackEnabled }, set: { _ in })) {
+        Text(RingLocalization.text(.generalHapticTitle))
+    }
+    .accessibilityLabel(RingLocalization.text(.generalHapticTitle))
+}
+EOF
+printf '# Ring\n- 通用设置：「触控板切档触感反馈」\n' > "$f31/README.md"
+expect_pass "本地化触感 key 与词条表/README 完整对齐" "$f31/Sources" "$f31/Tests" "$f31/README.md"
+
+# 33. 本地化触感 key 不一致（accessibilityLabel 用了另一个 key）-> 拒绝。
+f32="$WORK/mismatched-localized-haptic-key"
+mkdir -p "$f32/Sources/RingApp" "$f32/Sources/RingCore" "$f32/Tests/RingCoreTests"
+cp "$f31/Sources/RingCore/RingStrings+Settings.swift" "$f32/Sources/RingCore/RingStrings+Settings.swift"
+cat > "$f32/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+HStack(alignment: .center) {
+    VStack(alignment: .leading, spacing: 3) {
+        Text(RingLocalization.text(.generalHapticTitle))
+        Text(RingLocalization.text(.generalHapticSubtitle))
+    }
+    Toggle(isOn: Binding(get: { model.hapticFeedbackEnabled }, set: { _ in })) {
+        Text(RingLocalization.text(.generalHapticTitle))
+    }
+    .accessibilityLabel(RingLocalization.text(.generalReturnPreviousTitle))
+}
+EOF
+cp "$f31/README.md" "$f32/README.md"
+expect_refusal "本地化触感 key 与 accessibilityLabel key 不一致" "$f32/Sources" "$f32/Tests" "$f32/README.md"
+
+# 34. 本地化触感英文副标题漏提 outer-arc / outer arc -> 拒绝。
+f33="$WORK/missing-localized-en-outer-arc"
+mkdir -p "$f33/Sources/RingApp" "$f33/Sources/RingCore" "$f33/Tests/RingCoreTests"
+cat > "$f33/Sources/RingCore/RingStrings+Settings.swift" <<'EOF'
+public enum RingSettingsStringKey: String {
+    case generalHapticTitle
+    case generalHapticSubtitle
+    var pair: LocalizedPair {
+        switch self {
+        case .generalHapticTitle:
+            return LocalizedPair(zh: "触控板切档触感反馈", en: "Trackpad Haptic Feedback")
+        case .generalHapticSubtitle:
+            return LocalizedPair(zh: "划过主环槽位或外弧文件夹子项时触发", en: "Detent across main-ring slots")
+        }
+    }
+}
+EOF
+cp "$f31/Sources/RingApp/SettingsRootView.swift" "$f33/Sources/RingApp/SettingsRootView.swift"
+cp "$f31/README.md" "$f33/README.md"
+expect_refusal "本地化触感英文副标题缺少 outer-arc/outer arc" "$f33/Sources" "$f33/Tests" "$f33/README.md"
+
+# 34b. 本地化触感中文副标题漏提「外弧」-> 拒绝。
+f33b="$WORK/missing-localized-zh-outer-arc"
+mkdir -p "$f33b/Sources/RingApp" "$f33b/Sources/RingCore" "$f33b/Tests/RingCoreTests"
+cat > "$f33b/Sources/RingCore/RingStrings+Settings.swift" <<'EOF'
+public enum RingSettingsStringKey: String {
+    case generalHapticTitle
+    case generalHapticSubtitle
+    var pair: LocalizedPair {
+        switch self {
+        case .generalHapticTitle:
+            return LocalizedPair(zh: "触控板切档触感反馈", en: "Trackpad Haptic Feedback")
+        case .generalHapticSubtitle:
+            return LocalizedPair(zh: "划过主环槽位时触发", en: "Detent across main-ring slots or outer-arc items")
+        }
+    }
+}
+EOF
+cp "$f31/Sources/RingApp/SettingsRootView.swift" "$f33b/Sources/RingApp/SettingsRootView.swift"
+cp "$f31/README.md" "$f33b/README.md"
+expect_refusal "本地化触感中文副标题缺少外弧说明" "$f33b/Sources" "$f33b/Tests" "$f33b/README.md"
+
+# 35. 本地化词条表包含过时文案「触控板轻微震动反馈」-> 拒绝。
+f34="$WORK/stale-localized-haptic-copy"
+mkdir -p "$f34/Sources/RingApp" "$f34/Sources/RingCore" "$f34/Tests/RingCoreTests"
+printf 'case .oldHaptic: return LocalizedPair(zh: "触控板轻微震动反馈", en: "Haptic")\n' > "$f34/Sources/RingCore/RingStrings+Settings.swift"
+expect_refusal "RingStrings+*.swift 包含过时触感文案" "$f34/Sources" "$f34/Tests"
+
 rm -rf "$WORK"
 
 if [ "$failures" -eq 0 ]; then

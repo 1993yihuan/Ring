@@ -17,7 +17,8 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         "returnToPreviousAppEnabled",
         "showMenuBarIcon",
         "ringSize",
-        "appearanceMode"
+        "appearanceMode",
+        "appLanguage"
     ]
 
     private func makeNonDefaultConfiguration() -> LauncherConfiguration {
@@ -41,7 +42,8 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
             returnToPreviousAppEnabled: !LauncherConfiguration.defaultReturnToPreviousAppEnabled,
             showMenuBarIcon: !LauncherConfiguration.defaultShowMenuBarIcon,
             ringSize: .spacious,
-            appearanceMode: .dark
+            appearanceMode: .dark,
+            appLanguage: .en
         )
     }
 
@@ -58,6 +60,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(actual.showMenuBarIcon, expected.showMenuBarIcon, file: file, line: line)
         XCTAssertEqual(actual.ringSize, expected.ringSize, file: file, line: line)
         XCTAssertEqual(actual.appearanceMode, expected.appearanceMode, file: file, line: line)
+        XCTAssertEqual(actual.appLanguage, expected.appLanguage, file: file, line: line)
     }
 
     func testEveryConfigurationStoredPropertyIsCoveredByPreservationAudit() {
@@ -76,6 +79,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertNotEqual(config.showMenuBarIcon, LauncherConfiguration.defaultShowMenuBarIcon)
         XCTAssertNotEqual(config.ringSize, LauncherConfiguration.defaultRingSize)
         XCTAssertNotEqual(config.appearanceMode, LauncherConfiguration.defaultAppearanceMode)
+        XCTAssertNotEqual(config.appLanguage, LauncherConfiguration.defaultAppLanguage)
     }
 
     func testNormalizedPreservesAllNonDefaultPreferencesWhileClampingAndPadding() {
@@ -95,6 +99,7 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(normalized.showMenuBarIcon, raw.showMenuBarIcon)
         XCTAssertEqual(normalized.ringSize, raw.ringSize)
         XCTAssertEqual(normalized.appearanceMode, raw.appearanceMode)
+        XCTAssertEqual(normalized.appLanguage, raw.appLanguage)
     }
 
     func testSlotReorderingPreservesAllNonDefaultPreferencesAndHiddenTail() {

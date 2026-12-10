@@ -372,14 +372,32 @@ public enum UpdateReminderPolicy {
 
     /// Extracts the Chinese `## 新增与改进` section when present, falling back to a trimmed summary.
     public static func extractChineseReleaseSummary(from body: String, maxFallbackLines: Int = 8) -> String {
+        extractReleaseSummary(from: body, language: .zhHans, maxFallbackLines: maxFallbackLines)
+    }
+
+    /// Extracts the localized release-notes section (`## 新增与改进` for zh-Hans,
+    /// `## What's New & Improved` / `## What's New` for English), falling back to a trimmed summary.
+    public static func extractReleaseSummary(
+        from body: String,
+        language: ResolvedLanguage = RingLocalization.current,
+        maxFallbackLines: Int = 8
+    ) -> String {
         let normalized = body
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 
-        if let zhStart = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## 新增与改进" }) {
+        let targetHeadings: [String]
+        switch language {
+        case .zhHans:
+            targetHeadings = ["## 新增与改进"]
+        case .en:
+            targetHeadings = ["## What's New & Improved", "## What's New"]
+        }
+
+        if let start = lines.firstIndex(where: { targetHeadings.contains($0.trimmingCharacters(in: .whitespaces)) }) {
             var collected: [String] = []
-            for line in lines.dropFirst(zhStart + 1) {
+            for line in lines.dropFirst(start + 1) {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 if trimmed.hasPrefix("## ") || trimmed == "---" {
                     break
@@ -392,7 +410,7 @@ public enum UpdateReminderPolicy {
             }
         }
 
-        // Fallback for releases without the bilingual `## 新增与改进` heading.
+        // Fallback for releases without a matching localized heading.
         var fallbackLines: [String] = []
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)

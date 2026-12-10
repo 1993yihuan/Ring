@@ -93,7 +93,9 @@ public final class PreviousAppTracker {
 
     public static func centerReturnLabel(for target: RunningAppIdentity) -> String {
         let name = target.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "返回上一个应用" : "返回 \(name)"
+        return name.isEmpty
+            ? RingLocalization.text(.returnToPreviousApp)
+            : RingLocalization.format(.returnToAppNamed, name)
     }
 
     private func isOwnApp(_ identity: RunningAppIdentity) -> Bool {

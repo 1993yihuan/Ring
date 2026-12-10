@@ -39,23 +39,23 @@ public enum SlotActionDispatchError: Error, CustomStringConvertible, Equatable {
     public var description: String {
         switch self {
         case .missingApp(let path):
-            return "应用不存在或不可读：\(path)"
+            return RingLocalization.format(.dispatchAppNotFound, path)
         case .invalidURL(let urlString):
-            return "网址无效，无法打开：\(urlString)"
+            return RingLocalization.format(.dispatchInvalidURL, urlString)
         case .missingBrowser(let browserName):
-            return "指定的浏览器「\(browserName)」不存在或可能已卸载，请在设置中改用系统默认浏览器。"
+            return RingLocalization.format(.dispatchBrowserMissing, browserName)
         case .missingFile(let path):
-            return "目标文件或文件夹不存在：\(path)"
+            return RingLocalization.format(.dispatchFileNotFound, path)
         case .lockScreenFailed(let detail):
-            return "锁定屏幕失败：\(detail)"
+            return RingLocalization.format(.dispatchLockScreenFailed, detail)
         case .systemActionFailed(let kind, let detail):
-            return "\(kind.defaultDisplayName)失败：\(detail)"
+            return RingLocalization.format(.dispatchSystemActionFailed, kind.defaultDisplayName, detail)
         case .shortcutNotFound(let name):
-            return "未找到快捷指令「\(name)」，可能已被删除或重命名。"
+            return RingLocalization.format(.dispatchShortcutNotFound, name)
         case .shortcutFailed(let name, let detail):
-            return "快捷指令「\(name)」运行失败：\(detail)"
+            return RingLocalization.format(.dispatchShortcutFailed, name, detail)
         case .openFailed(let message):
-            return "执行失败：\(message)"
+            return RingLocalization.format(.dispatchOpenFailed, message)
         }
     }
 }

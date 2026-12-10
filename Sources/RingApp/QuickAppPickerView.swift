@@ -23,6 +23,7 @@ struct QuickAppPickerView: View {
     let onCancel: () -> Void
 
     @State private var selectedTab: PickerTab
+    @ObservedObject private var localization = AppLocalization.shared
 
     // Apps tab state
     @State private var searchText: String = ""
@@ -51,12 +52,14 @@ struct QuickAppPickerView: View {
     @State private var selectedFileIsDirectory: Bool = false
     @State private var fileDisplayName: String = ""
     @State private var fileBookmarkData: Data?
+    @State private var fileCustomIcon: CustomSlotIcon? = nil
     @State private var shortcutError: String?
 
     // Folder tab state
     @State private var folderID: UUID = UUID()
     @State private var folderName: String = ""
     @State private var folderItems: [FolderItem] = []
+    @State private var folderCustomIcon: CustomSlotIcon? = nil
 
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isURLFieldFocused: Bool
@@ -109,6 +112,7 @@ struct QuickAppPickerView: View {
             self._selectedFileIsDirectory = State(initialValue: file.isDirectory)
             self._fileDisplayName = State(initialValue: file.displayName)
             self._fileBookmarkData = State(initialValue: file.bookmarkData)
+            self._fileCustomIcon = State(initialValue: file.customIcon)
         case .shortcut(let ref):
             self._selectedTab = State(initialValue: .shortcut)
             self._urlDraft = State(initialValue: WebURLDraft())
@@ -124,6 +128,7 @@ struct QuickAppPickerView: View {
             self._folderID = State(initialValue: folder.id)
             self._folderName = State(initialValue: folder.name)
             self._folderItems = State(initialValue: folder.items)
+            self._folderCustomIcon = State(initialValue: folder.customIcon)
         case .app, .none:
             self._selectedTab = State(initialValue: .apps)
             self._urlDraft = State(initialValue: WebURLDraft())
@@ -166,6 +171,7 @@ struct QuickAppPickerView: View {
                                 selectedFileIsDirectory: $selectedFileIsDirectory,
                                 fileDisplayName: $fileDisplayName,
                                 fileBookmarkData: $fileBookmarkData,
+                                fileCustomIcon: $fileCustomIcon,
                                 shortcutError: $shortcutError,
                                 onRefreshShortcuts: { loadShortcutsIfNeeded(force: true) },
                                 onSelectAction: { action in
@@ -188,6 +194,7 @@ struct QuickAppPickerView: View {
                                     folderID: $folderID,
                                     folderName: $folderName,
                                     folderItems: $folderItems,
+                                    folderCustomIcon: $folderCustomIcon,
                                     onSave: { folder in
                                         removeMonitor()
                                         onSelectAction(.folder(folder))
@@ -287,7 +294,7 @@ struct QuickAppPickerView: View {
                     )
             }
             .buttonStyle(.plain)
-            .help("按 ESC 键取消")
+            .help(RingLocalization.text(.commonEscHelp))
         }
         .padding(.horizontal, 16)
         .frame(height: 48)
@@ -317,9 +324,9 @@ struct QuickAppPickerView: View {
                 .foregroundStyle(HTMLSpecs.textTertiary)
 
             TextField(
-                "搜索要分配的 Mac 应用...",
+                RingLocalization.text(.appSearchPlaceholder),
                 text: $searchText,
-                prompt: Text("搜索要分配的 Mac 应用...").foregroundColor(HTMLSpecs.textTertiary)
+                prompt: Text(RingLocalization.text(.appSearchPlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
             )
                 .textFieldStyle(.plain)
                 .foregroundColor(HTMLSpecs.textColor)
@@ -349,7 +356,7 @@ struct QuickAppPickerView: View {
             if isLoadingApps && allCandidates.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("正在扫描已安装与运行中的应用…")
+                    Text(RingLocalization.text(.appScanning))
                         .font(.system(size: 12))
                         .foregroundStyle(HTMLSpecs.textTertiary)
                 }
@@ -361,10 +368,10 @@ struct QuickAppPickerView: View {
                         Image(systemName: "questionmark.app.dashed")
                             .font(.system(size: 28))
                             .foregroundStyle(HTMLSpecs.textQuaternary)
-                        Text(searchText.isEmpty ? "未找到可用应用" : "未找到匹配“\(searchText)”的应用")
+                        Text(searchText.isEmpty ? RingLocalization.text(.appEmptyNone) : RingLocalization.format(.appEmptyNoMatch, searchText))
                             .font(.system(size: 12.5))
                             .foregroundStyle(HTMLSpecs.textTertiary)
-                        Button("使用访达浏览自选 .app…") {
+                        Button(RingLocalization.text(.appBrowseInFinder)) {
                             removeMonitor()
                             onBrowseCustomApp()
                         }
@@ -417,18 +424,18 @@ struct QuickAppPickerView: View {
 
     private var appsFooter: some View {
         HStack(spacing: 8) {
-            Text("↑↓←→ 导航，Return 选定")
+            Text(RingLocalization.text(.appKeyboardHint))
                 .font(.system(size: 11))
                 .foregroundStyle(HTMLSpecs.textTertiary)
             Spacer()
-            Button("自选 .app…") {
+            Button(RingLocalization.text(.appCustomAppButton)) {
                 removeMonitor()
                 onBrowseCustomApp()
             }
             .font(.system(size: 11.5, weight: .medium))
             .buttonStyle(.plain)
             .foregroundStyle(HTMLSpecs.accentBlue)
-            .help("从访达选择任意 .app 文件")
+            .help(RingLocalization.text(.appCustomAppHelp))
         }
         .padding(.horizontal, Self.footerHorizontalPadding)
         .frame(height: Self.footerHeight)
@@ -456,13 +463,13 @@ struct QuickAppPickerView: View {
 
             HStack(spacing: 10) {
                 Spacer()
-                Button("取消") {
+                Button(RingLocalization.text(.commonCancel)) {
                     closePicker()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
 
-                Button("保存") {
+                Button(RingLocalization.text(.commonSave)) {
                     saveWebURL()
                 }
                 .buttonStyle(.borderedProminent)

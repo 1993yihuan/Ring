@@ -14,7 +14,10 @@ struct WebURLFormView: View {
     var isURLFieldFocused: FocusState<Bool>.Binding
     var compact: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var localization = AppLocalization.shared
     @State private var loadedFaviconFileName: String?
+    @State private var isCustomIconExpanded: Bool = false
 
     private var urlForm: WebURLFormState {
         draft.form
@@ -34,13 +37,13 @@ struct WebURLFormView: View {
 
     private var selectedBrowserDisplayTitle: String {
         guard let browser = selectedBrowserReference else {
-            return "系统默认浏览器"
+            return RingLocalization.text(.webDefaultBrowser)
         }
         let exists = FileManager.default.fileExists(atPath: browser.path)
-        return exists ? browser.displayName : "\(browser.displayName)（未找到）"
+        return exists ? browser.displayName : RingLocalization.format(.webBrowserMissing, browser.displayName)
     }
 
-    private var currentPreviewWebIcon: NSImage {
+    private var defaultPreviewWebIcon: NSImage {
         let normalized = urlForm.resolvedNormalizedURL
         let ownsCachedIcon = (normalized != nil && urlForm.cachedIconOwnerURL == normalized)
         if ownsCachedIcon, let previewFavicon {
@@ -52,7 +55,20 @@ struct WebURLFormView: View {
                                   displayName: urlForm.effectiveDisplayName,
                                   preferredBrowser: selectedBrowserReference,
                                   cachedIconFileName: ownsCachedIcon ? urlForm.cachedIconFileName : nil)
-        return iconProvider.icon(forWebURL: ref, size: CGSize(width: iconSide, height: iconSide))
+        return iconProvider.icon(forWebURL: ref,
+                                 size: CGSize(width: iconSide, height: iconSide),
+                                 isDark: colorScheme == .dark)
+    }
+
+    private var currentPreviewWebIcon: NSImage {
+        let iconSide: CGFloat = compact ? 40 : 48
+        if let customIcon = urlForm.customIcon,
+           let rendered = iconProvider.customIconImage(customIcon,
+                                                       size: CGSize(width: iconSide, height: iconSide),
+                                                       isDark: colorScheme == .dark) {
+            return rendered
+        }
+        return defaultPreviewWebIcon
     }
 
     private var canFetchWebMetadata: Bool {
@@ -63,12 +79,12 @@ struct WebURLFormView: View {
         VStack(alignment: .leading, spacing: compact ? 12 : 16) {
             // 1. URL Input
             VStack(alignment: .leading, spacing: 6) {
-                Text("网址或应用链接")
+                Text(RingLocalization.text(.webURLFieldTitle))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
                 TextField(
-                    "例如 github.com 或 obsidian://open",
+                    RingLocalization.text(.webURLPlaceholder),
                     text: Binding(
                         get: { draft.form.urlInput },
                         set: { newValue in
@@ -82,7 +98,7 @@ struct WebURLFormView: View {
                             }
                         }
                     ),
-                    prompt: Text("例如 github.com 或 obsidian://open").foregroundColor(HTMLSpecs.textTertiary)
+                    prompt: Text(RingLocalization.text(.webURLPlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -112,7 +128,7 @@ struct WebURLFormView: View {
 
             // 2. Icon Preview + Display Name
             VStack(alignment: .leading, spacing: 6) {
-                Text("图标与显示名称")
+                Text(RingLocalization.text(.webIconAndNameTitle))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
@@ -130,14 +146,14 @@ struct WebURLFormView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         TextField(
-                            "显示名称（默认使用网页标题或域名）",
+                            RingLocalization.text(.webNamePlaceholder),
                             text: Binding(
                                 get: { draft.form.displayName },
                                 set: { newValue in
                                     draft.form.updateDisplayName(newValue)
                                 }
                             ),
-                            prompt: Text("显示名称（默认使用网页标题或域名）").foregroundColor(HTMLSpecs.textTertiary)
+                            prompt: Text(RingLocalization.text(.webNamePlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
                         )
                         .textFieldStyle(.plain)
                         .font(.system(size: 13))
@@ -153,7 +169,7 @@ struct WebURLFormView: View {
                                 .strokeBorder(HTMLSpecs.popoverBorder, lineWidth: 1)
                         )
 
-                        HStack(spacing: 6) {
+                        HStack(spacing: 10) {
                             Button {
                                 triggerMetadataFetchIfNeeded(force: true)
                             } label: {
@@ -165,7 +181,7 @@ struct WebURLFormView: View {
                                         Image(systemName: "arrow.clockwise")
                                             .font(.system(size: 10.5))
                                     }
-                                    Text(urlForm.isFetchingMetadata ? "正在获取…" : "重新获取图标")
+                                    Text(urlForm.isFetchingMetadata ? RingLocalization.text(.webFetching) : RingLocalization.text(.webRefetchIcon))
                                         .font(.system(size: 11.5, weight: .medium))
                                 }
                             }
@@ -173,15 +189,50 @@ struct WebURLFormView: View {
                             .foregroundStyle(canFetchWebMetadata ? HTMLSpecs.accentBlue : HTMLSpecs.textQuaternary)
                             .disabled(!canFetchWebMetadata || urlForm.isFetchingMetadata)
 
+                            Button {
+                                isCustomIconExpanded.toggle()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: isCustomIconExpanded ? "chevron.up" : "paintbrush")
+                                        .font(.system(size: 10.5))
+                                    Text(isCustomIconExpanded ? RingLocalization.text(.webCollapseIcon) : RingLocalization.text(.webCustomIcon))
+                                        .font(.system(size: 11.5, weight: .medium))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(HTMLSpecs.accentBlue)
+
+                            if urlForm.customIcon != nil {
+                                Button(RingLocalization.text(.webRestoreDefault)) {
+                                    draft.form.customIcon = nil
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(HTMLSpecs.textSecondary)
+                            }
+
                             Spacer()
                         }
                     }
+                }
+
+                if isCustomIconExpanded {
+                    CustomIconPickerView(
+                        customIcon: Binding(
+                            get: { draft.form.customIcon },
+                            set: { draft.form.customIcon = $0 }
+                        ),
+                        defaultPreviewImage: defaultPreviewWebIcon,
+                        iconProvider: iconProvider,
+                        compact: compact,
+                        onDone: { isCustomIconExpanded = false }
+                    )
                 }
             }
 
             // 3. Preferred Browser
             VStack(alignment: .leading, spacing: 6) {
-                Text("打开方式")
+                Text(RingLocalization.text(.webOpenWithTitle))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(HTMLSpecs.textPrimaryMuted)
 
@@ -190,9 +241,9 @@ struct WebURLFormView: View {
                         draft.selectedBrowserPath = ""
                     } label: {
                         if draft.selectedBrowserPath.isEmpty {
-                            Label("系统默认浏览器", systemImage: "checkmark")
+                            Label(RingLocalization.text(.webDefaultBrowser), systemImage: "checkmark")
                         } else {
-                            Text("系统默认浏览器")
+                            Text(RingLocalization.text(.webDefaultBrowser))
                         }
                     }
                     if !availableBrowserOptions.isEmpty {
@@ -200,7 +251,7 @@ struct WebURLFormView: View {
                     }
                     ForEach(availableBrowserOptions, id: \.path) { browser in
                         let exists = FileManager.default.fileExists(atPath: browser.path)
-                        let title = exists ? browser.displayName : "\(browser.displayName)（未找到）"
+                        let title = exists ? browser.displayName : RingLocalization.format(.webBrowserMissing, browser.displayName)
                         Button {
                             draft.selectedBrowserPath = browser.path
                         } label: {
@@ -268,20 +319,20 @@ struct WebURLFormView: View {
     private var urlValidationCaption: some View {
         let trimmed = urlForm.urlInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            Text("支持裸域名自动补全（如 github.com）、https:// 及自定义应用链接")
+            Text(RingLocalization.text(.webFormatHelp))
                 .font(.system(size: 11))
                 .foregroundStyle(HTMLSpecs.textTertiary)
         } else {
             switch urlValidation {
             case .valid(let normalized, let isWebPage):
                 if isWebPage && normalized != trimmed {
-                    Text("将保存为：\(normalized)")
+                    Text(RingLocalization.format(.webNormalizedPreview, normalized))
                         .font(.system(size: 11))
                         .foregroundStyle(HTMLSpecs.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 } else {
-                    Text(isWebPage ? "网页地址格式有效" : "应用链接格式有效")
+                    Text(isWebPage ? RingLocalization.text(.webValidPageURL) : RingLocalization.text(.webValidAppLink))
                         .font(.system(size: 11))
                         .foregroundStyle(HTMLSpecs.successText)
                 }

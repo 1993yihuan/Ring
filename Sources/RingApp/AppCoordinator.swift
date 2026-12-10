@@ -143,9 +143,18 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         } catch {
             NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
         }
+        AppLocalization.shared.onResolvedLanguageChange = { [weak self] _ in
+            self?.refreshLocalizedAppKitSurface()
+        }
+        AppLocalization.shared.apply(appLanguage: session.config.appLanguage)
+        refreshLocalizedAppKitSurface()
         applyAppearanceMode(session.config.appearanceMode)
         self.iconProvider?.prewarm(slots: session.slots, isDark: effectiveRingIsDark)
         WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
+            dataDirectory: dataDirectory,
+            configuration: session.config
+        )
+        CustomIconImageStore.pruneOrphanedCustomIconsInBackground(
             dataDirectory: dataDirectory,
             configuration: session.config
         )
@@ -467,6 +476,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         if previousConfig.appearanceMode != session.config.appearanceMode {
             applyAppearanceMode(session.config.appearanceMode)
         }
+        if previousConfig.appLanguage != session.config.appLanguage {
+            AppLocalization.shared.apply(appLanguage: session.config.appLanguage)
+        }
         let cachePlan = SlotIconCacheChangePolicy.plan(previous: previousConfig, next: session.config)
         if cachePlan.shouldInvalidateAll { iconProvider?.invalidateCache() }
         if cachePlan.needsPrewarm {
@@ -474,6 +486,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
         if previousConfig.slots != session.config.slots, let dataDirectory {
             WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
+                dataDirectory: dataDirectory,
+                configuration: session.config
+            )
+            CustomIconImageStore.pruneOrphanedCustomIconsInBackground(
                 dataDirectory: dataDirectory,
                 configuration: session.config
             )
@@ -502,6 +518,18 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         if app.appearance?.name != target?.name {
             app.appearance = target
         }
+    }
+
+    func refreshLocalizedAppKitSurface() {
+        NSApp?.mainMenu = AppMainMenu.makeMainMenu(
+            settingsTarget: self,
+            settingsAction: #selector(openSettings),
+            quitTarget: self,
+            quitAction: #selector(quit)
+        )
+        settingsController.updateLocalizedTitle()
+        updateCoordinator?.updatePromptWindowTitle()
+        refreshMonitorStatus()
     }
 
     @objc func quit() {

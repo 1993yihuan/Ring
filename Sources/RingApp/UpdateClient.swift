@@ -26,7 +26,7 @@ final class UpdateClient: Sendable {
             case .success(.modified(let releases, _)):
                 completion(.success(releases))
             case .success(.notModified):
-                completion(.failure(.downloadFailed("GitHub 未返回版本列表")))
+                completion(.failure(.downloadFailed(RingLocalization.text(.updateNoReleasesReturned))))
             }
         }
     }
@@ -54,30 +54,30 @@ final class UpdateClient: Sendable {
                     return
                 }
                 if !(200...299).contains(http.statusCode) {
-                    completion(.failure(.downloadFailed("GitHub 返回 HTTP \(http.statusCode)")))
+                    completion(.failure(.downloadFailed(RingLocalization.format(.updateClientHTTPError, http.statusCode))))
                     return
                 }
                 guard let data else {
-                    completion(.failure(.downloadFailed("没有收到数据")))
+                    completion(.failure(.downloadFailed(RingLocalization.text(.updateClientNoData))))
                     return
                 }
                 do {
                     let releases = try JSONDecoder().decode([ReleaseInfo].self, from: data)
                     completion(.success(.modified(releases: releases, etag: responseETag)))
                 } catch {
-                    completion(.failure(.downloadFailed("Release 数据无法解析：\(error.localizedDescription)")))
+                    completion(.failure(.downloadFailed(RingLocalization.format(.updateClientDecodeFailed, error.localizedDescription))))
                 }
                 return
             }
             guard let data else {
-                completion(.failure(.downloadFailed("没有收到数据")))
+                completion(.failure(.downloadFailed(RingLocalization.text(.updateClientNoData))))
                 return
             }
             do {
                 let releases = try JSONDecoder().decode([ReleaseInfo].self, from: data)
                 completion(.success(.modified(releases: releases, etag: nil)))
             } catch {
-                completion(.failure(.downloadFailed("Release 数据无法解析：\(error.localizedDescription)")))
+                completion(.failure(.downloadFailed(RingLocalization.format(.updateClientDecodeFailed, error.localizedDescription))))
             }
         }.resume()
     }
@@ -103,7 +103,7 @@ final class UpdateClient: Sendable {
                   progress: @escaping @Sendable (Double) -> Void,
                   completion: @escaping @Sendable (Result<URL, UpdateFailure>) -> Void) -> Download? {
         guard let url = candidate.asset.downloadURL else {
-            completion(.failure(.downloadFailed("下载地址无效")))
+            completion(.failure(.downloadFailed(RingLocalization.text(.updateClientInvalidURL))))
             return nil
         }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -179,7 +179,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
             try FileManager.default.moveItem(at: location, to: destination)
             let actual = try UpdateClient.sha256(of: destination)
             guard let expected = UpdatePolicy.expectedDigestHex(expectedDigest) else {
-                finish(.failure(.downloadFailed("发布摘要无法识别")))
+                finish(.failure(.downloadFailed(RingLocalization.text(.updateClientInvalidDigest))))
                 return
             }
             guard actual == expected else {
@@ -197,6 +197,6 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error else { return }
         let cancelled = (error as? URLError)?.code == .cancelled
-        finish(.failure(.downloadFailed(cancelled ? "已取消" : error.localizedDescription)))
+        finish(.failure(.downloadFailed(cancelled ? RingLocalization.text(.updateClientCancelled) : error.localizedDescription)))
     }
 }

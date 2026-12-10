@@ -11,10 +11,10 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .ring: return "环形设置"
-        case .triggers: return "触发与手势"
-        case .general: return "通用设置"
-        case .about: return "关于"
+        case .ring: return RingLocalization.text(.sectionRing)
+        case .triggers: return RingLocalization.text(.sectionTriggers)
+        case .general: return RingLocalization.text(.sectionGeneral)
+        case .about: return RingLocalization.text(.sectionAbout)
         }
     }
 

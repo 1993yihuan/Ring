@@ -104,9 +104,9 @@ public enum UpdateTargetCheck {
         case .sameBundle:
             return nil
         case .replacedSinceLaunch:
-            return .targetChanged("它在这次启动后被替换或重建过，不是正在运行的这一份。请退出 Ring，重新打开后再更新。")
+            return .targetChanged(RingLocalization.text(.updateTargetReplacedOnDisk))
         case .unreadable:
-            return .targetChanged("读不到磁盘上的 Ring.app，无法确认要替换的是同一份。请退出 Ring，重新打开后再更新。")
+            return .targetChanged(RingLocalization.text(.updateTargetUnreadableOnDisk))
         }
     }
 }

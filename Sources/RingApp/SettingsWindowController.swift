@@ -56,11 +56,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         if window == nil {
             guard let store = storeProvider() else {
-                onMissingDependency("配置目录未就绪，无法打开设置。请重启 Ring。")
+                onMissingDependency(RingLocalization.text(.settingsMissingConfigDir))
                 return
             }
             guard let trigger = triggerProvider() else {
-                onMissingDependency("触发设置未就绪，无法打开设置。请重启 Ring。")
+                onMissingDependency(RingLocalization.text(.settingsMissingTrigger))
                 return
             }
             let createdModel = SettingsModel(
@@ -100,6 +100,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             window?.deminiaturize(nil)
         }
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func updateLocalizedTitle() {
+        window?.title = RingLocalization.text(.settingsWindowTitle)
     }
 
     func invalidate() {

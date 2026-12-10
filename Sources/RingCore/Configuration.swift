@@ -20,15 +20,18 @@ public struct WebURLReference: Codable, Sendable, Equatable {
     public var displayName: String
     public var preferredBrowser: AppReference?
     public var cachedIconFileName: String?
+    public var customIcon: CustomSlotIcon?
 
     public init(urlString: String,
                 displayName: String,
                 preferredBrowser: AppReference? = nil,
-                cachedIconFileName: String? = nil) {
+                cachedIconFileName: String? = nil,
+                customIcon: CustomSlotIcon? = nil) {
         self.urlString = urlString
         self.displayName = displayName
         self.preferredBrowser = preferredBrowser
         self.cachedIconFileName = cachedIconFileName
+        self.customIcon = customIcon
     }
 }
 
@@ -37,15 +40,18 @@ public struct FileReference: Codable, Sendable, Equatable {
     public var displayName: String
     public var isDirectory: Bool
     public var bookmarkData: Data?
+    public var customIcon: CustomSlotIcon?
 
     public init(path: String,
                 displayName: String,
                 isDirectory: Bool,
-                bookmarkData: Data? = nil) {
+                bookmarkData: Data? = nil,
+                customIcon: CustomSlotIcon? = nil) {
         self.path = path
         self.displayName = displayName
         self.isDirectory = isDirectory
         self.bookmarkData = bookmarkData
+        self.customIcon = customIcon
     }
 }
 
@@ -92,34 +98,34 @@ public enum SystemActionKind: String, Codable, Sendable, Equatable, CaseIterable
     public var defaultDisplayName: String {
         switch self {
         case .lockScreen:
-            return "锁定屏幕"
+            return RingLocalization.text(.systemActionLockScreen)
         case .screenshotArea:
-            return "区域截图"
+            return RingLocalization.text(.systemActionScreenshot)
         case .toggleAppearance:
-            return "切换深浅色"
+            return RingLocalization.text(.systemActionToggleAppearance)
         case .toggleMute:
-            return "静音切换"
+            return RingLocalization.text(.systemActionToggleMute)
         case .displaySleep:
-            return "关闭显示器"
+            return RingLocalization.text(.systemActionSleepDisplay)
         case .sleep:
-            return "系统休眠"
+            return RingLocalization.text(.systemActionSleepSystem)
         }
     }
 
     public var subtitle: String {
         switch self {
         case .lockScreen:
-            return "松手即锁屏，无需辅助功能或输入监控权限"
+            return RingLocalization.text(.systemActionLockScreenDetail)
         case .screenshotArea:
-            return "框选区域截图到剪贴板，Esc 可取消"
+            return RingLocalization.text(.systemActionScreenshotDetail)
         case .toggleAppearance:
-            return "在浅色与深色外观间快速切换，无需授权"
+            return RingLocalization.text(.systemActionToggleAppearanceDetail)
         case .toggleMute:
-            return "切换系统默认输出静音状态"
+            return RingLocalization.text(.systemActionToggleMuteDetail)
         case .displaySleep:
-            return "立即熄屏待机，唤醒后可恢复"
+            return RingLocalization.text(.systemActionSleepDisplayDetail)
         case .sleep:
-            return "让 Mac 立即进入系统睡眠"
+            return RingLocalization.text(.systemActionSleepSystemDetail)
         }
     }
 
@@ -263,11 +269,13 @@ public struct SlotFolder: Codable, Sendable, Equatable, Identifiable {
     public var id: UUID
     public var name: String
     public var items: [FolderItem]
+    public var customIcon: CustomSlotIcon?
 
-    public init(id: UUID = UUID(), name: String, items: [FolderItem] = []) {
+    public init(id: UUID = UUID(), name: String, items: [FolderItem] = [], customIcon: CustomSlotIcon? = nil) {
         self.id = id
         self.name = name
         self.items = items
+        self.customIcon = customIcon
     }
 
     public var trimmedName: String {
@@ -275,7 +283,7 @@ public struct SlotFolder: Codable, Sendable, Equatable, Identifiable {
     }
 
     public var displayName: String {
-        trimmedName.isEmpty ? "文件夹" : trimmedName
+        trimmedName.isEmpty ? RingLocalization.text(.folderFallbackName) : trimmedName
     }
 }
 
@@ -459,19 +467,28 @@ public enum ConfigurationError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .unsupportedSchema(let version):
-            return "配置版本 \(version) 不受支持"
+            return RingLocalization.format(.configUnsupportedSchema, version)
         case .tooManySlots(let count):
-            return "槽位数量 \(count) 超过上限 \(LauncherConfiguration.slotCapacity)"
+            return RingLocalization.format(.configTooManySlots, count, LauncherConfiguration.slotCapacity)
         case .invalidVisibleSlotCount(let count):
-            return "可见位置数 \(count) 超出 \(LauncherConfiguration.visibleSlotRange.lowerBound)…\(LauncherConfiguration.visibleSlotRange.upperBound)"
+            return RingLocalization.format(
+                .configInvalidVisibleCount,
+                count,
+                LauncherConfiguration.visibleSlotRange.lowerBound,
+                LauncherConfiguration.visibleSlotRange.upperBound
+            )
         case .duplicateSlotID(let id):
-            return "槽位 ID 重复：\(id.uuidString)"
+            return RingLocalization.format(.configDuplicateSlotID, id.uuidString)
         case .invalidReference(let reason):
-            return "槽位动作无效：\(reason)"
+            return RingLocalization.format(.configInvalidReference, reason)
         case .invalidEntranceDuration(let milliseconds):
-            return "圆环展开时长 \(milliseconds) 毫秒超出 0…\(LauncherConfiguration.entranceDurationRange.upperBound)"
+            return RingLocalization.format(
+                .configInvalidEntranceDuration,
+                milliseconds,
+                LauncherConfiguration.entranceDurationRange.upperBound
+            )
         case .decoding(let reason):
-            return "配置无法解析：\(reason)"
+            return RingLocalization.format(.configDecodingError, reason)
         }
     }
 }
@@ -494,6 +511,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public static let defaultShowMenuBarIcon = true
     public static let defaultRingSize = RingSizePreset.standard
     public static let defaultAppearanceMode = AppearanceMode.system
+    public static let defaultAppLanguage = AppLanguage.system
 
     public var version: Int
     public var slots: [Slot]
@@ -515,6 +533,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public var ringSize: RingSizePreset
     /// Appearance mode applied across settings windows, dialogs, and the launcher ring.
     public var appearanceMode: AppearanceMode
+    /// UI language preference applied across settings windows, menus, and launcher copy.
+    public var appLanguage: AppLanguage
 
     public init(version: Int = LauncherConfiguration.schemaVersion,
                 slots: [Slot],
@@ -525,7 +545,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                 returnToPreviousAppEnabled: Bool = LauncherConfiguration.defaultReturnToPreviousAppEnabled,
                 showMenuBarIcon: Bool = LauncherConfiguration.defaultShowMenuBarIcon,
                 ringSize: RingSizePreset = LauncherConfiguration.defaultRingSize,
-                appearanceMode: AppearanceMode = LauncherConfiguration.defaultAppearanceMode) {
+                appearanceMode: AppearanceMode = LauncherConfiguration.defaultAppearanceMode,
+                appLanguage: AppLanguage = LauncherConfiguration.defaultAppLanguage) {
         self.version = version
         self.slots = slots
         self.visibleSlotCount = visibleSlotCount
@@ -536,6 +557,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         self.showMenuBarIcon = showMenuBarIcon
         self.ringSize = ringSize
         self.appearanceMode = appearanceMode
+        self.appLanguage = appLanguage
     }
 
     public static func empty(capacity: Int = LauncherConfiguration.slotCapacity,
@@ -548,7 +570,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                               returnToPreviousAppEnabled: LauncherConfiguration.defaultReturnToPreviousAppEnabled,
                               showMenuBarIcon: LauncherConfiguration.defaultShowMenuBarIcon,
                               ringSize: LauncherConfiguration.defaultRingSize,
-                              appearanceMode: LauncherConfiguration.defaultAppearanceMode)
+                              appearanceMode: LauncherConfiguration.defaultAppearanceMode,
+                              appLanguage: LauncherConfiguration.defaultAppLanguage)
     }
 
     /// The milliseconds a user's text really means, or nil when it is not a whole number
@@ -612,10 +635,15 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                 try Self.validateLeafAction(leaf)
             } else if case .folder(let folder) = action {
                 if folder.trimmedName.isEmpty {
-                    throw ConfigurationError.invalidReference("文件夹名称为空")
+                    throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyFolderName))
+                }
+                if let customIcon = folder.customIcon {
+                    try CustomSlotIcon.validate(customIcon)
                 }
                 if folder.items.count > SlotFolder.maxItemCount {
-                    throw ConfigurationError.invalidReference("文件夹项目数量不能超过 \(SlotFolder.maxItemCount) 项")
+                    throw ConfigurationError.invalidReference(
+                        RingLocalization.format(.configFolderTooManyItems, SlotFolder.maxItemCount)
+                    )
                 }
                 var seenItemIDs = Set<UUID>()
                 for item in folder.items {
@@ -631,32 +659,38 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     private static func validateLeafAction(_ action: LeafSlotAction) throws {
         switch action {
         case .app(let app):
-            if app.path.isEmpty { throw ConfigurationError.invalidReference("路径为空") }
-            if app.displayName.isEmpty { throw ConfigurationError.invalidReference("名称为空") }
+            if app.path.isEmpty { throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyAppPath)) }
+            if app.displayName.isEmpty { throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyAppName)) }
         case .webURL(let web):
             if web.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw ConfigurationError.invalidReference("网址名称为空")
+                throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyWebName))
             }
             if case .invalid(let reason) = WebURLValidator.validate(web.urlString) {
                 throw ConfigurationError.invalidReference(reason)
             }
             if let browser = web.preferredBrowser,
                browser.path.isEmpty || browser.displayName.isEmpty {
-                throw ConfigurationError.invalidReference("指定浏览器无效")
+                throw ConfigurationError.invalidReference(RingLocalization.text(.configInvalidBrowser))
+            }
+            if let customIcon = web.customIcon {
+                try CustomSlotIcon.validate(customIcon)
             }
         case .file(let file):
-            if file.path.isEmpty { throw ConfigurationError.invalidReference("文件路径为空") }
+            if file.path.isEmpty { throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyFilePath)) }
             if file.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw ConfigurationError.invalidReference("文件名称为空")
+                throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyFileName))
+            }
+            if let customIcon = file.customIcon {
+                try CustomSlotIcon.validate(customIcon)
             }
         case .systemAction:
             break
         case .shortcut(let shortcut):
             if shortcut.shortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw ConfigurationError.invalidReference("快捷指令名称为空")
+                throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyShortcutName))
             }
             if shortcut.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw ConfigurationError.invalidReference("快捷指令显示名称为空")
+                throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyShortcutDisplayName))
             }
         }
     }
@@ -672,6 +706,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         case showMenuBarIcon
         case ringSize
         case appearanceMode
+        case appLanguage
     }
 
     public init(from decoder: Decoder) throws {
@@ -696,6 +731,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
             ?? LauncherConfiguration.defaultRingSize
         appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)
             ?? LauncherConfiguration.defaultAppearanceMode
+        appLanguage = try container.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)
+            ?? LauncherConfiguration.defaultAppLanguage
     }
 
     public func encoded() throws -> Data {

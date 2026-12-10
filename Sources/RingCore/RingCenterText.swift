@@ -78,7 +78,7 @@ public enum RingCenter {
             case .none:
                 return RingCenterText(title: nil, action: nil)
             case .emptySlot:
-                return RingCenterText(title: "空位", action: nil)
+                return RingCenterText(title: RingLocalization.text(.centerEmptyTitle), action: nil)
             case .slot(let name):
                 return RingCenterText(title: name, action: nil)
             }
@@ -95,7 +95,10 @@ public enum RingCenter {
         case .none:
             return RingCenterText(title: nil, action: nil)
         case .emptySlot:
-            return RingCenterText(title: "空位", action: "点击取消")
+            return RingCenterText(
+                title: RingLocalization.text(.centerEmptyTitle),
+                action: RingLocalization.text(.centerEmptyAction)
+            )
         case .slot(let name):
             return RingCenterText(title: name, action: nil)
         }
@@ -109,8 +112,10 @@ public enum RingCenter {
             return RingCenterText(title: nil, action: nil)
         }
         let resolvedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = resolvedName.isEmpty ? "文件夹" : resolvedName
-        let subtitle = itemCount > 0 ? "\(itemCount) 项 · 向外滑选" : "空文件夹"
+        let title = resolvedName.isEmpty ? RingLocalization.text(.folderFallbackName) : resolvedName
+        let subtitle = itemCount > 0
+            ? RingLocalization.format(.centerFolderSubtitle, itemCount)
+            : RingLocalization.text(.centerEmptyFolder)
         return RingCenterText(title: title, action: subtitle)
     }
 
@@ -127,7 +132,9 @@ public enum RingCenter {
         guard !resolved.isEmpty else {
             return RingCenterText(title: nil, action: nil)
         }
-        let actionCopy = mode == .holdToLaunch ? "松手启动" : "点击启动"
+        let actionCopy = mode == .holdToLaunch
+            ? RingLocalization.text(.centerHoldToLaunch)
+            : RingLocalization.text(.centerClickToLaunch)
         return RingCenterText(title: resolved, action: actionCopy)
     }
 }

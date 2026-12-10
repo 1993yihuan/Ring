@@ -6,6 +6,10 @@ extension SlotIconProvider {
               size: CGSize = CGSize(width: 64, height: 64),
               allowStale: Bool = false,
               isDark: Bool = false) -> NSImage {
+        if let customIcon = folder.customIcon,
+           let customImage = customIconImage(customIcon, size: size, allowStale: allowStale, isDark: isDark) {
+            return customImage
+        }
         let side = max(min(size.width, size.height), 16)
         let previewItems = Array(folder.items.prefix(4))
         let key = FolderIconCacheKey.folderSignature(items: previewItems, side: Int(side.rounded()), isDark: isDark) as NSString
@@ -177,7 +181,7 @@ extension SlotIconProvider {
 
         let image = badgeSymbolIcon(
             symbolName: "square.stack.3d.up.fill",
-            accessibilityDescription: "快捷指令",
+            accessibilityDescription: RingLocalization.text(.shortcutA11y),
             topColor: NSColor(srgbRed: 0.91, green: 0.27, blue: 0.61, alpha: 1.0),
             bottomColor: NSColor(srgbRed: 0.43, green: 0.25, blue: 0.86, alpha: 1.0),
             borderAlpha: 0.22,
@@ -202,7 +206,7 @@ extension SlotIconProvider {
 
         let image = badgeSymbolIcon(
             symbolName: "arrow.uturn.backward",
-            accessibilityDescription: "返回上一个应用",
+            accessibilityDescription: RingLocalization.text(.returnToPreviousApp),
             topColor: NSColor(srgbRed: 0.18, green: 0.54, blue: 0.98, alpha: 1.0),
             bottomColor: NSColor(srgbRed: 0.04, green: 0.41, blue: 0.90, alpha: 1.0),
             borderAlpha: 0.22,
@@ -215,13 +219,13 @@ extension SlotIconProvider {
         return image
     }
 
-    private func badgeSymbolIcon(symbolName: String,
-                                 accessibilityDescription: String,
-                                 topColor: NSColor,
-                                 bottomColor: NSColor,
-                                 borderAlpha: CGFloat,
-                                 pointSizeRatio: CGFloat,
-                                 size: CGSize) -> NSImage {
+    func badgeSymbolIcon(symbolName: String,
+                         accessibilityDescription: String,
+                         topColor: NSColor,
+                         bottomColor: NSColor,
+                         borderAlpha: CGFloat,
+                         pointSizeRatio: CGFloat,
+                         size: CGSize) -> NSImage {
         let side = max(min(size.width, size.height), 16)
         let targetSize = NSSize(width: side, height: side)
         return NSImage(size: targetSize, flipped: false) { rect in

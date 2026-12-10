@@ -85,11 +85,11 @@ public final class TriggerController: ObservableObject {
         } catch let error as TriggerError where error == .combinationNeedsSingleModifier {
             // A file from the version that allowed a second modifier: never rewritten, never
             // turned into another combination behind the user's back.
-            problem = "上次保存的组合键包含多个修饰键。现在只支持一个修饰键（Command、Control、Option 或 Shift）加一个普通键：本次使用双击 Option，原文件未改动，请在「触发与手势」里重新录制。"
+            problem = RingLocalization.text(.triggerLegacyMultiModNotice)
             savedTriggerUnreadable = true
         } catch {
             // Nothing is written over a file Ring could not read.
-            problem = "trigger.json 无法读取，本次使用双击 Option，原文件未改动。（\(error)）"
+            problem = RingLocalization.format(.triggerLoadFailedNotice, error)
             savedTriggerUnreadable = true
         }
         self.binding = loaded
@@ -103,7 +103,7 @@ public final class TriggerController: ObservableObject {
         } catch {
             try? activate(.standard)
             activeBinding = .standard
-            notice = problem ?? "\(loaded.shortTitle) 本次无法注册：\(error)。已临时改回双击 Option，设置里的选择保持不变。"
+            notice = problem ?? RingLocalization.format(.triggerRegisterFallbackNotice, loaded.shortTitle, error)
         }
     }
 
@@ -116,11 +116,11 @@ public final class TriggerController: ObservableObject {
     private func hint(for binding: TriggerBinding) -> String {
         switch binding {
         case .doubleTap(.option):
-            return "连续按两次同一侧 Option 打开环形；第二下按住时移动指针选择，松开启动。"
+            return RingLocalization.text(.triggerHintDoubleOption)
         case .doubleTap(.command):
-            return "连续按两次同一侧 Command 打开环形；第二下按住时移动指针选择，松开启动。"
+            return RingLocalization.text(.triggerHintDoubleCommand)
         case .combination(let combination):
-            return "按住 \(combination.displayText) 打开环形；移动指针选择，先松开任意一个键启动。"
+            return RingLocalization.format(.triggerHintCombination, combination.displayText)
         }
     }
 
@@ -142,7 +142,7 @@ public final class TriggerController: ObservableObject {
             do {
                 try registrar.prepareHotKey(combination)
             } catch {
-                lastError = "\(next.shortTitle) 无法注册：\(error)"
+                lastError = RingLocalization.format(.triggerRegisterError, next.shortTitle, error)
                 return
             }
         }
@@ -151,7 +151,7 @@ public final class TriggerController: ObservableObject {
         } catch {
             // The candidate never fired, and the live registration was never touched.
             registrar.discardPreparedHotKey()
-            lastError = "未保存：\(error)"
+            lastError = RingLocalization.format(.triggerSaveError, error)
             return
         }
         applyLive(next)
@@ -160,8 +160,8 @@ public final class TriggerController: ObservableObject {
         savedTriggerUnreadable = false
         lastError = nil
         notice = next == .standard
-            ? "已恢复默认：双击 Option。"
-            : "已改为 \(next.shortTitle)，可能占用其他应用里的同一组合；按住试试。"
+            ? RingLocalization.text(.triggerResetDefaultNotice)
+            : RingLocalization.format(.triggerSavedCombinationNotice, next.shortTitle)
         onChange?()
     }
 
@@ -376,7 +376,7 @@ public final class TriggerController: ObservableObject {
         } catch {
             try? activate(.standard)
             activeBinding = .standard
-            notice = "\(binding.shortTitle) 本次无法恢复：\(error)。已临时改用双击 Option，保存的选择未变。"
+            notice = RingLocalization.format(.triggerResumeFailedNotice, binding.shortTitle, error)
         }
     }
 

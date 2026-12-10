@@ -22,6 +22,7 @@ struct SlotRingPreview: View {
     let slots: [Slot]
     let iconProvider: SlotIconProvider
     @Binding var selectedSlotIndex: Int?
+    @ObservedObject private var localization = AppLocalization.shared
     var isPreviewAnimating: Bool = false
     var clearEnlargementTrigger: UUID?
     var previewBridge: RingPreviewAnimationBridge? = nil
@@ -67,15 +68,15 @@ struct SlotRingPreview: View {
     private func primaryButtonTitle(for action: SlotAction) -> String {
         switch action {
         case .webURL, .file, .folder, .shortcut:
-            return "编辑"
+            return RingLocalization.text(.previewEdit)
         case .app, .systemAction:
-            return "更换"
+            return RingLocalization.text(.previewReplace)
         }
     }
 
     private func centerSummary(for action: SlotAction) -> String {
         if case .folder(let folder) = action {
-            return "\(folder.displayName) · \(folder.items.count) 项"
+            return RingLocalization.format(.previewFolderSummary, folder.displayName, folder.items.count)
         }
         return action.displayName
     }
@@ -108,7 +109,7 @@ struct SlotRingPreview: View {
         if let selected = activeSelectedSlot {
             let primaryTitle = primaryButtonTitle(for: selected.action)
             VStack(spacing: 0) {
-                Text("第 \(selected.index + 1) 位")
+                Text(RingLocalization.format(.previewSlotIndex, selected.index + 1))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(HTMLSpecs.textTertiary)
                     .frame(height: 16)
@@ -129,19 +130,19 @@ struct SlotRingPreview: View {
                         foregroundColor: HTMLSpecs.accentBlue,
                         normalFill: HTMLSpecs.accentBlue.opacity(0.10),
                         hoverFill: HTMLSpecs.accentBlue.opacity(0.18),
-                        accessibilityLabel: "\(primaryTitle)槽位",
-                        accessibilityHint: "点击\(primaryTitle)第 \(selected.index + 1) 位内容"
+                        accessibilityLabel: RingLocalization.format(.previewActionSlotA11y, primaryTitle),
+                        accessibilityHint: RingLocalization.format(.previewActionSlotHint, primaryTitle, selected.index + 1)
                     ) {
                         onEditSlotClicked?(selected.index, selected.slot.id)
                     }
 
                     CenterHubCapsuleButton(
-                        title: "移除",
+                        title: RingLocalization.text(.previewRemove),
                         foregroundColor: HTMLSpecs.textBodyMuted,
                         normalFill: HTMLSpecs.badgeBackground,
                         hoverFill: HTMLSpecs.hoverBackground,
-                        accessibilityLabel: "移除槽位",
-                        accessibilityHint: "点击移除第 \(selected.index + 1) 位内容"
+                        accessibilityLabel: RingLocalization.text(.previewRemoveA11y),
+                        accessibilityHint: RingLocalization.format(.previewRemoveHint, selected.index + 1)
                     ) {
                         onDeleteSlotClicked?(selected.index, selected.slot.id)
                     }
@@ -149,13 +150,13 @@ struct SlotRingPreview: View {
             }
             .frame(width: 128, height: 75)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("第 \(selected.index + 1) 槽位详情")
+            .accessibilityLabel(RingLocalization.format(.previewSlotDetailA11y, selected.index + 1))
         } else {
             VStack(spacing: 4) {
-                Text("点击槽位编辑")
+                Text(RingLocalization.text(.previewEmptyPrimary))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(HTMLSpecs.textTertiary)
-                Text("拖拽可调换顺序")
+                Text(RingLocalization.text(.previewEmptySecondary))
                     .font(.system(size: 11, weight: .regular))
                     .foregroundColor(HTMLSpecs.textQuaternary)
             }
@@ -163,7 +164,7 @@ struct SlotRingPreview: View {
             .frame(width: 124)
             .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("点击槽位编辑，拖拽可调换顺序")
+            .accessibilityLabel(RingLocalization.text(.previewEmptyA11y))
         }
     }
 }

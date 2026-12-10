@@ -64,17 +64,17 @@ public enum FolderEditError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .notEditing:
-            return "当前未处于编辑状态"
+            return RingLocalization.text(.folderEditNotEditing)
         case .itemMissing:
-            return "要编辑的项目已不存在"
+            return RingLocalization.text(.folderEditMissingItem)
         case .invalidWebURL:
-            return "请输入有效网址"
+            return RingLocalization.text(.folderEditInvalidURL)
         case .emptyFileDisplayName:
-            return "请填写显示名称"
+            return RingLocalization.text(.folderEditMissingDisplayName)
         case .missingFilePath:
-            return "请先选择文件或文件夹"
+            return RingLocalization.text(.folderEditMissingFile)
         case .invalidShortcut:
-            return "请先选择快捷指令"
+            return RingLocalization.text(.folderEditMissingShortcut)
         }
     }
 }
@@ -90,6 +90,7 @@ public enum FolderItemEditSession: Equatable, Sendable {
               displayName: String,
               isDirectory: Bool,
               bookmarkData: Data?,
+              customIcon: CustomSlotIcon?,
               pendingAppReplacement: AppReference?)
     case shortcut(itemID: UUID, draft: ShortcutDraft)
 
@@ -97,7 +98,7 @@ public enum FolderItemEditSession: Equatable, Sendable {
         switch self {
         case .app(let itemID, _),
              .webURL(let itemID, _),
-             .file(let itemID, _, _, _, _, _, _),
+             .file(let itemID, _, _, _, _, _, _, _),
              .shortcut(let itemID, _):
             return itemID
         }
@@ -138,6 +139,7 @@ public struct FolderItemEditorState: Equatable, Sendable {
                             displayName: file.displayName,
                             isDirectory: file.isDirectory,
                             bookmarkData: file.bookmarkData,
+                            customIcon: file.customIcon,
                             pendingAppReplacement: nil)
             return true
         case .shortcut(let shortcut):
@@ -191,7 +193,7 @@ public struct FolderItemEditorState: Equatable, Sendable {
     }
 
     public mutating func updateFileDisplayName(_ newValue: String) {
-        guard case .file(let itemID, let originalFile, let path, _, let isDirectory, let bookmarkData, let pendingApp) = session else {
+        guard case .file(let itemID, let originalFile, let path, _, let isDirectory, let bookmarkData, let customIcon, let pendingApp) = session else {
             return
         }
         session = .file(itemID: itemID,
@@ -200,13 +202,28 @@ public struct FolderItemEditorState: Equatable, Sendable {
                         displayName: newValue,
                         isDirectory: isDirectory,
                         bookmarkData: bookmarkData,
+                        customIcon: customIcon,
+                        pendingAppReplacement: pendingApp)
+    }
+
+    public mutating func updateFileCustomIcon(_ customIcon: CustomSlotIcon?) {
+        guard case .file(let itemID, let originalFile, let path, let displayName, let isDirectory, let bookmarkData, _, let pendingApp) = session else {
+            return
+        }
+        session = .file(itemID: itemID,
+                        originalFile: originalFile,
+                        path: path,
+                        displayName: displayName,
+                        isDirectory: isDirectory,
+                        bookmarkData: bookmarkData,
+                        customIcon: customIcon,
                         pendingAppReplacement: pendingApp)
     }
 
     /// Applies a file-picker selection during `.file` editing. Picking a `.app` stages an automatic
     /// conversion to `.app` on save; picking a regular file or directory clears any staged conversion.
     public mutating func applyFilePickerResult(_ leaf: LeafSlotAction) {
-        guard case .file(let itemID, let originalFile, _, _, _, _, _) = session else {
+        guard case .file(let itemID, let originalFile, _, _, _, _, let customIcon, _) = session else {
             return
         }
         switch leaf {
@@ -217,6 +234,7 @@ public struct FolderItemEditorState: Equatable, Sendable {
                             displayName: fileRef.displayName,
                             isDirectory: fileRef.isDirectory,
                             bookmarkData: fileRef.bookmarkData,
+                            customIcon: fileRef.customIcon ?? customIcon,
                             pendingAppReplacement: nil)
         case .app(let appRef):
             session = .file(itemID: itemID,
@@ -225,6 +243,7 @@ public struct FolderItemEditorState: Equatable, Sendable {
                             displayName: appRef.displayName,
                             isDirectory: false,
                             bookmarkData: appRef.bookmarkData,
+                            customIcon: nil,
                             pendingAppReplacement: appRef)
         case .webURL, .systemAction, .shortcut:
             break
@@ -232,7 +251,7 @@ public struct FolderItemEditorState: Equatable, Sendable {
     }
 
     public var canSaveFileEdit: Bool {
-        guard case .file(_, _, let path, let displayName, _, _, let pendingApp) = session else {
+        guard case .file(_, _, let path, let displayName, _, _, _, let pendingApp) = session else {
             return false
         }
         if pendingApp != nil {
@@ -242,7 +261,7 @@ public struct FolderItemEditorState: Equatable, Sendable {
     }
 
     public mutating func saveFileEdit(to items: inout [FolderItem]) -> Result<FolderItem, FolderEditError> {
-        guard case .file(let itemID, _, let path, let displayName, let isDirectory, let bookmarkData, let pendingApp) = session else {
+        guard case .file(let itemID, _, let path, let displayName, let isDirectory, let bookmarkData, let customIcon, let pendingApp) = session else {
             return .failure(.notEditing)
         }
         guard let index = items.firstIndex(where: { $0.id == itemID }) else {
@@ -263,7 +282,8 @@ public struct FolderItemEditorState: Equatable, Sendable {
             let updatedFile = FileReference(path: path,
                                             displayName: trimmed,
                                             isDirectory: isDirectory,
-                                            bookmarkData: bookmarkData)
+                                            bookmarkData: bookmarkData,
+                                            customIcon: customIcon)
             updatedItem = FolderItem(id: itemID, action: .file(updatedFile))
         }
         items[index] = updatedItem
@@ -315,9 +335,19 @@ public enum FolderIconCacheKey {
         case .app(let app):
             return encodeParts("a", [app.bundleIdentifier ?? "", app.path, app.displayName])
         case .webURL(let web):
-            return encodeParts("w", [web.cachedIconFileName ?? "", web.urlString, web.displayName])
+            return encodeParts("w", [
+                web.cachedIconFileName ?? "",
+                web.urlString,
+                web.displayName,
+                web.customIcon?.cacheSignature ?? ""
+            ])
         case .file(let file):
-            return encodeParts("f", [file.path, file.isDirectory ? "1" : "0", file.displayName])
+            return encodeParts("f", [
+                file.path,
+                file.isDirectory ? "1" : "0",
+                file.displayName,
+                file.customIcon?.cacheSignature ?? ""
+            ])
         case .systemAction(let kind):
             return encodeParts("s", [kind.rawValue])
         case .shortcut(let shortcut):

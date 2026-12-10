@@ -4,8 +4,26 @@ import Foundation
 /// verify its signature, launch it, confirm the new process stays alive across the observation
 /// window, and automatically roll back to the previous bundle if anything fails.
 public enum UpdateHelperScript {
-    public static func script() -> String {
-        #"""
+    public static func script(language: ResolvedLanguage = RingLocalization.current) -> String {
+        func shSingleQuoted(_ value: String) -> String {
+            "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        let msgRollback0 = shSingleQuoted(RingLocalization.text(.helperRollbackRestarted, language: language))
+        let msgRollback2 = shSingleQuoted(RingLocalization.text(.helperRollbackManualOpen, language: language))
+        let msgRollback3 = shSingleQuoted(RingLocalization.text(.helperRollbackUnconfirmed, language: language))
+        let msgRollbackOther = shSingleQuoted(RingLocalization.text(.helperRollbackUseDMG, language: language))
+        let msgNotReplaced = shSingleQuoted(RingLocalization.text(.helperNotReplaced, language: language))
+        let msgTargetChanged = shSingleQuoted(RingLocalization.text(.helperTargetChanged, language: language))
+        let msgStagedChanged = shSingleQuoted(RingLocalization.text(.helperStagedChanged, language: language))
+        let msgBackupFailed = shSingleQuoted(RingLocalization.text(.helperBackupFailed, language: language))
+        let msgSignatureFailed = shSingleQuoted(RingLocalization.text(.helperSignatureFailed, language: language))
+        let msgLaunchFailed = shSingleQuoted(RingLocalization.format(.helperLaunchFailed, "__STATUS__", language: language))
+        let msgNotRunning = shSingleQuoted(RingLocalization.text(.helperNotRunning, language: language))
+        let msgCrashed = shSingleQuoted(RingLocalization.text(.helperCrashed, language: language))
+        let msgInstalled = shSingleQuoted(RingLocalization.text(.helperInstalled, language: language))
+        let msgJoinSep = shSingleQuoted(language == .zhHans ? "；" : "; ")
+
+        return """
         #!/bin/sh
         # 1 target  2 new  3 backup  4 pid  5 launch  6 wait ticks  7 confirm ticks  8 stage dir
         # 9 result file  10 notify script  11 target's executable  12 its stamp
@@ -13,6 +31,21 @@ public enum UpdateHelperScript {
         target="$1"; new="$2"; backup="$3"; pid="$4"; launch="$5"
         waitTicks="$6"; confirmTicks="$7"; stage="$8"; result="$9"; notify="${10}"
         targetExec="${11}"; targetStamp="${12}"; newExec="${13}"; newStamp="${14}"
+
+        MSG_ROLLBACK_0=\(msgRollback0)
+        MSG_ROLLBACK_2=\(msgRollback2)
+        MSG_ROLLBACK_3=\(msgRollback3)
+        MSG_ROLLBACK_OTHER=\(msgRollbackOther)
+        MSG_NOT_REPLACED=\(msgNotReplaced)
+        MSG_TARGET_CHANGED=\(msgTargetChanged)
+        MSG_STAGED_CHANGED=\(msgStagedChanged)
+        MSG_BACKUP_FAILED=\(msgBackupFailed)
+        MSG_SIGNATURE_FAILED=\(msgSignatureFailed)
+        MSG_LAUNCH_FAILED_TPL=\(msgLaunchFailed)
+        MSG_NOT_RUNNING=\(msgNotRunning)
+        MSG_CRASHED=\(msgCrashed)
+        MSG_INSTALLED=\(msgInstalled)
+        MSG_SEP=\(msgJoinSep)
 
         cleanup() {
           [ -n "$stage" ] && /bin/rm -rf "$stage"
@@ -25,7 +58,7 @@ public enum UpdateHelperScript {
           # is over, so nothing of ours may still be next to the app when it appears.
           cleanup
           trap - EXIT
-          [ -n "$result" ] && printf '%s\n%s\n' "$outcome" "$message" > "$result" 2>/dev/null
+          [ -n "$result" ] && printf '%s\\n%s\\n' "$outcome" "$message" > "$result" 2>/dev/null
           echo "helper: $outcome - $message"
           if [ "$outcome" != "installed" ]; then
             if [ -n "$notify" ] && [ -x "$notify" ]; then "$notify" "$message" >/dev/null 2>&1; fi
@@ -91,10 +124,10 @@ public enum UpdateHelperScript {
 
         rollback_message() {
           case "$1" in
-            0) echo "已恢复并重新启动了旧版本" ;;
-            2) echo "已恢复旧版本，但没能重新启动，请手动打开 Ring" ;;
-            3) echo "已恢复旧版本，但没能确认它启动成功，请手动打开 Ring" ;;
-            *) echo "无法恢复旧版本，请用 DMG 手动重新安装" ;;
+            0) printf '%s' "$MSG_ROLLBACK_0" ;;
+            2) printf '%s' "$MSG_ROLLBACK_2" ;;
+            3) printf '%s' "$MSG_ROLLBACK_3" ;;
+            *) printf '%s' "$MSG_ROLLBACK_OTHER" ;;
           esac
         }
 
@@ -108,7 +141,7 @@ public enum UpdateHelperScript {
           /bin/sleep 0.5
         done
         if /bin/kill -0 "$pid" 2>/dev/null; then
-          finish "not-replaced" "Ring 还在运行，更新没有替换；旧版本原样保留" 4
+          finish "not-replaced" "$MSG_NOT_REPLACED" 4
         fi
 
         # Both sides are described from disk again here: the executable and the Info.plist its
@@ -116,22 +149,22 @@ public enum UpdateHelperScript {
         # to quit, so either can have been replaced or had its policy keys edited since.
         targetNow="$(/usr/bin/stat -f '%d:%i:%z:%m' "$targetExec" 2>/dev/null)|$(/usr/bin/stat -f '%d:%i:%z:%m' "$target/Contents/Info.plist" 2>/dev/null)"
         if [ "$targetNow" != "$targetStamp" ]; then
-          finish "target-changed" "磁盘上的 Ring.app 在这期间被替换或改动，没有安装；请退出后重新打开 Ring 再试" 7
+          finish "target-changed" "$MSG_TARGET_CHANGED" 7
         fi
         newNow="$(/usr/bin/stat -f '%d:%i:%z:%m' "$newExec" 2>/dev/null)|$(/usr/bin/stat -f '%d:%i:%z:%m' "$new/Contents/Info.plist" 2>/dev/null)"
         if [ "$newNow" != "$newStamp" ]; then
-          finish "failed" "暂存的新版本在安装前发生了变化，没有替换；旧版本原样保留" 8
+          finish "failed" "$MSG_STAGED_CHANGED" 8
         fi
 
         if [ -e "$target" ]; then
-          /bin/mv "$target" "$backup" || finish "failed" "无法备份旧版本，未做任何替换；旧版本原样保留" 2
+          /bin/mv "$target" "$backup" || finish "failed" "$MSG_BACKUP_FAILED" 2
         fi
         if /bin/mv "$new" "$target" && /usr/bin/codesign --verify --strict "$target"; then
           echo "helper: installed"
         else
           restore_old
           restored=$?
-          finish "failed" "新版本装入后签名校验没通过；$(rollback_message $restored)" 3
+          finish "failed" "${MSG_SIGNATURE_FAILED}${MSG_SEP}$(rollback_message $restored)" 3
         fi
 
         "$launch" "$target"
@@ -139,7 +172,8 @@ public enum UpdateHelperScript {
         if [ "$launchStatus" -ne 0 ]; then
           restore_old
           restored=$?
-          finish "launch-failed" "新版本没能启动（状态 $launchStatus）；$(rollback_message $restored)" 5
+          launchMsg="$(printf '%s' "$MSG_LAUNCH_FAILED_TPL" | /usr/bin/sed "s/__STATUS__/${launchStatus}/g")"
+          finish "launch-failed" "${launchMsg}${MSG_SEP}$(rollback_message $restored)" 5
         fi
 
         j=0
@@ -152,7 +186,7 @@ public enum UpdateHelperScript {
         if [ "$appeared" -eq 0 ]; then
           restore_old
           restored=$?
-          finish "not-running" "新版本启动后没有出现进程；$(rollback_message $restored)" 6
+          finish "not-running" "${MSG_NOT_RUNNING}${MSG_SEP}$(rollback_message $restored)" 6
         fi
 
         # Appearing once is not enough: it has to still be there after a short observation window.
@@ -162,12 +196,12 @@ public enum UpdateHelperScript {
           if ! running "$target"; then
             restore_old
             restored=$?
-            finish "crashed" "新版本启动后很快退出；$(rollback_message $restored)" 6
+            finish "crashed" "${MSG_CRASHED}${MSG_SEP}$(rollback_message $restored)" 6
           fi
           m=$((m + 1))
         done
 
-        finish "installed" "已更新并启动新版本" 0
-        """#
+        finish "installed" "$MSG_INSTALLED" 0
+        """
     }
 }

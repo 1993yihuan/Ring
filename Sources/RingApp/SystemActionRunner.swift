@@ -77,15 +77,15 @@ enum SystemActionRunner {
                                             arguments: ["list", "--show-identifiers"],
                                             timeoutSeconds: 10)
             if result.timedOut {
-                return .failure(.failed("读取本机快捷指令超时，请稍后重试"))
+                return .failure(.failed(RingLocalization.text(.shortcutScanTimedOut)))
             }
             guard result.exitCode == 0 else {
                 let detail = failureDetail(from: result)
-                return .failure(.failed("读取本机快捷指令失败：\(detail)"))
+                return .failure(.failed(RingLocalization.format(.shortcutScanFailed, detail)))
             }
             return .success(AppleShortcutListParser.parse(result.stdout))
         } catch {
-            return .failure(.failed("无法启动快捷指令扫描：\(error.localizedDescription)"))
+            return .failure(.failed(RingLocalization.format(.shortcutScanStartFailed, error.localizedDescription)))
         }
     }
 
@@ -108,7 +108,7 @@ enum SystemActionRunner {
         }
 
         if primaryResult.timedOut {
-            return SlotActionDispatchError.shortcutFailed(reference.displayName, "执行超时").description
+            return SlotActionDispatchError.shortcutFailed(reference.displayName, RingLocalization.text(.actionTimedOut)).description
         }
         if primaryResult.exitCode == 0 {
             return nil
@@ -130,7 +130,7 @@ enum SystemActionRunner {
                                                          arguments: ["run", name],
                                                          timeoutSeconds: 60)
                     if retryResult.timedOut {
-                        return SlotActionDispatchError.shortcutFailed(reference.displayName, "执行超时").description
+                        return SlotActionDispatchError.shortcutFailed(reference.displayName, RingLocalization.text(.actionTimedOut)).description
                     }
                     if retryResult.exitCode == 0 {
                         return nil
@@ -158,7 +158,7 @@ enum SystemActionRunner {
             // Production dispatch handles `.lockScreen` in `SlotActionDispatcher` via `ScreenLocking`
             // (two-stage private framework lock with display-sleep fallback).
             Task { @MainActor in
-                completion(SlotActionDispatchError.lockScreenFailed("锁定屏幕须通过 ScreenLocking 派发").description)
+                completion(SlotActionDispatchError.lockScreenFailed(RingLocalization.text(.lockScreenGuard)).description)
             }
         case .screenshotArea:
             workerQueue.async {
@@ -210,7 +210,7 @@ enum SystemActionRunner {
                                                 arguments: [argument],
                                                 timeoutSeconds: 10)
                 if result.timedOut {
-                    errorMessage = SlotActionDispatchError.systemActionFailed(kind, "执行超时").description
+                    errorMessage = SlotActionDispatchError.systemActionFailed(kind, RingLocalization.text(.actionTimedOut)).description
                 } else if result.exitCode == 0 {
                     errorMessage = nil
                 } else {
@@ -227,12 +227,12 @@ enum SystemActionRunner {
 
     private static func toggleAppearanceSync() -> String? {
         guard let handle = dlopen(skyLightFrameworkPath, RTLD_LAZY) else {
-            return SlotActionDispatchError.systemActionFailed(.toggleAppearance, "无法加载系统外观框架").description
+            return SlotActionDispatchError.systemActionFailed(.toggleAppearance, RingLocalization.text(.appearanceLoadFailed)).description
         }
         guard let getSymbol = dlsym(handle, "SLSGetAppearanceThemeLegacy"),
               let setSymbol = dlsym(handle, "SLSSetAppearanceThemeLegacy") else {
             dlclose(handle)
-            return SlotActionDispatchError.systemActionFailed(.toggleAppearance, "当前系统不支持免权限切换外观").description
+            return SlotActionDispatchError.systemActionFailed(.toggleAppearance, RingLocalization.text(.appearanceUnsupported)).description
         }
         typealias GetAppearanceFn = @convention(c) () -> CBool
         typealias SetAppearanceFn = @convention(c) (CBool) -> Void
@@ -261,7 +261,7 @@ enum SystemActionRunner {
             &deviceID
         )
         guard status == noErr, deviceID != kAudioObjectUnknown else {
-            return SlotActionDispatchError.systemActionFailed(.toggleMute, "未找到可用的默认音频输出设备").description
+            return SlotActionDispatchError.systemActionFailed(.toggleMute, RingLocalization.text(.audioNoDefaultOutput)).description
         }
 
         let candidates: [AudioObjectPropertyElement]
@@ -275,7 +275,7 @@ enum SystemActionRunner {
         }
 
         guard let primaryElement = candidates.first else {
-            return SlotActionDispatchError.systemActionFailed(.toggleMute, "当前默认音频输出设备不支持软件静音切换").description
+            return SlotActionDispatchError.systemActionFailed(.toggleMute, RingLocalization.text(.audioMuteUnsupported)).description
         }
 
         var currentMuted: UInt32 = 0
@@ -287,7 +287,7 @@ enum SystemActionRunner {
         )
         let readStatus = AudioObjectGetPropertyData(deviceID, &readAddress, 0, nil, &muteSize, &currentMuted)
         guard readStatus == noErr else {
-            return SlotActionDispatchError.systemActionFailed(.toggleMute, "无法读取当前静音状态（错误码 \(readStatus)）").description
+            return SlotActionDispatchError.systemActionFailed(.toggleMute, RingLocalization.format(.audioReadMuteFailed, readStatus)).description
         }
 
         var nextMuted: UInt32 = currentMuted == 0 ? 1 : 0
@@ -314,7 +314,7 @@ enum SystemActionRunner {
         if wroteAtLeastOne {
             return nil
         }
-        return SlotActionDispatchError.systemActionFailed(.toggleMute, "写入静音状态失败").description
+        return SlotActionDispatchError.systemActionFailed(.toggleMute, RingLocalization.text(.audioWriteMuteFailed)).description
     }
 
     private static func isMuteWritable(deviceID: AudioDeviceID, element: AudioObjectPropertyElement) -> Bool {
@@ -410,6 +410,6 @@ enum SystemActionRunner {
         if !err.isEmpty { return err }
         let out = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         if !out.isEmpty { return out }
-        return "退出码 \(result.exitCode)"
+        return RingLocalization.format(.processExitCode, result.exitCode)
     }
 }

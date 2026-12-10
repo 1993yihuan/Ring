@@ -13,10 +13,11 @@ struct AppleShortcutPickerView: View {
     let scanError: String?
     let iconProvider: SlotIconProvider
     var compact: Bool = false
-    var saveButtonTitle: String? = "保存"
+    var saveButtonTitle: String? = RingLocalization.text(.commonSave)
     let onRefresh: () -> Void
     let onCommit: (ShortcutReference) -> Void
 
+    @ObservedObject private var localization = AppLocalization.shared
     @State private var hoveredCandidateID: String?
 
     private var filteredCandidates: [AppleShortcutCandidate] {
@@ -50,9 +51,9 @@ struct AppleShortcutPickerView: View {
                 .foregroundStyle(HTMLSpecs.textTertiary)
 
             TextField(
-                "搜索本机快捷指令...",
+                RingLocalization.text(.shortcutSearchPlaceholder),
                 text: $searchText,
-                prompt: Text("搜索本机快捷指令...").foregroundColor(HTMLSpecs.textTertiary)
+                prompt: Text(RingLocalization.text(.shortcutSearchPlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
             )
             .textFieldStyle(.plain)
             .font(.system(size: 12))
@@ -70,7 +71,7 @@ struct AppleShortcutPickerView: View {
             }
 
             if !candidates.isEmpty {
-                Text("共 \(filteredCandidates.count) 项")
+                Text(RingLocalization.format(.commonTotalCount, filteredCandidates.count))
                     .font(.system(size: 10.5))
                     .foregroundStyle(HTMLSpecs.textTertiary)
             }
@@ -86,14 +87,14 @@ struct AppleShortcutPickerView: View {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 10.5, weight: .medium))
                     }
-                    Text("刷新")
+                    Text(RingLocalization.text(.shortcutRefresh))
                         .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(HTMLSpecs.accentBlue)
             }
             .buttonStyle(.plain)
             .disabled(isLoading)
-            .help("重新扫描本机「快捷指令」列表")
+            .help(RingLocalization.text(.shortcutRefreshHelp))
         }
         .padding(.horizontal, 9)
         .frame(height: compact ? 28 : 30)
@@ -119,7 +120,7 @@ struct AppleShortcutPickerView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
 
-            Text("未在本机找到")
+            Text(RingLocalization.text(.shortcutNotFoundOnMac))
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Color.orange)
                 .padding(.horizontal, 6)
@@ -149,7 +150,7 @@ struct AppleShortcutPickerView: View {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
-                Text("正在读取本机快捷指令…")
+                Text(RingLocalization.text(.shortcutLoading))
                     .font(.system(size: 11.5))
                     .foregroundStyle(HTMLSpecs.textSecondary)
             }
@@ -162,7 +163,7 @@ struct AppleShortcutPickerView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Color.red)
                     .multilineTextAlignment(.center)
-                Button("重试") {
+                Button(RingLocalization.text(.shortcutRetry)) {
                     onRefresh()
                 }
                 .buttonStyle(.bordered)
@@ -174,13 +175,13 @@ struct AppleShortcutPickerView: View {
             .background(emptyBoxBackground)
         } else if candidates.isEmpty {
             VStack(spacing: 6) {
-                Text("本机暂无可用快捷指令")
+                Text(RingLocalization.text(.shortcutEmptyTitle))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(HTMLSpecs.textBodyMuted)
-                Text("可先在系统「快捷指令」App 中创建或启用指令，再点此刷新")
+                Text(RingLocalization.text(.shortcutEmptySubtitle))
                     .font(.system(size: 11))
                     .foregroundStyle(HTMLSpecs.textTertiary)
-                Button("打开快捷指令") {
+                Button(RingLocalization.text(.shortcutOpenApp)) {
                     openShortcutsApp()
                 }
                 .buttonStyle(.bordered)
@@ -192,7 +193,7 @@ struct AppleShortcutPickerView: View {
             .padding(.horizontal, 10)
             .background(emptyBoxBackground)
         } else if filteredCandidates.isEmpty {
-            Text("未找到匹配“\(searchText)”的快捷指令")
+            Text(RingLocalization.format(.shortcutNoMatch, searchText))
                 .font(.system(size: 11.5))
                 .foregroundStyle(HTMLSpecs.textTertiary)
                 .frame(maxWidth: .infinity)
@@ -276,18 +277,18 @@ struct AppleShortcutPickerView: View {
 
     private var displayNameRow: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("显示名称")
+            Text(RingLocalization.text(.commonDisplayName))
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(HTMLSpecs.textBodyMuted)
 
             HStack(spacing: 8) {
                 TextField(
-                    "输入在圆环上显示的名称",
+                    RingLocalization.text(.shortcutNamePlaceholder),
                     text: Binding(
                         get: { draft.displayName },
                         set: { draft.updateDisplayName($0) }
                     ),
-                    prompt: Text("输入在圆环上显示的名称").foregroundColor(HTMLSpecs.textTertiary)
+                    prompt: Text(RingLocalization.text(.shortcutNamePlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
@@ -347,6 +348,7 @@ struct SystemActionGridView: View {
     var compact: Bool = false
     let onSelect: (SystemActionKind) -> Void
 
+    @ObservedObject private var localization = AppLocalization.shared
     @State private var hoveredKind: SystemActionKind?
 
     private let columns = [
@@ -383,7 +385,7 @@ struct SystemActionGridView: View {
 
                         Spacer(minLength: 2)
 
-                        Text(isSelected ? "已选" : (compact ? "添加" : "选用"))
+                        Text(isSelected ? RingLocalization.text(.shortcutSelected) : (compact ? RingLocalization.text(.commonAdd) : RingLocalization.text(.shortcutUse)))
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(isSelected ? .white : HTMLSpecs.accentBlue)
                             .padding(.horizontal, 7)

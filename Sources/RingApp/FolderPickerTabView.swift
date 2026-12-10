@@ -12,10 +12,10 @@ enum PickerTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .apps: return "应用"
-        case .webURL: return "网址"
-        case .shortcut: return "快捷功能"
-        case .folder: return "文件夹"
+        case .apps: return RingLocalization.text(.tabApps)
+        case .webURL: return RingLocalization.text(.tabWebURL)
+        case .shortcut: return RingLocalization.text(.tabShortcuts)
+        case .folder: return RingLocalization.text(.tabFolder)
         }
     }
 }
@@ -31,11 +31,11 @@ private enum FolderAddKind: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .app: return "应用"
-        case .webURL: return "网址"
-        case .file: return "文件"
-        case .shortcut: return "快捷指令"
-        case .systemAction: return "系统"
+        case .app: return RingLocalization.text(.typeApp)
+        case .webURL: return RingLocalization.text(.typeWebURL)
+        case .file: return RingLocalization.text(.typeFile)
+        case .shortcut: return RingLocalization.text(.typeShortcut)
+        case .systemAction: return RingLocalization.text(.typeSystem)
         }
     }
 }
@@ -57,10 +57,13 @@ struct FolderPickerTabView: View {
     @Binding var folderID: UUID
     @Binding var folderName: String
     @Binding var folderItems: [FolderItem]
+    @Binding var folderCustomIcon: CustomSlotIcon?
     let onSave: (SlotFolder) -> Void
     let onCancel: () -> Void
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var localization = AppLocalization.shared
 
+    @State private var isEditingFolderIcon: Bool = false
     @State private var addKind: FolderAddKind = .app
     @State private var appSearchText: String = ""
     @State private var editAppSearchText: String = ""
@@ -105,6 +108,19 @@ struct FolderPickerTabView: View {
             ScrollViewReader { scrollProxy in
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: 10) {
+                        if isEditingFolderIcon {
+                            let defaultFolder = SlotFolder(id: folderID, name: folderName, items: folderItems, customIcon: nil)
+                            CustomIconPickerView(
+                                customIcon: $folderCustomIcon,
+                                defaultPreviewImage: iconProvider.icon(for: defaultFolder,
+                                                                       size: CGSize(width: 38, height: 38),
+                                                                       isDark: colorScheme == .dark),
+                                iconProvider: iconProvider,
+                                compact: true,
+                                onDone: { isEditingFolderIcon = false }
+                            )
+                        }
+
                         itemsSection(scrollProxy: scrollProxy)
 
                         if let editingItem = currentEditingItem {
@@ -182,18 +198,31 @@ struct FolderPickerTabView: View {
 
     private var folderHeader: some View {
         HStack(spacing: 10) {
-            Image(nsImage: iconProvider.icon(for: SlotFolder(id: folderID, name: folderName, items: folderItems),
-                                             size: CGSize(width: 28, height: 28),
-                                             isDark: colorScheme == .dark))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 28, height: 28)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Button {
+                isEditingFolderIcon.toggle()
+            } label: {
+                Image(nsImage: iconProvider.icon(for: SlotFolder(id: folderID,
+                                                                 name: folderName,
+                                                                 items: folderItems,
+                                                                 customIcon: folderCustomIcon),
+                                                 size: CGSize(width: 28, height: 28),
+                                                 isDark: colorScheme == .dark))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 28, height: 28)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(isEditingFolderIcon ? HTMLSpecs.accentBlue : Color.clear, lineWidth: 1.5)
+                    )
+            }
+            .buttonStyle(.plain)
+            .help(RingLocalization.text(.folderIconHelp))
 
             TextField(
-                "输入文件夹名称（如：工作流）",
+                RingLocalization.text(.folderNamePlaceholder),
                 text: $folderName,
-                prompt: Text("输入文件夹名称（如：工作流）").foregroundColor(HTMLSpecs.textTertiary)
+                prompt: Text(RingLocalization.text(.folderNamePlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
             )
             .textFieldStyle(.plain)
             .font(.system(size: 13.5, weight: .medium))
@@ -202,7 +231,27 @@ struct FolderPickerTabView: View {
                 errorMessage = nil
             }
 
-            Text("\(folderItems.count) / \(SlotFolder.maxItemCount) 项")
+            Button {
+                isEditingFolderIcon.toggle()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: isEditingFolderIcon ? "chevron.up" : "paintbrush")
+                        .font(.system(size: 10, weight: .medium))
+                    Text(isEditingFolderIcon ? RingLocalization.text(.folderIconCollapse) : RingLocalization.text(.folderIconButton))
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(isEditingFolderIcon || folderCustomIcon != nil ? HTMLSpecs.accentBlue : HTMLSpecs.textSecondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule()
+                        .fill(isEditingFolderIcon || folderCustomIcon != nil ? HTMLSpecs.accentBlue.opacity(0.12) : HTMLSpecs.badgeBackground)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(RingLocalization.text(.folderIconButtonHelp))
+
+            Text(RingLocalization.format(.folderCountRatio, folderItems.count, SlotFolder.maxItemCount))
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(canAddMoreItems ? HTMLSpecs.textTertiary : HTMLSpecs.accentBlue)
                 .padding(.horizontal, 8)
@@ -218,7 +267,7 @@ struct FolderPickerTabView: View {
 
     private func itemsSection(scrollProxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("文件夹内项目（拖动排序，顺时针沿外弧排列）")
+            Text(RingLocalization.text(.folderItemsHeader))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(HTMLSpecs.textSecondary)
 
@@ -227,7 +276,7 @@ struct FolderPickerTabView: View {
                     Image(systemName: "tray")
                         .font(.system(size: 12))
                         .foregroundStyle(HTMLSpecs.textTertiary)
-                    Text("暂无项目，可从下方添加最多 \(SlotFolder.maxItemCount) 项")
+                    Text(RingLocalization.format(.folderEmptyHint, SlotFolder.maxItemCount))
                         .font(.system(size: 12))
                         .foregroundStyle(HTMLSpecs.textTertiary)
                 }
@@ -250,133 +299,23 @@ struct FolderPickerTabView: View {
     }
 
     private func itemRow(item: FolderItem, scrollProxy: ScrollViewProxy) -> some View {
-        let canReorder = folderItems.count > 1
-        let isDragging = (draggedItemID == item.id)
-        let isEditing = (editor.editingItemID == item.id)
-        let isHovered = (hoveredItemID == item.id)
-        let currentIndex = folderItems.firstIndex(where: { $0.id == item.id }) ?? 0
-
-        let visualOffsetY: CGFloat
-        if isDragging, let startIndex = dragStartIndex {
-            let rawOffset = FolderItemReorder.visualOffsetY(startIndex: startIndex,
-                                                            currentIndex: currentIndex,
-                                                            translationY: dragTranslationY,
-                                                            rowStride: Self.rowStride)
-            let minOffset = -CGFloat(currentIndex) * Self.rowStride - Self.rowStride * 0.45
-            let maxOffset = CGFloat(max(folderItems.count - 1 - currentIndex, 0)) * Self.rowStride + Self.rowStride * 0.45
-            visualOffsetY = min(max(rawOffset, minOffset), maxOffset)
-        } else {
-            visualOffsetY = 0
-        }
-
-        let rowFill: Color = if isDragging {
-            HTMLSpecs.elevatedSurface
-        } else if isEditing {
-            HTMLSpecs.accentBlue.opacity(0.08)
-        } else if isHovered && canReorder {
-            HTMLSpecs.hoverBackground
-        } else {
-            HTMLSpecs.itemSurface
-        }
-
-        let borderColor: Color = if isDragging {
-            HTMLSpecs.accentBlue.opacity(0.45)
-        } else if isEditing {
-            HTMLSpecs.accentBlue.opacity(0.55)
-        } else {
-            Color.clear
-        }
-
-        let dragGesture = DragGesture(minimumDistance: 4,
-                                      coordinateSpace: .named(Self.itemsListCoordinateSpace))
-            .onChanged { value in
-                guard folderItems.count > 1 else { return }
-                if draggedItemID == nil {
-                    guard let initialIdx = folderItems.firstIndex(where: { $0.id == item.id }) else { return }
-                    draggedItemID = item.id
-                    dragStartIndex = initialIdx
-                }
-                guard draggedItemID == item.id,
-                      let startIdx = dragStartIndex,
-                      let activeIdx = folderItems.firstIndex(where: { $0.id == item.id }) else {
-                    return
-                }
-                let translationY = value.location.y - value.startLocation.y
-                dragTranslationY = translationY
-                let targetIdx = FolderItemReorder.targetIndex(startIndex: startIdx,
-                                                              translationY: translationY,
-                                                              rowStride: Self.rowStride,
-                                                              count: folderItems.count)
-                if targetIdx != activeIdx {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        FolderItemReorder.move(&folderItems, from: activeIdx, to: targetIdx)
-                    }
-                }
-            }
-            .onEnded { _ in
-                guard draggedItemID == item.id || draggedItemID == nil else { return }
-                withAnimation(.easeOut(duration: 0.14)) {
-                    resetDragState()
-                }
-            }
-
-        return HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(canReorder ? (isDragging ? HTMLSpecs.textBodyMuted : HTMLSpecs.textTertiary) : HTMLSpecs.textQuaternary)
-                .frame(width: 14)
-
-            Image(nsImage: iconProvider.icon(for: item.action, size: CGSize(width: 22, height: 22)))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 22, height: 22)
-                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-
-            Text(item.displayName)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundColor(HTMLSpecs.textColor)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            Text(typeLabel(for: item.action))
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(HTMLSpecs.textSecondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(HTMLSpecs.badgeBackground)
-                )
-
-            if isEditing {
-                Text("编辑中")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(HTMLSpecs.accentBlue)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(HTMLSpecs.accentBlue.opacity(0.14))
-                    )
-            }
-
-            Spacer(minLength: 4)
-
-            if item.action.isEditableInFolder {
-                Button {
-                    startEditing(item: item, scrollProxy: scrollProxy)
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(isEditing ? HTMLSpecs.accentBlue : HTMLSpecs.textTertiary)
-                .help("编辑此子项")
-            }
-
-            Button {
+        FolderItemRowView(
+            item: item,
+            folderItems: $folderItems,
+            iconProvider: iconProvider,
+            isDark: colorScheme == .dark,
+            isEditing: editor.editingItemID == item.id,
+            draggedItemID: $draggedItemID,
+            dragStartIndex: $dragStartIndex,
+            dragTranslationY: $dragTranslationY,
+            hoveredItemID: $hoveredItemID,
+            coordinateSpaceName: Self.itemsListCoordinateSpace,
+            rowHeight: Self.rowHeight,
+            rowStride: Self.rowStride,
+            onEdit: {
+                startEditing(item: item, scrollProxy: scrollProxy)
+            },
+            onDelete: {
                 if draggedItemID == item.id {
                     resetDragState()
                 }
@@ -384,47 +323,17 @@ struct FolderPickerTabView: View {
                     cancelEditWebFetch()
                 }
                 errorMessage = nil
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13))
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+            },
+            onResetDrag: {
+                resetDragState()
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(HTMLSpecs.textTertiary)
-            .help("删除此子项")
-        }
-        .padding(.horizontal, 8)
-        .frame(height: Self.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(rowFill)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1)
-        )
-        .shadow(color: isDragging ? HTMLSpecs.cardShadowColor : .clear,
-                radius: isDragging ? 6 : 0,
-                x: 0,
-                y: isDragging ? 3 : 0)
-        .contentShape(Rectangle())
-        .onHover { inside in
-            if inside {
-                hoveredItemID = item.id
-            } else if hoveredItemID == item.id {
-                hoveredItemID = nil
-            }
-        }
-        .offset(y: visualOffsetY)
-        .zIndex(isDragging ? 10 : 0)
-        .gesture(dragGesture, including: canReorder ? .all : .subviews)
     }
 
     private var addItemSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("添加子项")
+                Text(RingLocalization.text(.folderAddItemTitle))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(HTMLSpecs.textSecondary)
 
@@ -439,7 +348,7 @@ struct FolderPickerTabView: View {
             }
 
             if !canAddMoreItems {
-                Text("已达到上限 \(SlotFolder.maxItemCount) 项，可编辑、删除或拖动调整已有项目顺序")
+                Text(RingLocalization.format(.folderMaxReachedHint, SlotFolder.maxItemCount))
                     .font(.system(size: 11.5))
                     .foregroundStyle(HTMLSpecs.textTertiary)
                     .padding(.vertical, 6)
@@ -484,7 +393,7 @@ struct FolderPickerTabView: View {
 
             HStack {
                 Spacer()
-                Button("添加") {
+                Button(RingLocalization.text(.commonAdd)) {
                     addWebItem()
                 }
                 .buttonStyle(.borderedProminent)
@@ -509,7 +418,7 @@ struct FolderPickerTabView: View {
                 appendItem(leaf)
             }
         } label: {
-            Label("选择文件、文件夹或应用...", systemImage: "folder.badge.plus")
+            Label(RingLocalization.text(.folderChooseFileAppButton), systemImage: "folder.badge.plus")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(HTMLSpecs.accentBlue)
                 .padding(.horizontal, 12)
@@ -531,7 +440,7 @@ struct FolderPickerTabView: View {
                                 scanError: shortcutScanError,
                                 iconProvider: iconProvider,
                                 compact: true,
-                                saveButtonTitle: "添加",
+                                saveButtonTitle: RingLocalization.text(.commonAdd),
                                 onRefresh: onRefreshShortcuts,
                                 onCommit: { ref in
                                     appendItem(.shortcut(ref))
@@ -566,14 +475,14 @@ struct FolderPickerTabView: View {
                     .foregroundStyle(Color.red)
                     .lineLimit(1)
             } else {
-                Text("仅支持单层子项，不可嵌套文件夹")
+                Text(RingLocalization.text(.folderSingleLayerHint))
                     .font(.system(size: 11.5))
                     .foregroundStyle(HTMLSpecs.textTertiary)
             }
 
             Spacer()
 
-            Button("取消") {
+            Button(RingLocalization.text(.commonCancel)) {
                 cancelAllWebFetches()
                 editor.cancelEditing()
                 onCancel()
@@ -584,7 +493,7 @@ struct FolderPickerTabView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
 
-            Button("保存文件夹") {
+            Button(RingLocalization.text(.folderSaveButton)) {
                 saveFolder()
             }
             .buttonStyle(.plain)
@@ -687,7 +596,7 @@ struct FolderPickerTabView: View {
 
     private func appendItem(_ action: LeafSlotAction) {
         guard canAddMoreItems else {
-            errorMessage = "最多支持 \(SlotFolder.maxItemCount) 个项目"
+            errorMessage = RingLocalization.format(.folderErrorMaxItems, SlotFolder.maxItemCount)
             return
         }
         folderItems.append(FolderItem(action: action))
@@ -696,7 +605,7 @@ struct FolderPickerTabView: View {
 
     private func addWebItem() {
         guard let ref = addWebDraft.buildReference(installedBrowsers: installedBrowsers) else {
-            errorMessage = "请输入有效网址"
+            errorMessage = RingLocalization.text(.folderErrorInvalidURL)
             return
         }
         addWebFetchTask?.cancel()
@@ -728,24 +637,15 @@ struct FolderPickerTabView: View {
     private func saveFolder() {
         let trimmed = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "请先填写文件夹名称"
+            errorMessage = RingLocalization.text(.folderErrorMissingName)
             return
         }
         cancelAllWebFetches()
         editor.cancelEditing()
         let folder = SlotFolder(id: folderID,
                                 name: trimmed,
-                                items: Array(folderItems.prefix(SlotFolder.maxItemCount)))
+                                items: Array(folderItems.prefix(SlotFolder.maxItemCount)),
+                                customIcon: folderCustomIcon)
         onSave(folder)
-    }
-
-    private func typeLabel(for action: LeafSlotAction) -> String {
-        switch action {
-        case .app: return "应用"
-        case .webURL: return "网址"
-        case .file(let file): return file.isDirectory ? "目录" : "文件"
-        case .systemAction: return "系统"
-        case .shortcut: return "指令"
-        }
     }
 }

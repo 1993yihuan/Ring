@@ -32,11 +32,18 @@ enum UpdateInstaller {
     static func makeNotifyScript(in directory: URL) -> URL? {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let script = directory.appendingPathComponent("notify.sh")
+        let alertTitle = RingLocalization.text(.installerAlertTitle)
+        let escapedAlertTitle = alertTitle
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "'", with: "'\\''")
+        let defaultMessage = alertTitle
+            .replacingOccurrences(of: "'", with: "'\\''")
         let body = """
         #!/bin/sh
-        message="${1:-Ring 更新未完成}"
-        /usr/bin/osascript -e 'on run argv' \
-          -e 'display alert "Ring 更新未完成" message (item 1 of argv) as warning' \
+        message="${1:-\(defaultMessage)}"
+        /usr/bin/osascript -e 'on run argv' \\
+          -e 'display alert "\(escapedAlertTitle)" message (item 1 of argv) as warning' \\
           -e 'end run' "$message" >/dev/null 2>&1
         """
         do {
@@ -74,28 +81,28 @@ enum UpdateInstaller {
         let attach = run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen",
                                               "-mountpoint", mount.path, dmg.path])
         guard attach.status == 0 else {
-            return .failure(.invalidPackage("镜像无法挂载：\(attach.output.trimmingCharacters(in: .whitespacesAndNewlines))"))
+            return .failure(.invalidPackage(RingLocalization.format(.installerMountFailed, attach.output.trimmingCharacters(in: .whitespacesAndNewlines))))
         }
         defer {
             let detach = run("/usr/bin/hdiutil", ["detach", mount.path])
             if detach.status != 0 { _ = run("/usr/bin/hdiutil", ["detach", "-force", mount.path]) }
         }
         guard let entries = try? fileManager.contentsOfDirectory(at: mount, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey], options: [.skipsHiddenFiles]) else {
-            return .failure(.invalidPackage("镜像内容无法读取"))
+            return .failure(.invalidPackage(RingLocalization.text(.installerImageUnreadable)))
         }
         let apps = entries.filter { $0.pathExtension == "app" }
         guard apps.count == 1, let source = apps.first else {
-            return .failure(.invalidPackage("镜像里应当只有一个 Ring.app，实际 \(apps.count) 个"))
+            return .failure(.invalidPackage(RingLocalization.format(.installerAppCountMismatch, apps.count)))
         }
         let values = try? source.resourceValues(forKeys: [.isSymbolicLinkKey])
         guard values?.isSymbolicLink != true else {
-            return .failure(.invalidPackage("镜像里的 app 是符号链接"))
+            return .failure(.invalidPackage(RingLocalization.text(.installerAppIsSymlink)))
         }
         let destination = staging.appendingPathComponent(source.lastPathComponent, isDirectory: true)
         try? fileManager.removeItem(at: destination)
         let copy = run("/usr/bin/ditto", [source.path, destination.path])
         guard copy.status == 0 else {
-            return .failure(.installFailed("无法把 app 从镜像复制出来：\(copy.output)"))
+            return .failure(.installFailed(RingLocalization.format(.installerCopyFromImageFailed, copy.output)))
         }
         return .success(Prepared(app: destination, facts: facts(ofApp: destination), staging: staging))
     }
@@ -158,11 +165,11 @@ enum UpdateInstaller {
         let fileManager = FileManager.default
         let parent = target.deletingLastPathComponent()
         guard target.pathExtension == "app" else {
-            return .failure(.invalidPackage("目标不是 .app：\(target.path)"))
+            return .failure(.invalidPackage(RingLocalization.format(.installerNotAppBundle, target.path)))
         }
         let targetValues = try? target.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
         guard targetValues?.isSymbolicLink != true else {
-            return .failure(.targetNotWritable("目标是符号链接：\(target.path)"))
+            return .failure(.targetNotWritable(RingLocalization.format(.installerTargetIsSymlink, target.path)))
         }
         guard fileManager.isWritableFile(atPath: parent.path) else {
             return .failure(.targetNotWritable(parent.path))
@@ -172,7 +179,7 @@ enum UpdateInstaller {
         do {
             try fileManager.createDirectory(at: stage, withIntermediateDirectories: false)
         } catch {
-            return .failure(.installFailed("无法在目标目录旁创建暂存目录：\(error.localizedDescription)"))
+            return .failure(.installFailed(RingLocalization.format(.installerStageCreateFailed, error.localizedDescription)))
         }
         func discardStage() { try? fileManager.removeItem(at: stage) }
 
@@ -180,12 +187,12 @@ enum UpdateInstaller {
         let copy = run("/usr/bin/ditto", [prepared.app.path, stagedApp.path])
         guard copy.status == 0 else {
             discardStage()
-            return .failure(.installFailed("无法把新版本复制到目标目录旁：\(copy.output)"))
+            return .failure(.installFailed(RingLocalization.format(.installerStageCopyFailed, copy.output)))
         }
         let verify = run("/usr/bin/codesign", ["--verify", "--strict", stagedApp.path])
         guard verify.status == 0 else {
             discardStage()
-            return .failure(.installFailed("暂存的新版本签名自检没有通过：\(verify.output)"))
+            return .failure(.installFailed(RingLocalization.format(.installerStageVerifyFailed, verify.output)))
         }
 
         // Compare the target against the launch snapshot again, immediately before
@@ -199,7 +206,7 @@ enum UpdateInstaller {
         guard let targetBaseline = BundleOnDisk.helperBaseline(of: target),
               let stagedBaseline = BundleOnDisk.helperBaseline(of: stagedApp) else {
             discardStage()
-            return .failure(.installFailed("无法确认要替换的文件身份，已停止"))
+            return .failure(.installFailed(RingLocalization.text(.installerIdentityUnverified)))
         }
 
         let previousVersion = BundleOnDisk.string("CFBundleShortVersionString", of: target) ?? "old"
@@ -210,7 +217,7 @@ enum UpdateInstaller {
         }
         guard !fileManager.fileExists(atPath: backup.path) else {
             discardStage()
-            return .failure(.installFailed("无法为旧版本找到可用的备份名：\(backup.path)"))
+            return .failure(.installFailed(RingLocalization.format(.installerBackupNameFailed, backup.path)))
         }
 
         let script = stage.appendingPathComponent("install.sh")
@@ -219,7 +226,7 @@ enum UpdateInstaller {
             try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         } catch {
             discardStage()
-            return .failure(.installFailed("无法准备安装脚本：\(error.localizedDescription)"))
+            return .failure(.installFailed(RingLocalization.format(.installerScriptPrepareFailed, error.localizedDescription)))
         }
 
         let process = Process()
@@ -243,7 +250,7 @@ enum UpdateInstaller {
             try process.run()
         } catch {
             discardStage()
-            return .failure(.installFailed("无法启动安装脚本：\(error.localizedDescription)"))
+            return .failure(.installFailed(RingLocalization.format(.installerScriptLaunchFailed, error.localizedDescription)))
         }
 
         guard waitForExit else { return .success(()) }
@@ -255,17 +262,17 @@ enum UpdateInstaller {
         case 0:
             return .success(())
         case 4:
-            return .failure(.installFailed("Ring 还在运行，没有替换；旧版本原样保留"))
+            return .failure(.installFailed(RingLocalization.text(.installerStillRunning)))
         case 7:
-            return .failure(.targetChanged("它在这次启动后被替换或改动过，不是正在运行的这一份。请退出 Ring，重新打开后再更新。"))
+            return .failure(.targetChanged(RingLocalization.text(.updateTargetReplacedOnDisk)))
         default:
-            return .failure(.installFailed("安装没有完成：\(lastLine(of: output))"))
+            return .failure(.installFailed(RingLocalization.format(.installerIncomplete, lastLine(of: output))))
         }
     }
 
     static func lastLine(of output: String) -> String {
         let lines = output.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-        return lines.last ?? "（没有输出）"
+        return lines.last ?? RingLocalization.text(.installerNoOutput)
     }
 
     /// The outcome a finished install left behind: "installed" or the failure kind, plus the words

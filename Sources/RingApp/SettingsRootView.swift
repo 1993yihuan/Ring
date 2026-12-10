@@ -8,6 +8,7 @@ struct SettingsRootView: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var trigger: TriggerController
     @ObservedObject var navigation: SettingsNavigationModel
+    @ObservedObject private var localization = AppLocalization.shared
     @StateObject private var update: UpdateModel
     @StateObject private var loginItem: LoginItemController
     private let version: String?
@@ -58,7 +59,7 @@ struct SettingsRootView: View {
     func makeWindow() -> NSWindow {
         let window = NSWindow(contentViewController: NSHostingController(rootView: self))
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        window.title = "Ring 设置"
+        window.title = RingLocalization.text(.settingsWindowTitle)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.backgroundColor = HTMLSpecs.windowBackgroundNS
@@ -159,6 +160,7 @@ private struct SidebarNavItem: View {
     let isSelected: Bool
     let hasBadge: Bool
     let onSelect: () -> Void
+    @ObservedObject private var localization = AppLocalization.shared
     @State private var isHovered: Bool = false
 
     var body: some View {
@@ -175,7 +177,7 @@ private struct SidebarNavItem: View {
                         Circle()
                             .fill(Color(red: 1.0, green: 59/255, blue: 48/255))
                             .frame(width: 7, height: 7)
-                            .accessibilityLabel("有可用更新")
+                            .accessibilityLabel(RingLocalization.text(.sidebarUpdateBadgeA11y))
                     }
                 }
                 .foregroundColor(isSelected ? HTMLSpecs.textColor : (isHovered ? HTMLSpecs.textColor : HTMLSpecs.textBodyMuted))
@@ -302,20 +304,24 @@ struct SettingsPageHeading: View {
 struct GeneralSettingsPage: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var loginItem: LoginItemController
+    @ObservedObject private var localization = AppLocalization.shared
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                SettingsPageHeading(title: "通用设置", subtitle: "外观模式、本地配置文件、开机自启动、菜单栏运行方式与触控反馈偏好")
+                SettingsPageHeading(
+                    title: RingLocalization.text(.generalHeadingTitle),
+                    subtitle: RingLocalization.text(.generalHeadingSubtitle)
+                )
 
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("外观模式")
+                                Text(RingLocalization.text(.generalAppearanceTitle))
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("跟随 macOS 系统深浅色，或固定为浅色、深色界面与圆环。")
+                                Text(RingLocalization.text(.generalAppearanceSubtitle))
                                     .font(.system(size: 12))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -327,7 +333,7 @@ struct GeneralSettingsPage: View {
                                 itemWidth: 64,
                                 trackWidth: 196,
                                 label: { $0.displayName },
-                                accessibilityLabel: { "外观模式 \($0.displayName)" },
+                                accessibilityLabel: { RingLocalization.format(.generalAppearanceA11y, $0.displayName) },
                                 onSelect: { mode in
                                     model.setAppearanceMode(mode)
                                 }
@@ -340,16 +346,44 @@ struct GeneralSettingsPage: View {
 
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("配置文件存储")
+                                Text(RingLocalization.text(.generalLanguageTitle))
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("槽位与触发配置保存在本地 JSON 文件中，支持直接在访达中查阅或备份。")
+                                Text(RingLocalization.text(.generalLanguageSubtitle))
                                     .font(.system(size: 12))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
-                            Button("在访达中显示") {
+                            SettingsSegmentedControl(
+                                options: AppLanguage.allCases,
+                                selection: model.appLanguage,
+                                itemWidth: 72,
+                                trackWidth: 220,
+                                label: { $0.displayName },
+                                accessibilityLabel: { RingLocalization.format(.generalLanguageA11y, $0.displayName) },
+                                onSelect: { language in
+                                    model.setAppLanguage(language)
+                                }
+                            )
+                        }
+
+                        Rectangle()
+                            .fill(HTMLSpecs.divider)
+                            .frame(height: 1)
+
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(RingLocalization.text(.generalConfigStorageTitle))
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(HTMLSpecs.textColor)
+                                Text(RingLocalization.text(.generalConfigStorageSubtitle))
+                                    .font(.system(size: 12))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 16)
+                            Button(RingLocalization.text(.generalRevealInFinder)) {
                                 model.revealConfiguration()
                             }
                             .controlSize(.small)
@@ -361,16 +395,16 @@ struct GeneralSettingsPage: View {
 
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("运行模式")
+                                Text(RingLocalization.text(.generalRunModeTitle))
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("Dock 栏常驻运行，菜单栏图标可按需开启或隐藏；关闭设置窗口后继续在后台待命。")
+                                Text(RingLocalization.text(.generalRunModeSubtitle))
                                     .font(.system(size: 12))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 16)
-                            Text("Dock 常驻")
+                            Text(RingLocalization.text(.generalRunModeDockBadge))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundColor(HTMLSpecs.textBodyMuted)
                                 .padding(.horizontal, 8)
@@ -384,10 +418,10 @@ struct GeneralSettingsPage: View {
 
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("在菜单栏显示图标")
+                                Text(RingLocalization.text(.generalShowMenuBarTitle))
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("在顶部菜单栏显示 Ring 图标；关闭后仍可通过 Dock 图标打开设置")
+                                Text(RingLocalization.text(.generalShowMenuBarSubtitle))
                                     .font(.system(size: 12))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -397,12 +431,12 @@ struct GeneralSettingsPage: View {
                                 get: { model.showMenuBarIcon },
                                 set: { model.setShowMenuBarIcon($0) }
                             )) {
-                                Text("在菜单栏显示图标")
+                                Text(RingLocalization.text(.generalShowMenuBarTitle))
                             }
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel("在菜单栏显示图标")
+                            .accessibilityLabel(RingLocalization.text(.generalShowMenuBarTitle))
                         }
 
                         Rectangle()
@@ -412,10 +446,10 @@ struct GeneralSettingsPage: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .center) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("开机自启动")
+                                    Text(RingLocalization.text(.generalLaunchAtLoginTitle))
                                         .font(.system(size: 13.5, weight: .medium))
                                         .foregroundColor(HTMLSpecs.textColor)
-                                    Text("登录 macOS 时自动在菜单栏启动 Ring")
+                                    Text(RingLocalization.text(.generalLaunchAtLoginSubtitle))
                                         .font(.system(size: 12))
                                         .foregroundColor(HTMLSpecs.textSecondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -425,22 +459,22 @@ struct GeneralSettingsPage: View {
                                     get: { loginItem.isEnabled },
                                     set: { loginItem.setEnabled($0) }
                                 )) {
-                                    Text("开机自启动")
+                                    Text(RingLocalization.text(.generalLaunchAtLoginTitle))
                                 }
                                 .labelsHidden()
                                 .toggleStyle(.switch)
                                 .tint(HTMLSpecs.accentBlue)
-                                .accessibilityLabel("开机自启动")
+                                .accessibilityLabel(RingLocalization.text(.generalLaunchAtLoginTitle))
                             }
 
                             if loginItem.requiresApproval {
                                 HStack(alignment: .center, spacing: 12) {
-                                    Text(loginItem.statusNotice ?? "已在系统登录项登记，请在「系统设置 → 通用 → 登录项与扩展」中允许 Ring 后才会开机自启动。")
+                                    Text(loginItem.statusNotice ?? RingLocalization.text(.generalLaunchAtLoginApprovalFallback))
                                         .font(.system(size: 11.5))
                                         .foregroundColor(HTMLSpecs.warningText)
                                         .fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 8)
-                                    Button("打开系统设置") {
+                                    Button(RingLocalization.text(.generalOpenSystemSettings)) {
                                         loginItem.openSystemSettingsLoginItems()
                                     }
                                     .controlSize(.small)
@@ -472,10 +506,10 @@ struct GeneralSettingsPage: View {
 
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("触控板切档触感反馈")
+                                Text(RingLocalization.text(.generalHapticTitle))
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("指针划过不同主环槽位或外弧文件夹子项时触发 Force Touch 切档触感反馈")
+                                Text(RingLocalization.text(.generalHapticSubtitle))
                                     .font(.system(size: 12))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -485,12 +519,12 @@ struct GeneralSettingsPage: View {
                                 get: { model.hapticFeedbackEnabled },
                                 set: { model.setHapticFeedbackEnabled($0) }
                             )) {
-                                Text("触控板切档触感反馈")
+                                Text(RingLocalization.text(.generalHapticTitle))
                             }
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel("触控板切档触感反馈")
+                            .accessibilityLabel(RingLocalization.text(.generalHapticTitle))
                         }
 
                         Rectangle()
@@ -499,10 +533,10 @@ struct GeneralSettingsPage: View {
 
                         HStack(alignment: .center) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("前台应用再选时返回上一个应用")
+                                Text(RingLocalization.text(.generalReturnPreviousTitle))
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(HTMLSpecs.textColor)
-                                Text("当前应用已在最前台时，悬停显示返回图标，松手切回上一个应用")
+                                Text(RingLocalization.text(.generalReturnPreviousSubtitle))
                                     .font(.system(size: 12))
                                     .foregroundColor(HTMLSpecs.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -512,12 +546,12 @@ struct GeneralSettingsPage: View {
                                 get: { model.returnToPreviousAppEnabled },
                                 set: { model.setReturnToPreviousAppEnabled($0) }
                             )) {
-                                Text("前台应用再选时返回上一个应用")
+                                Text(RingLocalization.text(.generalReturnPreviousTitle))
                             }
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel("前台应用再选时返回上一个应用")
+                            .accessibilityLabel(RingLocalization.text(.generalReturnPreviousTitle))
                         }
                     }
                 }

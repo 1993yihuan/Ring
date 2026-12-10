@@ -44,9 +44,9 @@ public final class LoginItemController: ObservableObject {
         case .enabled, .notRegistered:
             return nil
         case .requiresApproval:
-            return "已在系统登录项登记，请在「系统设置 → 通用 → 登录项与扩展」中允许 Ring 后才会开机自启动。"
+            return RingLocalization.text(.loginItemRequiresApproval)
         case .notFound:
-            return "当前运行路径未被系统识别为可登记的应用包，请从 Ring.app 运行后再开启。"
+            return RingLocalization.text(.loginItemInvalidBundle)
         }
     }
 
@@ -75,7 +75,7 @@ public final class LoginItemController: ObservableObject {
             let actual = service.status
             status = actual
             if actual == .notRegistered {
-                lastError = "系统未启用开机自启动，请前往「系统设置 → 通用 → 登录项与扩展」检查。"
+                lastError = RingLocalization.text(.loginItemEnableFailedVerify)
             }
         } else {
             do {
@@ -89,7 +89,7 @@ public final class LoginItemController: ObservableObject {
             let actual = service.status
             status = actual
             if actual == .enabled {
-                lastError = "系统未关闭开机自启动，请前往「系统设置 → 通用 → 登录项与扩展」检查。"
+                lastError = RingLocalization.text(.loginItemDisableFailedVerify)
             }
         }
     }
@@ -104,11 +104,13 @@ public final class LoginItemController: ObservableObject {
     }
 
     private static func errorMessage(for error: Error, action: ToggleAction) -> String {
-        let prefix = action == .enable ? "无法开启开机自启动" : "无法关闭开机自启动"
+        let prefix = action == .enable
+            ? RingLocalization.text(.loginItemActionEnable)
+            : RingLocalization.text(.loginItemActionDisable)
         let detail = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         if detail.isEmpty {
-            return "\(prefix)，请前往「系统设置 → 通用 → 登录项与扩展」检查。"
+            return RingLocalization.format(.loginItemFailedCheck, prefix)
         }
-        return "\(prefix)：\(detail)"
+        return "\(prefix)\(RingLocalization.format(.suffixWithDetail, detail))"
     }
 }

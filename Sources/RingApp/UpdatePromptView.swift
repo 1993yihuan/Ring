@@ -30,12 +30,13 @@ enum AppIconLoader {
 /// Lightweight native update prompt card matching `SettingsRootView`'s dynamic appearance.
 struct UpdatePromptView: View {
     @ObservedObject var update: UpdateModel
+    @ObservedObject private var localization = AppLocalization.shared
     let candidate: UpdateCandidate
     let onRemindLater: () -> Void
     let onSkipVersion: () -> Void
 
     private var summaryText: String {
-        UpdateReminderPolicy.extractChineseReleaseSummary(from: candidate.notes)
+        UpdateReminderPolicy.extractReleaseSummary(from: candidate.notes, language: localization.resolvedLanguage)
     }
 
     var body: some View {
@@ -44,7 +45,7 @@ struct UpdatePromptView: View {
 
             if !summaryText.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("更新内容")
+                    Text(RingLocalization.text(.updateReleaseNotesHeading))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(HTMLSpecs.textSecondary)
 
@@ -87,7 +88,7 @@ struct UpdatePromptView: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("发现 Ring 新版本")
+                Text(RingLocalization.text(.updatePromptHeading))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(HTMLSpecs.textColor)
                 HStack(spacing: 6) {
@@ -113,11 +114,11 @@ struct UpdatePromptView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ProgressView(value: progress)
                 HStack {
-                    Text("正在下载 \(Int((progress * 100).rounded()))%")
+                    Text(RingLocalization.format(.aboutDownloadingProgress, Int((progress * 100).rounded())))
                         .font(.system(size: 12))
                         .foregroundStyle(HTMLSpecs.textSecondary)
                     Spacer()
-                    Button("取消下载") {
+                    Button(RingLocalization.text(.aboutCancelDownload)) {
                         update.cancelDownload()
                     }
                     .buttonStyle(AboutButtonStyle())
@@ -127,7 +128,7 @@ struct UpdatePromptView: View {
         case .installing:
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("正在安装，完成后将自动重启。")
+                Text(RingLocalization.text(.aboutInstallingRestart))
                     .font(.system(size: 12.5))
                     .foregroundStyle(HTMLSpecs.textSecondary)
                 Spacer()
@@ -141,12 +142,12 @@ struct UpdatePromptView: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button("跳过此版本", action: onSkipVersion)
+                    Button(RingLocalization.text(.updateSkipVersion), action: onSkipVersion)
                         .buttonStyle(AboutButtonStyle())
                     Spacer()
-                    Button("稍后提醒", action: onRemindLater)
+                    Button(RingLocalization.text(.updateRemindLater), action: onRemindLater)
                         .buttonStyle(AboutButtonStyle())
-                    Button("重试检查") {
+                    Button(RingLocalization.text(.updateRetryCheck)) {
                         update.check()
                     }
                     .buttonStyle(AboutButtonStyle(prominent: true))
@@ -156,7 +157,7 @@ struct UpdatePromptView: View {
         case .checking:
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("正在检查更新…")
+                Text(RingLocalization.text(.aboutChecking))
                     .font(.system(size: 12.5))
                     .foregroundStyle(HTMLSpecs.textSecondary)
                 Spacer()
@@ -165,12 +166,12 @@ struct UpdatePromptView: View {
 
         case .idle, .upToDate, .available:
             HStack(spacing: 8) {
-                Button("跳过此版本", action: onSkipVersion)
+                Button(RingLocalization.text(.updateSkipVersion), action: onSkipVersion)
                     .buttonStyle(AboutButtonStyle())
                 Spacer()
-                Button("稍后提醒", action: onRemindLater)
+                Button(RingLocalization.text(.updateRemindLater), action: onRemindLater)
                     .buttonStyle(AboutButtonStyle())
-                Button("立即更新") {
+                Button(RingLocalization.text(.aboutUpdateNow)) {
                     update.restoreCachedCandidateIfNeeded(candidate)
                     update.downloadAndInstall()
                 }
@@ -251,12 +252,16 @@ final class UpdatePromptWindowController: NSObject, NSWindowDelegate {
         closeProgrammatically()
     }
 
+    func updateLocalizedTitle() {
+        window?.title = RingLocalization.text(.updateWindowTitle)
+    }
+
     /// Builds the update prompt window with dynamic system/app appearance inheritance (never locks `.aqua`).
     func makeWindow(rootView: UpdatePromptView) -> NSWindow {
         let hosting = NSHostingController(rootView: rootView)
         let newWindow = NSWindow(contentViewController: hosting)
         newWindow.styleMask = [.titled, .closable, .fullSizeContentView]
-        newWindow.title = "发现新版本"
+        newWindow.title = RingLocalization.text(.updateWindowTitle)
         newWindow.titlebarAppearsTransparent = true
         newWindow.titleVisibility = .hidden
         newWindow.backgroundColor = HTMLSpecs.windowBackgroundNS

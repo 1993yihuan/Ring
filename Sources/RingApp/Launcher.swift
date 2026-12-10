@@ -216,7 +216,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         } else if app.isTerminated {
             launch(fallbackAction, completion: completion)
         } else {
-            completion(nil, SlotActionDispatchError.openFailed("无法切回 \(target.displayName)").description)
+            completion(nil, SlotActionDispatchError.openFailed(RingLocalization.format(.launcherSwitchBackFailed, target.displayName)).description)
         }
     }
 
@@ -402,7 +402,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         if NSWorkspace.shared.open(url) {
             completion(nil)
         } else {
-            completion(SlotActionDispatchError.openFailed("系统未能打开链接：\(reference.urlString)").description)
+            completion(SlotActionDispatchError.openFailed(RingLocalization.format(.launcherOpenURLFailed, reference.urlString)).description)
         }
     }
 
@@ -415,7 +415,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         if NSWorkspace.shared.open(url) {
             completion(nil)
         } else {
-            completion(SlotActionDispatchError.openFailed("系统未能打开：\(reference.path)").description)
+            completion(SlotActionDispatchError.openFailed(RingLocalization.format(.launcherOpenFileFailed, reference.path)).description)
         }
     }
 
@@ -444,7 +444,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
             if process.terminationStatus == 0 {
                 return nil
             }
-            return "pmset 退出码 \(process.terminationStatus)"
+            return RingLocalization.format(.launcherPmsetExitCode, process.terminationStatus)
         } catch {
             return error.localizedDescription
         }
@@ -499,7 +499,8 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
 extension RunningAppIdentity {
     init(runningApplication app: NSRunningApplication) {
         let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallbackName = app.bundleURL?.deletingPathExtension().lastPathComponent ?? "上一个应用"
+        let fallbackName = app.bundleURL?.deletingPathExtension().lastPathComponent
+            ?? RingLocalization.text(.previousAppFallback)
         self.init(processIdentifier: app.processIdentifier,
                   bundleIdentifier: app.bundleIdentifier,
                   bundlePath: app.bundleURL?.path,

@@ -37,7 +37,7 @@ public struct SemanticVersion: Comparable, Hashable, Codable, Sendable, CustomSt
         let container = try decoder.singleValueContainer()
         let raw = try container.decode(String.self)
         guard let parsed = SemanticVersion(string: raw) else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "无效语义化版本号：\(raw)")
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid semantic version: \(raw)")
         }
         self = parsed
     }
@@ -133,23 +133,23 @@ public enum UpdateFailure: Error, Sendable, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .noPublishedRelease:
-            return "没有可用的正式版本"
+            return RingLocalization.text(.updateNoStableRelease)
         case .missingDigest(let tag):
-            return "\(tag) 的下载文件没有官方摘要，无法校验，已停止"
+            return RingLocalization.format(.updateMissingDigest, tag)
         case .noAssetForArchitecture(let tag):
-            return "\(tag) 没有适合这台 Mac 的安装包"
+            return RingLocalization.format(.updateNoMatchingAsset, tag)
         case .downloadFailed(let reason):
-            return "下载失败：\(reason)"
+            return RingLocalization.format(.updateDownloadFailed, reason)
         case .digestMismatch(let expected, let actual):
-            return "下载文件校验不通过（期望 \(expected)，实际 \(actual)）"
+            return RingLocalization.format(.updateDigestMismatch, expected, actual)
         case .invalidPackage(let reason):
-            return "安装包不符合要求：\(reason)"
+            return RingLocalization.format(.updateInvalidPackage, reason)
         case .targetNotWritable(let path):
-            return "没有权限写入 \(path)，请用 DMG 手动安装到该位置"
+            return RingLocalization.format(.updateTargetNotWritable, path)
         case .installFailed(let reason):
-            return "安装失败：\(reason)"
+            return RingLocalization.format(.updateInstallFailed, reason)
         case .targetChanged(let reason):
-            return "要替换的 Ring.app 与正在运行的不是同一份：\(reason)"
+            return RingLocalization.format(.updateTargetChanged, reason)
         }
     }
 }
@@ -272,30 +272,48 @@ public enum PackageValidation {
                                 macOS: (major: Int, minor: Int)) -> [String] {
         var problems: [String] = []
         if facts.bundleIdentifier != UpdatePolicy.expectedBundleIdentifier {
-            problems.append("包标识是 \(facts.bundleIdentifier ?? "无")，不是 \(UpdatePolicy.expectedBundleIdentifier)")
+            problems.append(
+                RingLocalization.format(
+                    .updateProblemBundleID,
+                    facts.bundleIdentifier ?? RingLocalization.text(.updateProblemBundleIDNone),
+                    UpdatePolicy.expectedBundleIdentifier
+                )
+            )
         }
         if let version = facts.shortVersion.flatMap(SemanticVersion.init(string:)) {
             if version != expectedVersion {
-                problems.append("包内版本 \(version) 与发布版本 \(expectedVersion) 不一致")
+                problems.append(RingLocalization.format(.updateProblemVersionMismatch, version, expectedVersion))
             }
         } else {
-            problems.append("包内版本号无法识别")
+            problems.append(RingLocalization.text(.updateProblemVersionUnrecognized))
         }
         if !facts.architectures.contains(architecture.rawValue) {
-            problems.append("包的架构 \(facts.architectures.joined(separator: "/")) 不含 \(architecture.rawValue)")
+            problems.append(
+                RingLocalization.format(
+                    .updateProblemArchMismatch,
+                    facts.architectures.joined(separator: "/"),
+                    architecture.rawValue
+                )
+            )
         }
         if !facts.hasMainExecutable {
-            problems.append("包内没有主可执行文件")
+            problems.append(RingLocalization.text(.updateProblemNoExecutable))
         }
         if !facts.hasLicense {
-            problems.append("包内缺少 LICENSE")
+            problems.append(RingLocalization.text(.updateProblemMissingLicense))
         }
         if !facts.signatureValid {
-            problems.append("包的签名自检没有通过")
+            problems.append(RingLocalization.text(.updateProblemSignatureFailed))
         }
         if let minimum = facts.minimumSystemVersion.flatMap(minimumSystemVersion(from:)) {
             if minimum.major > macOS.major || (minimum.major == macOS.major && minimum.minor > macOS.minor) {
-                problems.append("这个版本要求 macOS \(minimum.major).\(minimum.minor)，当前是 \(macOS.major).\(macOS.minor)")
+                problems.append(
+                    RingLocalization.format(
+                        .updateProblemMinOS,
+                        "\(minimum.major).\(minimum.minor)",
+                        "\(macOS.major).\(macOS.minor)"
+                    )
+                )
             }
         }
         return problems

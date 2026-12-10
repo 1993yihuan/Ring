@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 enum SlotFilePicker {
     static func pickLeafAction() -> LeafSlotAction? {
         let panel = NSOpenPanel()
+        panel.title = RingLocalization.text(.openPanelChooseFileTitle)
+        panel.prompt = RingLocalization.text(.openPanelChooseButton)
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -40,6 +42,8 @@ enum SlotFilePicker {
 
     static func pickAppResult() -> AppPickResult {
         let panel = NSOpenPanel()
+        panel.title = RingLocalization.text(.openPanelChooseAppTitle)
+        panel.prompt = RingLocalization.text(.openPanelChooseButton)
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -70,6 +74,7 @@ struct FolderAppCandidatePicker: View {
     let highlightedApp: AppReference?
     let onPickCandidate: (QuickAppCandidate) -> Void
     let onPickCustomApp: () -> Void
+    @ObservedObject private var localization = AppLocalization.shared
 
     private var filteredCandidates: [QuickAppCandidate] {
         QuickAppFilter.filter(candidates: allCandidates, query: searchText)
@@ -83,9 +88,9 @@ struct FolderAppCandidatePicker: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(HTMLSpecs.textTertiary)
                 TextField(
-                    "筛选应用...",
+                    RingLocalization.text(.folderItemFilterApps),
                     text: $searchText,
-                    prompt: Text("筛选应用...").foregroundColor(HTMLSpecs.textTertiary)
+                    prompt: Text(RingLocalization.text(.folderItemFilterApps)).foregroundColor(HTMLSpecs.textTertiary)
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
@@ -103,18 +108,18 @@ struct FolderAppCandidatePicker: View {
                 }
 
                 if !allCandidates.isEmpty {
-                    Text("共 \(candidates.count) 项")
+                    Text(RingLocalization.format(.commonTotalCount, candidates.count))
                         .font(.system(size: 10.5))
                         .foregroundStyle(HTMLSpecs.textTertiary)
                 }
 
-                Button("自选") {
+                Button(RingLocalization.text(.folderItemCustomApp)) {
                     onPickCustomApp()
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(HTMLSpecs.accentBlue)
-                .help("从访达浏览选择本地 .app 应用")
+                .help(RingLocalization.text(.folderItemCustomAppHelp))
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
@@ -126,14 +131,14 @@ struct FolderAppCandidatePicker: View {
             if candidates.isEmpty {
                 HStack(spacing: 8) {
                     Text(allCandidates.isEmpty
-                         ? "正在扫描本机应用..."
-                         : (searchText.isEmpty ? "未找到可用应用" : "未找到匹配“\(searchText)”的应用"))
+                         ? RingLocalization.text(.appScanning)
+                         : (searchText.isEmpty ? RingLocalization.text(.appEmptyNone) : RingLocalization.format(.appEmptyNoMatch, searchText)))
                         .font(.system(size: 11.5))
                         .foregroundStyle(HTMLSpecs.textTertiary)
 
                     Spacer()
 
-                    Button("浏览 .app…") {
+                    Button(RingLocalization.text(.folderItemBrowseApp)) {
                         onPickCustomApp()
                     }
                     .buttonStyle(.bordered)
@@ -218,6 +223,10 @@ struct FolderItemEditSectionView: View {
     let onSaveShortcut: () -> Void
     let onClearError: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var localization = AppLocalization.shared
+    @State private var isFileCustomIconExpanded: Bool = false
+
     private var editShortcutDraftBinding: Binding<ShortcutDraft> {
         Binding(
             get: {
@@ -252,7 +261,7 @@ struct FolderItemEditSectionView: View {
     private var editFileDisplayNameBinding: Binding<String> {
         Binding(
             get: {
-                if case .file(_, _, _, let displayName, _, _, _) = editor.session {
+                if case .file(_, _, _, let displayName, _, _, _, _) = editor.session {
                     return displayName
                 }
                 return ""
@@ -264,14 +273,29 @@ struct FolderItemEditSectionView: View {
         )
     }
 
+    private var editFileCustomIconBinding: Binding<CustomSlotIcon?> {
+        Binding(
+            get: {
+                if case .file(_, _, _, _, _, _, let customIcon, _) = editor.session {
+                    return customIcon
+                }
+                return nil
+            },
+            set: { newValue in
+                onClearError()
+                editor.updateFileCustomIcon(newValue)
+            }
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("编辑子项")
+                Text(RingLocalization.text(.folderItemEditTitle))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(HTMLSpecs.accentBlue)
 
-                Text("正在编辑：\(editingItem.displayName)")
+                Text(RingLocalization.format(.folderItemEditingName, editingItem.displayName))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(HTMLSpecs.textBodyMuted)
                     .lineLimit(1)
@@ -280,7 +304,7 @@ struct FolderItemEditSectionView: View {
                 Spacer()
 
                 if case .app = editor.session {
-                    Button("取消编辑") {
+                    Button(RingLocalization.text(.folderItemCancelEdit)) {
                         onCancelEdit()
                     }
                     .buttonStyle(.bordered)
@@ -303,13 +327,13 @@ struct FolderItemEditSectionView: View {
 
                     HStack(spacing: 8) {
                         Spacer()
-                        Button("取消编辑") {
+                        Button(RingLocalization.text(.folderItemCancelEdit)) {
                             onCancelEdit()
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
 
-                        Button("保存修改") {
+                        Button(RingLocalization.text(.folderItemSaveChanges)) {
                             onSaveWebURL()
                         }
                         .buttonStyle(.borderedProminent)
@@ -321,11 +345,12 @@ struct FolderItemEditSectionView: View {
                 .background(editContainerBackground)
                 .overlay(editContainerBorder)
 
-            case .file(_, _, let path, let displayName, let isDirectory, let bookmarkData, let pendingApp):
+            case .file(_, _, let path, let displayName, let isDirectory, let bookmarkData, let customIcon, let pendingApp):
                 editFileForm(path: path,
                              displayName: displayName,
                              isDirectory: isDirectory,
                              bookmarkData: bookmarkData,
+                             customIcon: customIcon,
                              pendingApp: pendingApp)
 
             case .app(_, let currentApp):
@@ -364,13 +389,13 @@ struct FolderItemEditSectionView: View {
 
                     HStack(spacing: 8) {
                         Spacer()
-                        Button("取消编辑") {
+                        Button(RingLocalization.text(.folderItemCancelEdit)) {
                             onCancelEdit()
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
 
-                        Button("保存修改") {
+                        Button(RingLocalization.text(.folderItemSaveChanges)) {
                             onSaveShortcut()
                         }
                         .buttonStyle(.borderedProminent)
@@ -386,12 +411,16 @@ struct FolderItemEditSectionView: View {
                 EmptyView()
             }
         }
+        .onChange(of: editingItem.id) { _ in
+            isFileCustomIconExpanded = false
+        }
     }
 
     private func editFileForm(path: String,
                               displayName: String,
                               isDirectory: Bool,
                               bookmarkData: Data?,
+                              customIcon: CustomSlotIcon?,
                               pendingApp: AppReference?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
@@ -404,11 +433,15 @@ struct FolderItemEditSectionView: View {
                     let previewRef = FileReference(path: path,
                                                    displayName: displayName,
                                                    isDirectory: isDirectory,
-                                                   bookmarkData: bookmarkData)
-                    Image(nsImage: iconProvider.icon(forFile: previewRef))
+                                                   bookmarkData: bookmarkData,
+                                                   customIcon: customIcon)
+                    Image(nsImage: iconProvider.icon(forFile: previewRef,
+                                                     size: CGSize(width: 34, height: 34),
+                                                     isDark: colorScheme == .dark))
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(width: 34, height: 34)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
 
                 Text(pendingApp?.path ?? path)
@@ -419,7 +452,7 @@ struct FolderItemEditSectionView: View {
 
                 Spacer()
 
-                Button("重新选择…") {
+                Button(RingLocalization.text(.folderItemRechoose)) {
                     if let leaf = SlotFilePicker.pickLeafAction() {
                         editor.applyFilePickerResult(leaf)
                         onClearError()
@@ -430,19 +463,19 @@ struct FolderItemEditSectionView: View {
             }
 
             if let pendingApp {
-                Text("已改选应用「\(pendingApp.displayName)」，保存后将转为应用项")
+                Text(RingLocalization.format(.folderItemConvertedToApp, pendingApp.displayName))
                     .font(.system(size: 11.5))
                     .foregroundStyle(HTMLSpecs.accentBlue)
             } else {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("显示名称")
+                    Text(RingLocalization.text(.commonDisplayName))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(HTMLSpecs.textBodyMuted)
 
                     TextField(
-                        "输入显示名称",
+                        RingLocalization.text(.folderItemDisplayNamePlaceholder),
                         text: editFileDisplayNameBinding,
-                        prompt: Text("输入显示名称").foregroundColor(HTMLSpecs.textTertiary)
+                        prompt: Text(RingLocalization.text(.folderItemDisplayNamePlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
                     )
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
@@ -458,17 +491,32 @@ struct FolderItemEditSectionView: View {
                             .strokeBorder(HTMLSpecs.controlBorder, lineWidth: 1)
                     )
                 }
+
+                let defaultRef = FileReference(path: path,
+                                               displayName: displayName,
+                                               isDirectory: isDirectory,
+                                               bookmarkData: bookmarkData,
+                                               customIcon: nil)
+                CustomIconDisclosureBlock(
+                    customIcon: editFileCustomIconBinding,
+                    isExpanded: $isFileCustomIconExpanded,
+                    defaultPreviewImage: iconProvider.icon(forFile: defaultRef,
+                                                           size: CGSize(width: 34, height: 34),
+                                                           isDark: colorScheme == .dark),
+                    iconProvider: iconProvider,
+                    compact: true
+                )
             }
 
             HStack(spacing: 8) {
                 Spacer()
-                Button("取消编辑") {
+                Button(RingLocalization.text(.folderItemCancelEdit)) {
                     onCancelEdit()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button("保存修改") {
+                Button(RingLocalization.text(.folderItemSaveChanges)) {
                     onSaveFile()
                 }
                 .buttonStyle(.borderedProminent)

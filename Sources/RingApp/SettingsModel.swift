@@ -17,18 +17,21 @@ final class SettingsModel: ObservableObject {
     @Published var showMenuBarIcon: Bool
     @Published var ringSize: RingSizePreset
     @Published var appearanceMode: AppearanceMode
+    @Published var appLanguage: AppLanguage
     @Published var lastError: String?
     @Published var activePickerTarget: PickerTarget?
 
     let iconProvider: SlotIconProvider
     let metadataFetcher: WebMetadataFetcher
     private let store: SlotStore
+    private let localization: AppLocalization
     private var config: LauncherConfiguration
     var onConfigChange: ((LauncherConfiguration) -> Void)?
 
     init(config: LauncherConfiguration,
          store: SlotStore,
-         iconProvider: SlotIconProvider? = nil) {
+         iconProvider: SlotIconProvider? = nil,
+         localization: AppLocalization? = nil) {
         self.config = config.normalized()
         self.slots = self.config.slots
         self.visibleSlotCount = self.config.visibleSlotCount
@@ -40,7 +43,9 @@ final class SettingsModel: ObservableObject {
         self.showMenuBarIcon = self.config.showMenuBarIcon
         self.ringSize = self.config.ringSize
         self.appearanceMode = self.config.appearanceMode
+        self.appLanguage = self.config.appLanguage
         self.store = store
+        self.localization = localization ?? AppLocalization.shared
         self.iconProvider = iconProvider ?? SlotIconProvider(dataDirectory: store.directory)
         self.metadataFetcher = WebMetadataFetcher(dataDirectory: store.directory)
     }
@@ -75,7 +80,7 @@ final class SettingsModel: ObservableObject {
         case .selected(let reference):
             assignAction(.app(reference), toSlotID: targetSlotID)
         case .invalidExtension:
-            lastError = "仅支持 .app 应用包"
+            lastError = RingLocalization.text(.settingsOnlyAppBundle)
         case .cancelled:
             break
         }
@@ -101,7 +106,7 @@ final class SettingsModel: ObservableObject {
 
     func commitEntranceDuration() {
         guard let typed = LauncherConfiguration.entranceMilliseconds(fromInput: entranceDurationText) else {
-            entranceDurationError = "展开时长需为 0…2000 之间的整数毫秒，已恢复为 \(entranceDurationMilliseconds)"
+            entranceDurationError = RingLocalization.format(.settingsInvalidDuration, entranceDurationMilliseconds)
             entranceDurationText = String(entranceDurationMilliseconds)
             return
         }
@@ -150,6 +155,15 @@ final class SettingsModel: ObservableObject {
         commit()
     }
 
+    func setAppLanguage(_ language: AppLanguage) {
+        guard language != appLanguage else { return }
+        appLanguage = language
+        commit()
+        if lastError == nil {
+            localization.apply(appLanguage: config.appLanguage)
+        }
+    }
+
     func save() {
         commit()
     }
@@ -164,7 +178,7 @@ final class SettingsModel: ObservableObject {
             entranceDurationMilliseconds = typed
             entranceDurationError = nil
         } else {
-            entranceDurationError = "展开时长需为 0…2000 之间的整数毫秒，已恢复为 \(entranceDurationMilliseconds)"
+            entranceDurationError = RingLocalization.format(.settingsInvalidDuration, entranceDurationMilliseconds)
             entranceDurationText = String(entranceDurationMilliseconds)
         }
         var updated = config
@@ -177,6 +191,7 @@ final class SettingsModel: ObservableObject {
         updated.showMenuBarIcon = showMenuBarIcon
         updated.ringSize = ringSize
         updated.appearanceMode = appearanceMode
+        updated.appLanguage = appLanguage
         do {
             let normalized = updated.normalized()
             try store.save(normalized)
@@ -186,7 +201,7 @@ final class SettingsModel: ObservableObject {
             onConfigChange?(normalized)
         } catch {
             syncPublishedFields(from: config)
-            lastError = "未保存：\(error.localizedDescription)"
+            lastError = RingLocalization.format(.settingsNotSaved, error.localizedDescription)
         }
     }
 
@@ -201,5 +216,6 @@ final class SettingsModel: ObservableObject {
         showMenuBarIcon = source.showMenuBarIcon
         ringSize = source.ringSize
         appearanceMode = source.appearanceMode
+        appLanguage = source.appLanguage
     }
 }

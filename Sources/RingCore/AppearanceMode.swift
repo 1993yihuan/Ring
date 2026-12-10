@@ -10,11 +10,11 @@ public enum AppearanceMode: String, Codable, Sendable, Equatable, CaseIterable {
     public var displayName: String {
         switch self {
         case .system:
-            return "跟随系统"
+            return RingLocalization.text(.appearanceSystem)
         case .light:
-            return "浅色"
+            return RingLocalization.text(.appearanceLight)
         case .dark:
-            return "深色"
+            return RingLocalization.text(.appearanceDark)
         }
     }
 }

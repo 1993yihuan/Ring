@@ -144,7 +144,8 @@ final class UpdateModel: ObservableObject {
         self.service = service
         self.target = target ?? bundle.bundleURL
         self.launchIdentity = launchIdentity
-        self.currentVersionText = (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "未知"
+        self.currentVersionText = (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+            ?? RingLocalization.text(.updateVersionUnknown)
         self.currentVersion = SemanticVersion(string: currentVersionText)
     }
 
@@ -158,7 +159,7 @@ final class UpdateModel: ObservableObject {
     func check() {
         guard !isBusy else { return }
         guard let current = currentVersion else {
-            let message = "当前版本号无法识别（\(currentVersionText)），已停止检查"
+            let message = RingLocalization.format(.updateCurrentVersionUnrecognized, currentVersionText)
             phase = .failed(message)
             onManualCheckCompleted?(.failure(.downloadFailed(message)))
             return
@@ -174,7 +175,7 @@ final class UpdateModel: ObservableObject {
                     self.phase = .failed(failure.description)
                     self.onManualCheckCompleted?(.failure(failure))
                 case .success(.notModified):
-                    let failure = UpdateFailure.downloadFailed("GitHub 未返回版本列表")
+                    let failure = UpdateFailure.downloadFailed(RingLocalization.text(.updateNoReleasesReturned))
                     self.phase = .failed(failure.description)
                     self.onManualCheckCompleted?(.failure(failure))
                 case .success(.modified(let releases, let etag)):

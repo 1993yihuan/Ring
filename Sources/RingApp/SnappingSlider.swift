@@ -1,4 +1,5 @@
 import AppKit
+import RingCore
 import SwiftUI
 
 // MARK: - 原生无刻度虚线 50ms 离散步进滑块（采用零刻度 AppKit 控件 + 精准 50ms 吸附与键盘/无障碍事件）
@@ -25,11 +26,11 @@ final class SnappingSlider: NSSlider {
     }
 
     override func accessibilityValue() -> Any? {
-        return "\(Int(doubleValue)) 毫秒"
+        return RingLocalization.format(.ringEntranceDurationUnitMs, Int(doubleValue))
     }
 
     override func accessibilityLabel() -> String? {
-        return "展开时长"
+        return RingLocalization.text(.ringEntranceDuration)
     }
 
     private func snap(_ val: Double) -> Double {

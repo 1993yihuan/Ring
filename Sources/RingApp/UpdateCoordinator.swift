@@ -181,6 +181,10 @@ final class UpdateCoordinator: ObservableObject {
         refreshPresentation(allowPrompt: false)
     }
 
+    func updatePromptWindowTitle() {
+        promptController.updateLocalizedTitle()
+    }
+
     func applyStatusPresentation(to statusItem: NSStatusItem?,
                                  menu: NSMenu?,
                                  monitorRunning: Bool,
@@ -192,10 +196,10 @@ final class UpdateCoordinator: ObservableObject {
         if let button = statusItem?.button {
             button.image = StatusItemIcon.makeImage(hasBadge: presentation.showStatusBadge)
             var tip = monitorRunning
-                ? "Ring：\(triggerName) 监听运行中"
-                : "Ring：\(triggerName) 监听不可用"
+                ? RingLocalization.format(.statusTooltipRunning, triggerName)
+                : RingLocalization.format(.statusTooltipUnavailable, triggerName)
             if let candidate = presentation.availableCandidate {
-                tip += "\n发现新版本 v\(candidate.version.description)"
+                tip += "\n" + RingLocalization.format(.statusTooltipUpdateFound, candidate.version.description)
             }
             button.toolTip = tip
         }
@@ -204,7 +208,7 @@ final class UpdateCoordinator: ObservableObject {
             menu.removeAllItems()
             if let candidate = presentation.availableCandidate {
                 let updateItem = NSMenuItem(
-                    title: "发现新版本 v\(candidate.version.description)…",
+                    title: RingLocalization.format(.statusMenuUpdateItem, candidate.version.description),
                     action: openAboutAction,
                     keyEquivalent: ""
                 )
@@ -212,11 +216,11 @@ final class UpdateCoordinator: ObservableObject {
                 menu.addItem(updateItem)
                 menu.addItem(.separator())
             }
-            let settingsItem = NSMenuItem(title: "设置…", action: openSettingsAction, keyEquivalent: ",")
+            let settingsItem = NSMenuItem(title: RingLocalization.text(.menuSettings), action: openSettingsAction, keyEquivalent: ",")
             settingsItem.target = settingsTarget
             menu.addItem(settingsItem)
             menu.addItem(.separator())
-            let quitItem = NSMenuItem(title: "退出 Ring", action: quitAction, keyEquivalent: "q")
+            let quitItem = NSMenuItem(title: RingLocalization.text(.statusMenuQuitRing), action: quitAction, keyEquivalent: "q")
             quitItem.target = settingsTarget
             menu.addItem(quitItem)
         }

@@ -191,10 +191,10 @@ extension AppCoordinator {
 
     func presentErrorAlert(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "无法执行操作"
+        alert.messageText = RingLocalization.text(.launcherAlertTitle)
         alert.informativeText = message
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: RingLocalization.text(.launcherAlertOK))
         alert.runModal()
     }
 }

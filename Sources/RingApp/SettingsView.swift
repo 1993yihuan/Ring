@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
+    @ObservedObject private var localization = AppLocalization.shared
     let activeTrigger: TriggerBinding
     let triggerHint: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -122,6 +123,7 @@ private struct MinimumHeightContainerLayout: Layout {
 
 private struct RingMainCard: View {
     @ObservedObject var model: SettingsModel
+    @ObservedObject private var localization = AppLocalization.shared
     let activeTrigger: TriggerBinding
     let triggerHint: String
     let isToastVisible: Bool
@@ -141,14 +143,14 @@ private struct RingMainCard: View {
 
     private var shortTriggerKey: String {
         switch activeTrigger {
-        case .doubleTap(.command): return "双击 ⌘"
-        case .doubleTap(.option): return "双击 ⌥"
+        case .doubleTap(.command): return RingLocalization.text(.ringTriggerDoubleCmd)
+        case .doubleTap(.option): return RingLocalization.text(.ringTriggerDoubleOpt)
         case .combination(let combination): return combination.displayText
         }
     }
 
     private var previewButtonHelp: String {
-        "按当前展开时长预览轻盈开合动画"
+        RingLocalization.text(.ringPreviewAnimationHelp)
     }
 
     var body: some View {
@@ -185,7 +187,7 @@ private struct RingMainCard: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text("环形槽位")
+            Text(RingLocalization.text(.ringPageTitle))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(HTMLSpecs.textColor)
             Spacer(minLength: 8)
@@ -195,7 +197,7 @@ private struct RingMainCard: View {
                 Circle()
                     .fill(filledCount == model.visibleSlotCount ? Color(red: 16/255, green: 185/255, blue: 129/255) : Color(red: 245/255, green: 158/255, blue: 11/255))
                     .frame(width: 6, height: 6)
-                Text("已配置 \(filledCount) / \(model.visibleSlotCount)")
+                Text(RingLocalization.format(.ringConfiguredCount, filledCount, model.visibleSlotCount))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(HTMLSpecs.textBodyMuted)
             }
@@ -214,7 +216,7 @@ private struct RingMainCard: View {
                     Image(systemName: "play.fill")
                         .font(.system(size: 9))
                         .foregroundColor(HTMLSpecs.accentBlue)
-                    Text("预览动画")
+                    Text(RingLocalization.text(.ringPreviewAnimation))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(HTMLSpecs.textColor)
                 }
@@ -242,7 +244,7 @@ private struct RingMainCard: View {
             HStack(alignment: .center, spacing: 0) {
                 // 左列：按内容自然占宽并禁止标签截断，确保 800×560 下「可见位置数」完整显示
                 HStack(alignment: .center, spacing: 10) {
-                    Text("可见位置数")
+                    Text(RingLocalization.text(.ringVisibleSlots))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(HTMLSpecs.textPrimaryMuted)
                         .lineLimit(1)
@@ -255,7 +257,7 @@ private struct RingMainCard: View {
                         itemWidth: 28,
                         trackWidth: 174,
                         label: { "\($0)" },
-                        accessibilityLabel: { "可见位置数 \($0)" },
+                        accessibilityLabel: { RingLocalization.format(.ringVisibleSlotsA11y, $0) },
                         onSelect: { count in
                             model.setVisibleSlotCount(count)
                             sanitizeSelection()
@@ -272,7 +274,7 @@ private struct RingMainCard: View {
                 // 右列：展开时长（弹性占用剩余宽度，滑块自适应伸缩）
                 HStack(alignment: .center, spacing: 8) {
                     HStack(spacing: 4) {
-                        Text("展开时长")
+                        Text(RingLocalization.text(.ringEntranceDuration))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(HTMLSpecs.textPrimaryMuted)
                             .lineLimit(1)
@@ -285,7 +287,7 @@ private struct RingMainCard: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(HTMLSpecs.textSecondary)
                         }
-                        .help("0 表示立即显示（范围 0–2000 毫秒）")
+                        .help(RingLocalization.text(.ringEntranceDurationHelp))
                     }
 
                     Spacer(minLength: 4)
@@ -359,7 +361,7 @@ private struct RingMainCard: View {
             HStack(alignment: .center, spacing: 0) {
                 // 左列：圆环尺寸三档分段胶囊（视觉与首行「可见位置数」对齐，保持卡片总高度不变）
                 HStack(alignment: .center, spacing: 10) {
-                    Text("圆环尺寸")
+                    Text(RingLocalization.text(.ringSizeTitle))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(HTMLSpecs.textPrimaryMuted)
                         .lineLimit(1)
@@ -369,15 +371,15 @@ private struct RingMainCard: View {
                     SettingsSegmentedControl(
                         options: RingSizePreset.allCases,
                         selection: model.ringSize,
-                        itemWidth: 56,
-                        trackWidth: 174,
+                        itemWidth: 60,
+                        trackWidth: 184,
                         label: { $0.displayName },
-                        accessibilityLabel: { "圆环尺寸 \($0.displayName)" },
+                        accessibilityLabel: { RingLocalization.format(.ringSizeA11y, $0.displayName) },
                         onSelect: { preset in
                             guard model.ringSize != preset else { return }
                             model.setRingSize(preset)
                             if model.lastError == nil {
-                                onShowToast("圆环尺寸已设为「\(preset.displayName)」（外径 \(preset.plateDiameterPoints) pt）")
+                                onShowToast(RingLocalization.format(.ringSizeToast, preset.displayName, preset.plateDiameterPoints))
                             }
                         }
                     )
@@ -391,7 +393,7 @@ private struct RingMainCard: View {
                 // 右列：圆环中心显示文字（标题 + ? 提示气泡 + 开关，确保 800×560 下不截断）
                 HStack(alignment: .center, spacing: 8) {
                     HStack(spacing: 4) {
-                        Text("圆环中心显示文字")
+                        Text(RingLocalization.text(.ringCenterLabelTitle))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(HTMLSpecs.textPrimaryMuted)
                             .lineLimit(1)
@@ -404,7 +406,7 @@ private struct RingMainCard: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(HTMLSpecs.textSecondary)
                         }
-                        .help("关闭后一并隐藏应用名、空位等所有环心文字")
+                        .help(RingLocalization.text(.ringCenterLabelHelp))
                     }
 
                     Spacer(minLength: 8)
@@ -413,12 +415,12 @@ private struct RingMainCard: View {
                         get: { model.showCenterLabelOnHover },
                         set: { model.setShowCenterLabelOnHover($0) }
                     )) {
-                        Text("圆环中心显示文字")
+                        Text(RingLocalization.text(.ringCenterLabelTitle))
                     }
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(HTMLSpecs.accentBlue)
-                    .accessibilityLabel("圆环中心显示文字")
+                    .accessibilityLabel(RingLocalization.text(.ringCenterLabelTitle))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.leading, 14)
@@ -485,20 +487,20 @@ private struct RingMainCard: View {
 
             // 4. 极简快捷键提示行（短键帽 + help 完整气泡；视口底部浮层提示显示时淡出避免重叠）
             HStack(spacing: 12) {
-                Text("拖拽重排")
+                Text(RingLocalization.text(.ringFooterDragReorder))
                 Text("·").opacity(0.4)
                 HStack(spacing: 4) {
                     MacKbdText(key: "↵")
-                    Text("编辑/更换")
+                    Text(RingLocalization.text(.ringFooterEditOrReplace))
                 }
                 Text("·").opacity(0.4)
                 HStack(spacing: 4) {
                     MacKbdText(key: "⌫")
-                    Text("移除")
+                    Text(RingLocalization.text(.ringFooterRemove))
                 }
                 Text("·").opacity(0.4)
                 HStack(spacing: 4) {
-                    Text("当前触发：")
+                    Text(RingLocalization.text(.ringFooterCurrentTrigger))
                     MacKbdText(key: shortTriggerKey)
                 }
                 .help(triggerHint)
@@ -538,11 +540,11 @@ private struct RingMainCard: View {
         let effectiveReduceMotion = reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         if durationMs == 0 {
-            onShowToast("展开时长为 0 ms（立即显示）")
+            onShowToast(RingLocalization.text(.ringToastZeroMs))
         } else if effectiveReduceMotion {
-            onShowToast("已开启「减弱动态效果」（立即显示）")
+            onShowToast(RingLocalization.text(.ringToastReduceMotion))
         } else {
-            onShowToast("正在预览「轻盈开合」（\(durationMs) ms）")
+            onShowToast(RingLocalization.format(.ringToastPreviewing, durationMs))
         }
 
         previewBridge.play(entranceMilliseconds: durationMs,
@@ -577,17 +579,18 @@ struct MacKbdText: View {
 
 struct SettingsFooterView: View {
     @ObservedObject var model: SettingsModel
+    @ObservedObject private var localization = AppLocalization.shared
 
     var body: some View {
         HStack(spacing: 12) {
             Button {
                 model.revealConfiguration()
             } label: {
-                Label("打开配置目录", systemImage: "folder")
+                Label(RingLocalization.text(.ringFooterOpenConfigDir), systemImage: "folder")
             }
             .buttonStyle(.link)
             .font(.system(size: 12.5, weight: .medium))
-            .help("在访达中显示 configuration.json")
+            .help(RingLocalization.text(.ringFooterOpenConfigDirHelp))
 
             Spacer(minLength: 8)
 
@@ -598,7 +601,7 @@ struct SettingsFooterView: View {
                     .lineLimit(1)
                     .help(error)
             } else {
-                Text("所有更改已保存")
+                Text(RingLocalization.text(.ringFooterAllSaved))
                     .font(.system(size: 12))
                     .foregroundColor(HTMLSpecs.textTertiary)
             }

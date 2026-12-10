@@ -7,6 +7,7 @@ import SwiftUI
 /// chord. Every choice applies and saves at once; there is no second save step to forget.
 struct TriggersSettingsPage: View {
     @ObservedObject var trigger: TriggerController
+    @ObservedObject private var localization = AppLocalization.shared
     @State private var recording = false
     /// A recorded chord must not fire from the keystroke that recorded it, nor from the
     /// auto-repeat of a key the user is still holding.
@@ -21,39 +22,41 @@ struct TriggersSettingsPage: View {
         case combination
     }
 
-    private static let combinationDetailHelp = "⌘Space、⌃Space、⌘Tab 等系统组合会被拒绝。Shift 加字母等于大写输入，Option 加字母可能产生特殊字符或参与输入法组合。录制时只接收本窗口按键，按 Esc 取消；注册成功表示系统接受了该组合，不保证每个应用都会送达。"
+    private var combinationDetailHelp: String {
+        RingLocalization.text(.triggersCombinationDetailHelp)
+    }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsPageHeading(
-                    title: "触发与手势",
-                    subtitle: "自定义唤出 Ring 环形启动器的快捷键与指针交互方式"
+                    title: RingLocalization.text(.triggersHeadingTitle),
+                    subtitle: RingLocalization.text(.triggersHeadingSubtitle)
                 )
 
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("启动方式")
+                        Text(RingLocalization.text(.triggersLaunchMethodTitle))
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(HTMLSpecs.textColor)
                             .padding(.bottom, 2)
                         choiceRow(.doubleTap(.option),
                                   kind: .doubleOption,
-                                  title: "双击 Option",
-                                  detail: "连续按两次同一侧 Option 打开环形；第二次按住时移动指针选择，松开启动。")
+                                  title: RingLocalization.text(.triggersDoubleOptionTitle),
+                                  detail: RingLocalization.text(.triggersDoubleOptionDetail))
                         choiceRow(.doubleTap(.command),
                                   kind: .doubleCommand,
-                                  title: "双击 Command",
-                                  detail: "连续按两次同一侧 Command，操作与 Option 相同。按住 Command 时系统可能显示「键入以使用 Siri」提示，Ring 不改变系统行为。")
+                                  title: RingLocalization.text(.triggersDoubleCommandTitle),
+                                  detail: RingLocalization.text(.triggersDoubleCommandDetail))
                         combinationRow
                         messages
                     }
                 }
                 HStack(alignment: .center, spacing: 12) {
-                    Button("恢复默认（双击 Option）") { trigger.resetToDefault() }
+                    Button(RingLocalization.text(.triggersResetDefault)) { trigger.resetToDefault() }
                         .controlSize(.small)
                         .disabled(recording)
-                    Text("选择立即生效，保存在配置目录的 trigger.json；重启 Ring 后继续使用。")
+                    Text(RingLocalization.text(.triggersSaveHint))
                         .font(.system(size: 11.5))
                         .foregroundStyle(HTMLSpecs.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +135,7 @@ struct TriggersSettingsPage: View {
             radio(selected: isSelected).padding(.top, 2)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
-                    Text("自定义组合键")
+                    Text(RingLocalization.text(.triggersCombinationTitle))
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(HTMLSpecs.textColor)
 
@@ -144,16 +147,16 @@ struct TriggersSettingsPage: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(HTMLSpecs.textSecondary)
                     }
-                    .help(Self.combinationDetailHelp)
+                    .help(combinationDetailHelp)
 
                     combinationStatusBadge
 
-                    Button(recording ? "取消" : (trigger.binding.isCombination ? "重新录制" : "录制")) {
+                    Button(recording ? RingLocalization.text(.triggersCancel) : (trigger.binding.isCombination ? RingLocalization.text(.triggersRerecord) : RingLocalization.text(.triggersRecord))) {
                         if recording { endRecording(released: false) } else { beginRecording() }
                     }
                     .controlSize(.small)
                 }
-                Text("单修饰键（⌘ / ⌃ / ⌥ / ⇧）加普通键；按住唤出、先松任意键启动，按 Esc 取消录制。")
+                Text(RingLocalization.text(.triggersCombinationSubtitle))
                     .font(.system(size: 12))
                     .foregroundStyle(HTMLSpecs.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -191,7 +194,7 @@ struct TriggersSettingsPage: View {
         } else if trigger.binding.isCombination {
             MacKbdText(key: trigger.binding.shortTitle)
         } else {
-            Text("未设置")
+            Text(RingLocalization.text(.triggersUnset))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(HTMLSpecs.textTertiary)
                 .padding(.horizontal, 7)
@@ -204,15 +207,15 @@ struct TriggersSettingsPage: View {
     }
 
     private var status: String {
-        if waitingForRelease { return "已保存，松开按键…" }
-        if recording { return "请按下组合键…" }
-        return trigger.binding.isCombination ? trigger.binding.shortTitle : "未设置"
+        if waitingForRelease { return RingLocalization.text(.triggersWaitingRelease) }
+        if recording { return RingLocalization.text(.triggersPressCombination) }
+        return trigger.binding.isCombination ? trigger.binding.shortTitle : RingLocalization.text(.triggersUnset)
     }
 
     @ViewBuilder
     private var messages: some View {
         if trigger.isFallback {
-            Text("当前实际生效：\(trigger.activeBinding.shortTitle)；保存的选择是 \(trigger.binding.shortTitle)。")
+            Text(RingLocalization.format(.triggersFallbackActive, trigger.activeBinding.shortTitle, trigger.binding.shortTitle))
                 .font(.system(size: 11))
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)

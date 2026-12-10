@@ -14,13 +14,13 @@ final class HotKeyMonitor: HotKeyRegistrar {
         var description: String {
             switch self {
             case .installHandler(let status):
-                return "无法安装热键回调（\(status)）"
+                return RingLocalization.format(.hotKeyHandlerInstallFailed, status)
             case .register(let status):
                 // -9878 is eventHotKeyExistsErr: this exact combination is already registered by
                 // another registration. Anything else is a plain refusal, with its own code.
                 return status == -9878
-                    ? "该组合已被另一个应用或系统注册（\(status)）"
-                    : "系统没有接受这个组合（OSStatus \(status)）"
+                    ? RingLocalization.format(.hotKeyAlreadyTaken, status)
+                    : RingLocalization.format(.hotKeySystemRejected, status)
             }
         }
     }

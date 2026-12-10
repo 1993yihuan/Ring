@@ -17,12 +17,18 @@ struct ShortcutTabView: View {
     @Binding var selectedFileIsDirectory: Bool
     @Binding var fileDisplayName: String
     @Binding var fileBookmarkData: Data?
+    @Binding var fileCustomIcon: CustomSlotIcon?
     @Binding var shortcutError: String?
     let onRefreshShortcuts: () -> Void
     let onSelectAction: (SlotAction) -> Void
     let onCancel: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var localization = AppLocalization.shared
     @State private var isChooseFileHovered: Bool = false
+    @State private var isFileCustomIconExpanded: Bool = false
+
+    private static let fileSectionAnchorID = "ShortcutTabFileSection"
 
     private var hasSelectedFile: Bool {
         !selectedFilePath.isEmpty
@@ -37,62 +43,72 @@ struct ShortcutTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 16) {
-                    // Section 1: Apple Shortcuts
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Apple 快捷指令")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(HTMLSpecs.textPrimaryMuted)
-                            Spacer()
-                            Text("双击指令可快速保存")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(HTMLSpecs.textTertiary)
+            ScrollViewReader { scrollProxy in
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        // Section 1: Apple Shortcuts
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(RingLocalization.text(.shortcutAppleTitle))
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(HTMLSpecs.textPrimaryMuted)
+                                Spacer()
+                                Text(RingLocalization.text(.shortcutDoubleClickHint))
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(HTMLSpecs.textTertiary)
+                            }
+
+                            AppleShortcutPickerView(draft: $shortcutDraft,
+                                                    searchText: $shortcutSearchText,
+                                                    candidates: shortcutCandidates,
+                                                    isLoading: isLoadingShortcuts,
+                                                    hasLoaded: hasLoadedShortcuts,
+                                                    scanError: shortcutScanError,
+                                                    iconProvider: iconProvider,
+                                                    compact: false,
+                                                    saveButtonTitle: RingLocalization.text(.commonSave),
+                                                    onRefresh: onRefreshShortcuts,
+                                                    onCommit: { ref in
+                                                        onSelectAction(.shortcut(ref))
+                                                    })
+                                .padding(12)
+                                .background(sectionCardBackground)
+                                .overlay(sectionCardBorder)
                         }
 
-                        AppleShortcutPickerView(draft: $shortcutDraft,
-                                                searchText: $shortcutSearchText,
-                                                candidates: shortcutCandidates,
-                                                isLoading: isLoadingShortcuts,
-                                                hasLoaded: hasLoadedShortcuts,
-                                                scanError: shortcutScanError,
-                                                iconProvider: iconProvider,
-                                                compact: false,
-                                                saveButtonTitle: "保存",
-                                                onRefresh: onRefreshShortcuts,
-                                                onCommit: { ref in
-                                                    onSelectAction(.shortcut(ref))
-                                                })
-                            .padding(12)
-                            .background(sectionCardBackground)
-                            .overlay(sectionCardBorder)
+                        // Section 2: System Actions
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(RingLocalization.text(.shortcutSystemActionsTitle))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(HTMLSpecs.textPrimaryMuted)
+
+                            SystemActionGridView(iconProvider: iconProvider,
+                                                 selectedKind: selectedSystemActionKind,
+                                                 compact: false,
+                                                 onSelect: { kind in
+                                                     onSelectAction(.systemAction(kind))
+                                                 })
+                        }
+
+                        // Section 3: Open File or Folder
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(RingLocalization.text(.shortcutFileFolderTitle))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(HTMLSpecs.textPrimaryMuted)
+
+                            fileOrFolderCard
+                        }
+                        .id(Self.fileSectionAnchorID)
                     }
-
-                    // Section 2: System Actions
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("系统快捷动作")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(HTMLSpecs.textPrimaryMuted)
-
-                        SystemActionGridView(iconProvider: iconProvider,
-                                             selectedKind: selectedSystemActionKind,
-                                             compact: false,
-                                             onSelect: { kind in
-                                                 onSelectAction(.systemAction(kind))
-                                             })
-                    }
-
-                    // Section 3: Open File or Folder
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("打开文件或文件夹")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(HTMLSpecs.textPrimaryMuted)
-
-                        fileOrFolderCard
+                    .padding(16)
+                }
+                .onAppear {
+                    if case .file = initialAction {
+                        DispatchQueue.main.async {
+                            scrollProxy.scrollTo(Self.fileSectionAnchorID, anchor: .bottom)
+                        }
                     }
                 }
-                .padding(16)
             }
 
             Rectangle()
@@ -100,12 +116,12 @@ struct ShortcutTabView: View {
                 .frame(height: 1)
 
             HStack {
-                Text("支持快捷指令、免权限系统动作及文件/文件夹（.app 自动转为应用）")
+                Text(RingLocalization.text(.shortcutFooterHint))
                     .font(.system(size: 10.5))
                     .foregroundStyle(HTMLSpecs.textTertiary)
                     .lineLimit(1)
                 Spacer()
-                Button("取消") {
+                Button(RingLocalization.text(.commonCancel)) {
                     onCancel()
                 }
                 .buttonStyle(.plain)
@@ -125,11 +141,15 @@ struct ShortcutTabView: View {
                     let previewRef = FileReference(path: selectedFilePath,
                                                    displayName: fileDisplayName,
                                                    isDirectory: selectedFileIsDirectory,
-                                                   bookmarkData: fileBookmarkData)
-                    Image(nsImage: iconProvider.icon(forFile: previewRef))
+                                                   bookmarkData: fileBookmarkData,
+                                                   customIcon: fileCustomIcon)
+                    Image(nsImage: iconProvider.icon(forFile: previewRef,
+                                                     size: CGSize(width: 36, height: 36),
+                                                     isDark: colorScheme == .dark))
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 } else {
                     ZStack {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -142,7 +162,7 @@ struct ShortcutTabView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(hasSelectedFile ? selectedFilePath : "选择常用项目目录、文档或任意文件夹")
+                    Text(hasSelectedFile ? selectedFilePath : RingLocalization.text(.shortcutFilePrompt))
                         .font(.system(size: 11.5))
                         .foregroundStyle(hasSelectedFile ? HTMLSpecs.textBodyMuted : HTMLSpecs.textSecondary)
                         .lineLimit(2)
@@ -154,7 +174,7 @@ struct ShortcutTabView: View {
                 Button {
                     chooseFileOrFolder()
                 } label: {
-                    Text(hasSelectedFile ? "重新选择…" : "选择…")
+                    Text(hasSelectedFile ? RingLocalization.text(.shortcutRechoose) : RingLocalization.text(.shortcutChoose))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(HTMLSpecs.accentBlue)
                         .padding(.horizontal, 10)
@@ -170,12 +190,16 @@ struct ShortcutTabView: View {
 
             if hasSelectedFile {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("显示名称")
+                    Text(RingLocalization.text(.commonDisplayName))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(HTMLSpecs.textBodyMuted)
 
                     HStack(spacing: 8) {
-                        TextField("输入槽位名称", text: $fileDisplayName)
+                        TextField(
+                            RingLocalization.text(.shortcutFileDisplayNamePlaceholder),
+                            text: $fileDisplayName,
+                            prompt: Text(RingLocalization.text(.shortcutFileDisplayNamePlaceholder)).foregroundColor(HTMLSpecs.textTertiary)
+                        )
                             .textFieldStyle(.plain)
                             .font(.system(size: 12.5))
                             .foregroundColor(HTMLSpecs.textColor)
@@ -190,13 +214,28 @@ struct ShortcutTabView: View {
                                     .strokeBorder(HTMLSpecs.controlBorder, lineWidth: 1)
                             )
 
-                        Button("保存") {
+                        Button(RingLocalization.text(.commonSave)) {
                             saveFileShortcut()
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         .disabled(fileDisplayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+
+                    let defaultRef = FileReference(path: selectedFilePath,
+                                                   displayName: fileDisplayName,
+                                                   isDirectory: selectedFileIsDirectory,
+                                                   bookmarkData: fileBookmarkData,
+                                                   customIcon: nil)
+                    CustomIconDisclosureBlock(
+                        customIcon: $fileCustomIcon,
+                        isExpanded: $isFileCustomIconExpanded,
+                        defaultPreviewImage: iconProvider.icon(forFile: defaultRef,
+                                                               size: CGSize(width: 36, height: 36),
+                                                               isDark: colorScheme == .dark),
+                        iconProvider: iconProvider,
+                        compact: true
+                    )
                 }
             }
 
@@ -232,6 +271,9 @@ struct ShortcutTabView: View {
             selectedFileIsDirectory = fileRef.isDirectory
             fileDisplayName = fileRef.displayName
             fileBookmarkData = fileRef.bookmarkData
+            if let importedCustomIcon = fileRef.customIcon {
+                fileCustomIcon = importedCustomIcon
+            }
         case .webURL, .systemAction, .shortcut:
             break
         }
@@ -240,13 +282,14 @@ struct ShortcutTabView: View {
     private func saveFileShortcut() {
         let trimmed = fileDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !selectedFilePath.isEmpty, !trimmed.isEmpty else {
-            shortcutError = "请先选择文件或文件夹并填写名称"
+            shortcutError = RingLocalization.text(.shortcutSaveFileError)
             return
         }
         let ref = FileReference(path: selectedFilePath,
                                 displayName: trimmed,
                                 isDirectory: selectedFileIsDirectory,
-                                bookmarkData: fileBookmarkData)
+                                bookmarkData: fileBookmarkData,
+                                customIcon: fileCustomIcon)
         onSelectAction(.file(ref))
     }
 }

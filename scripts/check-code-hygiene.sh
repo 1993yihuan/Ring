@@ -373,6 +373,68 @@ if [ -f "$README_PATH" ] && grep -Fq -- '触控板轻微震动反馈' "$README_P
     violation "README.md 仍包含过时文案「触控板轻微震动反馈」，请同步当前切档触感设置名称"
 fi
 
+if [ -d "$SOURCES_DIR/RingCore" ]; then
+    ring_strings_files=()
+    while IFS= read -r -d '' file; do
+        ring_strings_files+=("$file")
+    done < <(find "$SOURCES_DIR/RingCore" -maxdepth 1 -type f -name 'RingStrings+*.swift' -print0 | sort -z)
+    if [ "${#ring_strings_files[@]}" -gt 0 ] && grep -Fq -- '触控板轻微震动反馈' "${ring_strings_files[@]}"; then
+        violation "Sources/RingCore/RingStrings+*.swift 仍包含过时文案「触控板轻微震动反馈」，请同步当前切档触感文案"
+    fi
+fi
+
+lookup_localized_pair() {
+    local target_key="$1"
+    shift
+    [ "$#" -gt 0 ] || return 0
+    awk -v key="$target_key" '
+        function extract_field(buf, field,    pat, s, out, i, ch, esc) {
+            pat = field "[[:space:]]*:[[:space:]]*\""
+            if (!match(buf, pat)) return ""
+            s = substr(buf, RSTART + RLENGTH)
+            out = ""
+            esc = 0
+            for (i = 1; i <= length(s); i++) {
+                ch = substr(s, i, 1)
+                if (esc) {
+                    out = out ch
+                    esc = 0
+                } else if (ch == "\\") {
+                    esc = 1
+                } else if (ch == "\"") {
+                    break
+                } else {
+                    out = out ch
+                }
+            }
+            return out
+        }
+        {
+            if (in_case) {
+                if ($0 ~ /^[[:space:]]*case[[:space:]]+/ || $0 ~ /^[[:space:]]*\}[[:space:]]*$/) {
+                    zh = extract_field(block, "zh")
+                    en = extract_field(block, "en")
+                    print "ZH=" zh
+                    print "EN=" en
+                    exit
+                }
+                block = block "\n" $0
+            } else if ($0 ~ ("^[[:space:]]*case[[:space:]]+\\." key "([[:space:]:]|$)")) {
+                in_case = 1
+                block = $0
+            }
+        }
+        END {
+            if (in_case) {
+                zh = extract_field(block, "zh")
+                en = extract_field(block, "en")
+                print "ZH=" zh
+                print "EN=" en
+            }
+        }
+    ' "$@"
+}
+
 settings_view_file="$SOURCES_DIR/RingApp/SettingsRootView.swift"
 if [ -f "$settings_view_file" ]; then
     if grep -Fq -- '触控板轻微震动反馈' "$settings_view_file"; then
@@ -389,22 +451,39 @@ if [ -f "$settings_view_file" ]; then
             }
             return ""
         }
+        function extract_loc_key(line, pattern,    seg) {
+            if (match(line, pattern)) {
+                seg = substr(line, RSTART, RLENGTH)
+                sub(/^.*\./, "", seg)
+                sub(/\).*$/, "", seg)
+                return seg
+            }
+            return ""
+        }
         {
-            ring[NR % 20] = $0
+            ring[NR % 24] = $0
             if (!seen_haptic && $0 ~ /model\.hapticFeedbackEnabled/) {
                 seen_haptic = 1
                 in_toggle = 1
                 countdown = 12
-                start = NR - 15
+                start = NR - 18
                 if (start < 1) start = 1
                 for (i = NR - 1; i >= start; i--) {
-                    if (ring[i % 20] ~ /HStack[[:space:]]*\(|Rectangle[[:space:]]*\(/) {
+                    if (ring[i % 24] ~ /HStack[[:space:]]*\(|Rectangle[[:space:]]*\(/) {
                         start = i
                         break
                     }
                 }
                 for (i = start; i < NR; i++) {
-                    prev = ring[i % 20]
+                    prev = ring[i % 24]
+                    k = extract_loc_key(prev, "Text\\(RingLocalization\\.text\\((RingSettingsStringKey)?\\.[A-Za-z0-9_]+\\)")
+                    if (k != "") {
+                        if (heading_key == "") {
+                            heading_key = k
+                        } else if (subtitle_key == "") {
+                            subtitle_key = k
+                        }
+                    }
                     if (heading == "") {
                         q = extract_quoted(prev, "Text\\(\"[^\"]+\"")
                         if (q != "") heading = q
@@ -416,16 +495,24 @@ if [ -f "$settings_view_file" ]; then
                 next
             }
             if (in_toggle) {
+                if (toggle_key == "") {
+                    k = extract_loc_key($0, "Text\\(RingLocalization\\.text\\((RingSettingsStringKey)?\\.[A-Za-z0-9_]+\\)")
+                    if (k != "") toggle_key = k
+                }
                 if (toggle_label == "") {
                     q = extract_quoted($0, "Text\\(\"[^\"]+\"")
                     if (q != "") toggle_label = q
+                }
+                if (a11y_key == "") {
+                    k = extract_loc_key($0, "\\.accessibilityLabel\\(RingLocalization\\.text\\((RingSettingsStringKey)?\\.[A-Za-z0-9_]+\\)")
+                    if (k != "") a11y_key = k
                 }
                 if (a11y_label == "") {
                     q = extract_quoted($0, "\\.accessibilityLabel\\(\"[^\"]+\"")
                     if (q != "") a11y_label = q
                 }
                 countdown--
-                if (countdown <= 0 || (toggle_label != "" && a11y_label != "")) {
+                if (countdown <= 0) {
                     in_toggle = 0
                 }
             }
@@ -436,6 +523,10 @@ if [ -f "$settings_view_file" ]; then
                 print "TOGGLE=" toggle_label
                 print "A11Y=" a11y_label
                 print "OUTER_ARC=" (has_outer_arc ? 1 : 0)
+                print "HEADING_KEY=" heading_key
+                print "SUBTITLE_KEY=" subtitle_key
+                print "TOGGLE_KEY=" toggle_key
+                print "A11Y_KEY=" a11y_key
             }
         }
     ' "$settings_view_file")"
@@ -445,23 +536,78 @@ if [ -f "$settings_view_file" ]; then
         haptic_toggle=""
         haptic_a11y=""
         haptic_outer_arc="0"
+        haptic_heading_key=""
+        haptic_subtitle_key=""
+        haptic_toggle_key=""
+        haptic_a11y_key=""
         while IFS= read -r kv; do
             case "$kv" in
-                HEADING=*)   haptic_heading="${kv#HEADING=}" ;;
-                TOGGLE=*)    haptic_toggle="${kv#TOGGLE=}" ;;
-                A11Y=*)      haptic_a11y="${kv#A11Y=}" ;;
-                OUTER_ARC=*) haptic_outer_arc="${kv#OUTER_ARC=}" ;;
+                HEADING=*)      haptic_heading="${kv#HEADING=}" ;;
+                TOGGLE=*)       haptic_toggle="${kv#TOGGLE=}" ;;
+                A11Y=*)         haptic_a11y="${kv#A11Y=}" ;;
+                OUTER_ARC=*)    haptic_outer_arc="${kv#OUTER_ARC=}" ;;
+                HEADING_KEY=*)  haptic_heading_key="${kv#HEADING_KEY=}" ;;
+                SUBTITLE_KEY=*) haptic_subtitle_key="${kv#SUBTITLE_KEY=}" ;;
+                TOGGLE_KEY=*)   haptic_toggle_key="${kv#TOGGLE_KEY=}" ;;
+                A11Y_KEY=*)     haptic_a11y_key="${kv#A11Y_KEY=}" ;;
             esac
         done <<< "$haptic_ui_meta"
 
-        if [ -z "$haptic_heading" ] || [ "$haptic_heading" != "$haptic_toggle" ] || [ "$haptic_heading" != "$haptic_a11y" ]; then
-            violation "Sources/RingApp/SettingsRootView.swift 中触感设置的标题、Toggle 文案与 accessibilityLabel 不一致（heading=${haptic_heading}, toggle=${haptic_toggle}, a11y=${haptic_a11y}）"
-        fi
-        if [ "$haptic_outer_arc" != "1" ]; then
-            violation "Sources/RingApp/SettingsRootView.swift 中触感设置副标题缺少外弧文件夹子项说明（期望包含「外弧」）"
-        fi
-        if [ -n "$haptic_heading" ] && [ -f "$README_PATH" ] && ! grep -Fq -- "「${haptic_heading}」" "$README_PATH"; then
-            violation "README.md 缺少与 SettingsRootView.swift 一致的触感设置项「${haptic_heading}」"
+        if [ -n "$haptic_heading_key" ] || [ -n "$haptic_toggle_key" ] || [ -n "$haptic_a11y_key" ]; then
+            if [ -z "$haptic_heading_key" ] || [ "$haptic_heading_key" != "$haptic_toggle_key" ] || [ "$haptic_heading_key" != "$haptic_a11y_key" ]; then
+                violation "Sources/RingApp/SettingsRootView.swift 中触感设置的标题、Toggle 文案与 accessibilityLabel 本地化 key 不一致（heading=${haptic_heading_key}, toggle=${haptic_toggle_key}, a11y=${haptic_a11y_key}）"
+            fi
+
+            ring_strings_files=()
+            if [ -d "$SOURCES_DIR/RingCore" ]; then
+                while IFS= read -r -d '' file; do
+                    ring_strings_files+=("$file")
+                done < <(find "$SOURCES_DIR/RingCore" -maxdepth 1 -type f -name 'RingStrings+*.swift' -print0 | sort -z)
+            fi
+
+            resolved_heading_zh=""
+            if [ -n "$haptic_heading_key" ] && [ "${#ring_strings_files[@]}" -gt 0 ]; then
+                while IFS= read -r row; do
+                    case "$row" in
+                        ZH=*) resolved_heading_zh="${row#ZH=}" ;;
+                    esac
+                done < <(lookup_localized_pair "$haptic_heading_key" "${ring_strings_files[@]}")
+            fi
+
+            if [ -z "$resolved_heading_zh" ]; then
+                violation "未能从 RingStrings+*.swift 解析触感标题 key「${haptic_heading_key}」的中文文案"
+            elif [ -f "$README_PATH" ] && ! grep -Fq -- "「${resolved_heading_zh}」" "$README_PATH"; then
+                violation "README.md 缺少与 SettingsRootView.swift 一致的触感设置项「${resolved_heading_zh}」"
+            fi
+
+            resolved_sub_zh=""
+            resolved_sub_en=""
+            if [ -n "$haptic_subtitle_key" ] && [ "${#ring_strings_files[@]}" -gt 0 ]; then
+                while IFS= read -r row; do
+                    case "$row" in
+                        ZH=*) resolved_sub_zh="${row#ZH=}" ;;
+                        EN=*) resolved_sub_en="${row#EN=}" ;;
+                    esac
+                done < <(lookup_localized_pair "$haptic_subtitle_key" "${ring_strings_files[@]}")
+            fi
+
+            if [ -z "$haptic_subtitle_key" ] || [[ "$resolved_sub_zh" != *外弧* ]]; then
+                violation "Sources/RingApp/SettingsRootView.swift 中触感设置中文副标题缺少外弧文件夹子项说明（期望包含「外弧」，实际=${resolved_sub_zh}）"
+            fi
+            sub_en_lower="$(printf '%s' "$resolved_sub_en" | tr '[:upper:]' '[:lower:]')"
+            if [[ "$sub_en_lower" != *outer-arc* ]] && [[ "$sub_en_lower" != *"outer arc"* ]]; then
+                violation "Sources/RingApp/SettingsRootView.swift 中触感设置英文副标题缺少外弧说明（期望包含 outer-arc 或 outer arc，实际=${resolved_sub_en}）"
+            fi
+        else
+            if [ -z "$haptic_heading" ] || [ "$haptic_heading" != "$haptic_toggle" ] || [ "$haptic_heading" != "$haptic_a11y" ]; then
+                violation "Sources/RingApp/SettingsRootView.swift 中触感设置的标题、Toggle 文案与 accessibilityLabel 不一致（heading=${haptic_heading}, toggle=${haptic_toggle}, a11y=${haptic_a11y}）"
+            fi
+            if [ "$haptic_outer_arc" != "1" ]; then
+                violation "Sources/RingApp/SettingsRootView.swift 中触感设置副标题缺少外弧文件夹子项说明（期望包含「外弧」）"
+            fi
+            if [ -n "$haptic_heading" ] && [ -f "$README_PATH" ] && ! grep -Fq -- "「${haptic_heading}」" "$README_PATH"; then
+                violation "README.md 缺少与 SettingsRootView.swift 一致的触感设置项「${haptic_heading}」"
+            fi
         fi
     fi
 fi

@@ -29,23 +29,23 @@ public enum WebURLValidator {
     public static func validate(_ rawInput: String) -> WebURLValidationResult {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return .invalid("请输入网址")
+            return .invalid(RingLocalization.text(.urlEmpty))
         }
         guard !trimmed.contains(where: { $0.isWhitespace || $0.isNewline }) else {
-            return .invalid("网址不能包含空格")
+            return .invalid(RingLocalization.text(.urlContainsWhitespace))
         }
 
         if let range = trimmed.range(of: "://") {
             let scheme = String(trimmed[..<range.lowerBound]).lowercased()
             let remainder = String(trimmed[range.upperBound...])
             guard isValidSchemeSyntax(scheme) else {
-                return .invalid("网址协议格式无效")
+                return .invalid(RingLocalization.text(.urlInvalidSchemeFormat))
             }
             if blockedSchemes.contains(scheme) {
-                return .invalid("出于安全考虑，不支持 \(scheme): 协议")
+                return .invalid(RingLocalization.format(.urlDisallowedScheme, scheme))
             }
             guard !remainder.isEmpty else {
-                return .invalid("请输入完整的网址内容")
+                return .invalid(RingLocalization.text(.urlIncompleteContent))
             }
 
             if scheme == "http" || scheme == "https" {
@@ -54,7 +54,7 @@ public enum WebURLValidator {
                       let host = components.host,
                       isValidWebHost(host),
                       components.url != nil else {
-                    return .invalid("请输入有效的网页地址")
+                    return .invalid(RingLocalization.text(.urlInvalidWebAddress))
                 }
                 return .valid(normalizedURLString: normalized, isWebPage: true)
             }
@@ -63,7 +63,7 @@ public enum WebURLValidator {
                   let urlScheme = url.scheme?.lowercased(),
                   urlScheme == scheme,
                   hasMeaningfulTarget(url: url, remainder: remainder) else {
-                return .invalid("请输入有效的应用链接")
+                return .invalid(RingLocalization.text(.urlInvalidAppLink))
             }
             return .valid(normalizedURLString: trimmed, isWebPage: false)
         }
@@ -76,7 +76,7 @@ public enum WebURLValidator {
             let afterColonFull = String(trimmed[trimmed.index(after: colonIndex)...])
 
             if blockedSchemes.contains(prefix) {
-                return .invalid("出于安全考虑，不支持 \(prefix): 协议")
+                return .invalid(RingLocalization.format(.urlDisallowedPrefix, prefix))
             }
 
             // If after colon starts with digits (port number like localhost:3000 or 127.0.0.1:8080/api), treat as bare host:port.
@@ -88,15 +88,15 @@ public enum WebURLValidator {
                 guard !afterColonFull.isEmpty,
                       let url = URL(string: trimmed),
                       url.scheme?.lowercased() == prefix else {
-                    return .invalid("请输入有效的 \(prefix): 链接")
+                    return .invalid(RingLocalization.format(.urlInvalidPrefixLink, prefix))
                 }
                 return .valid(normalizedURLString: trimmed, isWebPage: false)
             }
 
             if isValidSchemeSyntax(prefix) {
-                return .invalid("不支持或格式不完整的协议：\(prefix):")
+                return .invalid(RingLocalization.format(.urlUnsupportedPrefix, prefix))
             }
-            return .invalid("请输入有效的网址")
+            return .invalid(RingLocalization.text(.urlInvalidGeneric))
         }
 
         return validateBareWebAddress(trimmed)
@@ -160,7 +160,7 @@ public enum WebURLValidator {
               let host = components.host,
               isValidWebHost(host),
               components.url != nil else {
-            return .invalid("请输入有效的网址，例如 github.com")
+            return .invalid(RingLocalization.text(.urlInvalidExample))
         }
         return .valid(normalizedURLString: candidate, isWebPage: true)
     }

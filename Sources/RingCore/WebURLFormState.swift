@@ -8,6 +8,7 @@ public struct WebURLFormState: Sendable, Equatable {
     public private(set) var hasEditedDisplayName: Bool
     public private(set) var cachedIconFileName: String?
     public private(set) var cachedIconOwnerURL: String?
+    public var customIcon: CustomSlotIcon?
     public private(set) var isFetchingMetadata: Bool = false
     public private(set) var activeFetchGeneration: UInt64 = 0
     public private(set) var activeFetchURL: String?
@@ -19,6 +20,7 @@ public struct WebURLFormState: Sendable, Equatable {
             self.hasEditedDisplayName = !initialReference.displayName
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .isEmpty
+            self.customIcon = initialReference.customIcon
             if let iconFile = initialReference.cachedIconFileName,
                !iconFile.isEmpty,
                case .valid(let normalized, let isWebPage) = WebURLValidator.validate(initialReference.urlString),
@@ -35,6 +37,7 @@ public struct WebURLFormState: Sendable, Equatable {
             self.hasEditedDisplayName = false
             self.cachedIconFileName = nil
             self.cachedIconOwnerURL = nil
+            self.customIcon = nil
         }
     }
 
@@ -64,7 +67,7 @@ public struct WebURLFormState: Sendable, Equatable {
         if let normalized = resolvedNormalizedURL {
             return WebURLValidator.defaultDisplayName(for: normalized)
         }
-        return "网址"
+        return RingLocalization.text(.webURLFallbackName)
     }
 
     /// Updates `urlInput`. Clears any cached icon that does not belong to the new
@@ -175,6 +178,7 @@ public struct WebURLFormState: Sendable, Equatable {
         self.hasEditedDisplayName = fresh.hasEditedDisplayName
         self.cachedIconFileName = fresh.cachedIconFileName
         self.cachedIconOwnerURL = fresh.cachedIconOwnerURL
+        self.customIcon = fresh.customIcon
     }
 
     /// Cancels any active fetch tracking without modifying the current URL or display name.
@@ -197,7 +201,8 @@ public struct WebURLFormState: Sendable, Equatable {
         return WebURLReference(urlString: normalized,
                                displayName: finalName,
                                preferredBrowser: preferredBrowser,
-                               cachedIconFileName: safeIconFileName)
+                               cachedIconFileName: safeIconFileName,
+                               customIcon: customIcon)
     }
 
     private mutating func invalidateActiveFetchIfNeeded(matchingURL: String?) -> Bool {

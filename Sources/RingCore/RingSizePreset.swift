@@ -24,11 +24,11 @@ public enum RingSizePreset: String, Codable, Sendable, Equatable, CaseIterable {
     public var displayName: String {
         switch self {
         case .compact:
-            return "紧凑"
+            return RingLocalization.text(.ringSizeCompact)
         case .standard:
-            return "标准"
+            return RingLocalization.text(.ringSizeStandard)
         case .spacious:
-            return "宽松"
+            return RingLocalization.text(.ringSizeSpacious)
         }
     }
 

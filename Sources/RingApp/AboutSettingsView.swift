@@ -15,6 +15,7 @@ final class SettingsNavigationModel: ObservableObject {
 /// 关于页面展示当前版本、手动更新操作及自动检查提醒偏好。
 struct AboutSettingsPage: View {
     @ObservedObject var update: UpdateModel
+    @ObservedObject private var localization = AppLocalization.shared
     let version: String?
     var updateCoordinator: UpdateCoordinator?
 
@@ -29,7 +30,7 @@ struct AboutSettingsPage: View {
     }
 
     private var versionSubtitleText: String {
-        let base = "版本 \(currentVersionText)"
+        let base = RingLocalization.format(.aboutVersionLine, currentVersionText)
         if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, !build.isEmpty {
             return "\(base) (\(build))"
         }
@@ -43,7 +44,7 @@ struct AboutSettingsPage: View {
                     identity
                     HStack(spacing: 10) {
                         actionButton
-                        Button("在访达中显示") {
+                        Button(RingLocalization.text(.generalRevealInFinder)) {
                             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
                         .buttonStyle(AboutButtonStyle())
@@ -84,7 +85,7 @@ struct AboutSettingsPage: View {
                 .foregroundStyle(HTMLSpecs.textSecondary)
                 .frame(minHeight: 19.5)
                 .padding(.top, 4)
-            Text("专为 macOS 打造的极速环形应用启动器，让高频应用切换如肌肉记忆般顺滑。")
+            Text(RingLocalization.text(.aboutTagline))
                 .font(.system(size: 12.5))
                 .foregroundStyle(HTMLSpecs.textBodyMuted)
                 .multilineTextAlignment(.center)
@@ -102,19 +103,19 @@ struct AboutSettingsPage: View {
     private var actionButton: some View {
         switch update.phase {
         case .idle:
-            Button("检查更新") { update.check() }
+            Button(RingLocalization.text(.aboutCheckUpdates)) { update.check() }
                 .buttonStyle(AboutButtonStyle(prominent: true))
         case .upToDate:
-            Button("重新检查") { update.check() }
+            Button(RingLocalization.text(.aboutRecheck)) { update.check() }
                 .buttonStyle(AboutButtonStyle())
         case .available:
-            Button("立即更新") { update.downloadAndInstall() }
+            Button(RingLocalization.text(.aboutUpdateNow)) { update.downloadAndInstall() }
                 .buttonStyle(AboutButtonStyle(prominent: true))
         case .downloading:
-            Button("取消下载") { update.cancelDownload() }
+            Button(RingLocalization.text(.aboutCancelDownload)) { update.cancelDownload() }
                 .buttonStyle(AboutButtonStyle())
         case .failed:
-            Button("重新检查") { update.check() }
+            Button(RingLocalization.text(.aboutRecheck)) { update.check() }
                 .buttonStyle(AboutButtonStyle())
         case .checking, .installing:
             EmptyView()
@@ -129,16 +130,16 @@ struct AboutSettingsPage: View {
         case .checking:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("正在检查…").font(.system(size: 12.5))
+                Text(RingLocalization.text(.aboutChecking)).font(.system(size: 12.5))
             }
         case .upToDate(let version):
-            Text("已是最新版本（\(version.description)）")
+            Text(RingLocalization.format(.aboutUpToDate, version.description))
                 .font(.system(size: 12.5))
                 .foregroundColor(HTMLSpecs.textSecondary)
         case .available(let candidate):
-            Text("有新版本 \(candidate.version.description)").font(.system(size: 13, weight: .medium))
+            Text(RingLocalization.format(.aboutNewVersionAvailable, candidate.version.description)).font(.system(size: 13, weight: .medium))
             if !candidate.notes.isEmpty {
-                Text(candidate.notes)
+                Text(UpdateReminderPolicy.extractReleaseSummary(from: candidate.notes, language: localization.resolvedLanguage))
                     .font(.system(size: 11.5))
                     .foregroundColor(HTMLSpecs.textSecondary)
                     .frame(maxWidth: 360)
@@ -146,11 +147,11 @@ struct AboutSettingsPage: View {
         case .downloading(let progress):
             ProgressView(value: progress)
                 .frame(maxWidth: 240)
-            Text("正在下载 \(Int((progress * 100).rounded()))%").font(.system(size: 12))
+            Text(RingLocalization.format(.aboutDownloadingProgress, Int((progress * 100).rounded()))).font(.system(size: 12))
         case .installing:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("正在安装，完成后将自动重启。").font(.system(size: 12))
+                Text(RingLocalization.text(.aboutInstallingRestart)).font(.system(size: 12))
             }
         case .failed(let message):
             Text(message).font(.system(size: 12)).foregroundColor(.red)
@@ -160,16 +161,17 @@ struct AboutSettingsPage: View {
 
 private struct AboutReminderControlsView: View {
     @ObservedObject var coordinator: UpdateCoordinator
+    @ObservedObject private var localization = AppLocalization.shared
 
     var body: some View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("自动检查更新")
+                        Text(RingLocalization.text(.aboutAutoCheckTitle))
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundColor(HTMLSpecs.textColor)
-                        Text("每 24 小时在后台静默检查新版本")
+                        Text(RingLocalization.text(.aboutAutoCheckSubtitle))
                             .font(.system(size: 12))
                             .foregroundColor(HTMLSpecs.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -179,12 +181,12 @@ private struct AboutReminderControlsView: View {
                         get: { coordinator.autoCheckEnabled },
                         set: { coordinator.setAutoCheckEnabled($0) }
                     )) {
-                        Text("自动检查更新")
+                        Text(RingLocalization.text(.aboutAutoCheckTitle))
                     }
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(HTMLSpecs.accentBlue)
-                    .accessibilityLabel("自动检查更新")
+                    .accessibilityLabel(RingLocalization.text(.aboutAutoCheckTitle))
                 }
 
                 if let skipped = coordinator.skippedVersion {
@@ -193,11 +195,11 @@ private struct AboutReminderControlsView: View {
                         .frame(height: 1)
 
                     HStack(alignment: .center) {
-                        Text("已跳过版本 v\(skipped.description)")
+                        Text(RingLocalization.format(.aboutSkippedVersion, skipped.description))
                             .font(.system(size: 12.5))
                             .foregroundColor(HTMLSpecs.textBodyMuted)
                         Spacer(minLength: 16)
-                        Button("恢复提醒") {
+                        Button(RingLocalization.text(.aboutRestoreReminder)) {
                             coordinator.restoreSkippedVersion()
                         }
                         .controlSize(.small)

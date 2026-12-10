@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 /// `cacheLock` guards `deepLinkHandlerCache`, `CachedFileIcon.validatedAt`, and cache mutations
 /// across `prewarmQueue` and the main thread; `NSCache` instances are thread-safe.
 final class SlotIconProvider: @unchecked Sendable {
-    private struct FileStamp: Equatable {
+    struct FileStamp: Equatable {
         let inode: UInt64
         let mtimeSec: Int
         let mtimeNsec: Int
@@ -19,7 +19,7 @@ final class SlotIconProvider: @unchecked Sendable {
         let infoPlistMtimeNsec: Int
     }
 
-    private final class CachedFileIcon {
+    final class CachedFileIcon {
         let stamp: FileStamp
         let image: NSImage
         var validatedAt: TimeInterval
@@ -54,6 +54,7 @@ final class SlotIconProvider: @unchecked Sendable {
     let cacheLock = NSLock()
     private let pathIconCache = NSCache<NSString, CachedFileIcon>()
     private let faviconCache = NSCache<NSString, CachedFileIcon>()
+    let customImageCache = NSCache<NSString, CachedFileIcon>()
     let generatedIconCache = NSCache<NSString, NSImage>()
     private let cgImageCache = NSMapTable<NSImage, CachedCGImageBox>(
         keyOptions: [.weakMemory, .objectPointerPersonality],
@@ -63,11 +64,16 @@ final class SlotIconProvider: @unchecked Sendable {
     var folderCacheKeys: Set<NSString> = []
     private var inFlightPathRevalidations: Set<String> = []
     private var inFlightFaviconRevalidations: Set<String> = []
+    private var inFlightCustomImageRevalidations: Set<String> = []
     private var inFlightDeepLinkRevalidations: Set<String> = []
     private var cacheGeneration: UInt64 = 0
 
     var faviconCacheDirectory: URL {
         dataDirectory.appendingPathComponent("favicon-cache", isDirectory: true)
+    }
+
+    var customIconsDirectory: URL {
+        dataDirectory.appendingPathComponent(CustomIconImageStore.directoryName, isDirectory: true)
     }
 
     init(dataDirectory: URL,
@@ -78,6 +84,7 @@ final class SlotIconProvider: @unchecked Sendable {
         self.now = now
         pathIconCache.countLimit = 256
         faviconCache.countLimit = 128
+        customImageCache.countLimit = 128
         generatedIconCache.countLimit = 128
     }
 
@@ -87,12 +94,14 @@ final class SlotIconProvider: @unchecked Sendable {
         cacheGeneration &+= 1
         pathIconCache.removeAllObjects()
         faviconCache.removeAllObjects()
+        customImageCache.removeAllObjects()
         generatedIconCache.removeAllObjects()
         cgImageCache.removeAllObjects()
         deepLinkHandlerCache.removeAll()
         folderCacheKeys.removeAll()
         inFlightPathRevalidations.removeAll()
         inFlightFaviconRevalidations.removeAll()
+        inFlightCustomImageRevalidations.removeAll()
         inFlightDeepLinkRevalidations.removeAll()
     }
 
@@ -167,9 +176,9 @@ final class SlotIconProvider: @unchecked Sendable {
         case .app(let app):
             return icon(forApp: app, size: size, allowStale: allowStale)
         case .file(let file):
-            return icon(forFile: file, allowStale: allowStale)
+            return icon(forFile: file, size: size, allowStale: allowStale, isDark: isDark)
         case .webURL(let web):
-            return icon(forWebURL: web, size: size, allowStale: allowStale)
+            return icon(forWebURL: web, size: size, allowStale: allowStale, isDark: isDark)
         case .systemAction(let kind):
             return systemActionIcon(for: kind, size: size)
         case .shortcut:
@@ -245,7 +254,14 @@ final class SlotIconProvider: @unchecked Sendable {
         return fallbackIcon(name: app.displayName, size: size)
     }
 
-    func icon(forFile file: FileReference, allowStale: Bool = false) -> NSImage {
+    func icon(forFile file: FileReference,
+              size: CGSize = CGSize(width: 64, height: 64),
+              allowStale: Bool = false,
+              isDark: Bool = false) -> NSImage {
+        if let customIcon = file.customIcon,
+           let customImage = customIconImage(customIcon, size: size, allowStale: allowStale, isDark: isDark) {
+            return customImage
+        }
         if let image = workspaceIconIfPresent(atPath: file.path, checkBundleInfoPlist: false, allowStale: allowStale) {
             return image
         }
@@ -264,7 +280,14 @@ final class SlotIconProvider: @unchecked Sendable {
         return image
     }
 
-    func icon(forWebURL web: WebURLReference, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
+    func icon(forWebURL web: WebURLReference,
+              size: CGSize = CGSize(width: 64, height: 64),
+              allowStale: Bool = false,
+              isDark: Bool = false) -> NSImage {
+        if let customIcon = web.customIcon,
+           let customImage = customIconImage(customIcon, size: size, allowStale: allowStale, isDark: isDark) {
+            return customImage
+        }
         if let cached = cachedFavicon(fileName: web.cachedIconFileName, allowStale: allowStale) {
             return cached
         }
@@ -431,12 +454,19 @@ final class SlotIconProvider: @unchecked Sendable {
             case .app(let app):
                 checkAndSchedulePathRevalidationIfStale(path: app.path, checkBundleInfoPlist: true, now: currentTime)
             case .file(let file):
-                checkAndSchedulePathRevalidationIfStale(path: file.path, checkBundleInfoPlist: false, now: currentTime)
+                if case .image(let fileName) = file.customIcon {
+                    checkAndScheduleCustomImageRevalidationIfStale(fileName: fileName, now: currentTime)
+                } else if file.customIcon == nil {
+                    checkAndSchedulePathRevalidationIfStale(path: file.path, checkBundleInfoPlist: false, now: currentTime)
+                }
             case .webURL(let web):
-                if let fileName = web.cachedIconFileName,
-                   !fileName.isEmpty,
-                   !fileName.contains("/"),
-                   !fileName.contains("..") {
+                if case .image(let fileName) = web.customIcon {
+                    checkAndScheduleCustomImageRevalidationIfStale(fileName: fileName, now: currentTime)
+                } else if web.customIcon == nil,
+                          let fileName = web.cachedIconFileName,
+                          !fileName.isEmpty,
+                          !fileName.contains("/"),
+                          !fileName.contains("..") {
                     cacheLock.lock()
                     let isStale = faviconCache.object(forKey: fileName as NSString).map {
                         !isWithinTTL(validatedAt: $0.validatedAt, now: currentTime)
@@ -463,6 +493,18 @@ final class SlotIconProvider: @unchecked Sendable {
         }
     }
 
+    private func checkAndScheduleCustomImageRevalidationIfStale(fileName: String, now currentTime: TimeInterval) {
+        guard CustomSlotIcon.isValidImageFileName(fileName) else { return }
+        cacheLock.lock()
+        let isStale = customImageCache.object(forKey: fileName as NSString).map {
+            !isWithinTTL(validatedAt: $0.validatedAt, now: currentTime)
+        } ?? false
+        cacheLock.unlock()
+        if isStale {
+            scheduleCustomImageRevalidation(fileName: fileName)
+        }
+    }
+
     private func checkAndSchedulePathRevalidationIfStale(path: String, checkBundleInfoPlist: Bool, now currentTime: TimeInterval) {
         cacheLock.lock()
         let isStale = pathIconCache.object(forKey: path as NSString).map {
@@ -477,12 +519,14 @@ final class SlotIconProvider: @unchecked Sendable {
     private enum StampedCacheKind: Sendable {
         case path
         case favicon
+        case customImage
     }
 
     private func cacheLocked(for kind: StampedCacheKind) -> NSCache<NSString, CachedFileIcon> {
         switch kind {
         case .path: return pathIconCache
         case .favicon: return faviconCache
+        case .customImage: return customImageCache
         }
     }
 
@@ -490,6 +534,7 @@ final class SlotIconProvider: @unchecked Sendable {
         switch kind {
         case .path: return inFlightPathRevalidations.insert(dedupKey).inserted
         case .favicon: return inFlightFaviconRevalidations.insert(dedupKey).inserted
+        case .customImage: return inFlightCustomImageRevalidations.insert(dedupKey).inserted
         }
     }
 
@@ -497,6 +542,7 @@ final class SlotIconProvider: @unchecked Sendable {
         switch kind {
         case .path: _ = inFlightPathRevalidations.remove(dedupKey)
         case .favicon: _ = inFlightFaviconRevalidations.remove(dedupKey)
+        case .customImage: _ = inFlightCustomImageRevalidations.remove(dedupKey)
         }
     }
 
@@ -520,6 +566,25 @@ final class SlotIconProvider: @unchecked Sendable {
             stampCheck: { Self.fileStamp(atPath: fileURL.path, checkBundleInfoPlist: false) },
             loadImage: {
                 guard let image = NSImage(contentsOf: fileURL), image.isValid else { return nil }
+                return image
+            }
+        )
+    }
+
+    func scheduleCustomImageRevalidation(fileName: String) {
+        let fileURL = customIconsDirectory.appendingPathComponent(fileName, isDirectory: false)
+        scheduleFileCacheRevalidation(
+            kind: .customImage,
+            keyString: fileName,
+            dedupKey: fileName,
+            stampCheck: { Self.fileStamp(atPath: fileURL.path, checkBundleInfoPlist: false) },
+            loadImage: {
+                guard let image = NSImage(contentsOf: fileURL),
+                      image.isValid,
+                      image.size.width > 0,
+                      image.size.height > 0 else {
+                    return nil
+                }
                 return image
             }
         )
@@ -625,7 +690,7 @@ final class SlotIconProvider: @unchecked Sendable {
         TimedStampPolicy.isValid(validatedAt: validatedAt, now: now, ttl: stampTTL)
     }
 
-    private static func fileStamp(atPath path: String, checkBundleInfoPlist: Bool) -> FileStamp? {
+    static func fileStamp(atPath path: String, checkBundleInfoPlist: Bool) -> FileStamp? {
         var st = stat()
         guard stat(path, &st) == 0 else { return nil }
         var plistSec = 0

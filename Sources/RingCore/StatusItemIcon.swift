@@ -80,7 +80,7 @@ public enum StatusItemIcon {
             return true
         }
         image.isTemplate = false
-        image.accessibilityDescription = "Ring（有可用更新）"
+        image.accessibilityDescription = RingLocalization.text(.statusUpdateAvailableA11y)
         return image
     }
 
@@ -138,49 +138,49 @@ public enum AppMainMenu {
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu(title: appName)
-        let settingsItem = NSMenuItem(title: "设置…", action: settingsAction, keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: RingLocalization.text(.menuSettings), action: settingsAction, keyEquivalent: ",")
         settingsItem.target = settingsTarget
         appMenu.addItem(settingsItem)
         appMenu.addItem(.separator())
 
-        let hideItem = NSMenuItem(title: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideItem = NSMenuItem(title: RingLocalization.format(.menuHideApp, appName), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         hideItem.target = NSApp
         appMenu.addItem(hideItem)
 
-        let hideOthersItem = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        let hideOthersItem = NSMenuItem(title: RingLocalization.text(.menuHideOthers), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthersItem.keyEquivalentModifierMask = [.command, .option]
         hideOthersItem.target = NSApp
         appMenu.addItem(hideOthersItem)
 
-        let showAllItem = NSMenuItem(title: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        let showAllItem = NSMenuItem(title: RingLocalization.text(.menuShowAll), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         showAllItem.target = NSApp
         appMenu.addItem(showAllItem)
 
         appMenu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "退出 \(appName)", action: quitAction, keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: RingLocalization.format(.menuQuitApp, appName), action: quitAction, keyEquivalent: "q")
         quitItem.target = quitTarget
         appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(NSMenuItem(title: "撤销", action: Selector(("undo:")), keyEquivalent: "z"))
-        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        let editMenu = NSMenu(title: RingLocalization.text(.menuEdit))
+        editMenu.addItem(NSMenuItem(title: RingLocalization.text(.menuUndo), action: Selector(("undo:")), keyEquivalent: "z"))
+        let redoItem = NSMenuItem(title: RingLocalization.text(.menuRedo), action: Selector(("redo:")), keyEquivalent: "z")
         redoItem.keyEquivalentModifierMask = [.command, .shift]
         editMenu.addItem(redoItem)
         editMenu.addItem(.separator())
-        editMenu.addItem(NSMenuItem(title: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        editMenu.addItem(NSMenuItem(title: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editMenu.addItem(NSMenuItem(title: RingLocalization.text(.menuCut), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: RingLocalization.text(.menuCopy), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: RingLocalization.text(.menuPaste), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: RingLocalization.text(.menuSelectAll), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
         let windowMenuItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "窗口")
-        windowMenu.addItem(NSMenuItem(title: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
-        windowMenu.addItem(NSMenuItem(title: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        let windowMenu = NSMenu(title: RingLocalization.text(.menuWindow))
+        windowMenu.addItem(NSMenuItem(title: RingLocalization.text(.menuCloseWindow), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenu.addItem(NSMenuItem(title: RingLocalization.text(.menuMinimize), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)
 

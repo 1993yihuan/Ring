@@ -92,7 +92,7 @@ public struct HotKeyCombination: Codable, Sendable, Equatable {
     ]
 
     public var displayText: String {
-        modifier.symbol + (keyLabel.isEmpty ? "键码 \(keyCode)" : keyLabel)
+        modifier.symbol + (keyLabel.isEmpty ? RingLocalization.format(.triggerKeyCodeFallback, keyCode) : keyLabel)
     }
 
     /// One rule for the recorder, the settings row and the file: an unregistrable or
@@ -111,9 +111,9 @@ public struct HotKeyCombination: Codable, Sendable, Equatable {
     static func reservedReason(keyCode: UInt16, modifier: HotKeyModifier) -> String? {
         switch keyCode {
         case 0x31 where modifier == .command || modifier == .control:
-            return "⌘Space 与 ⌃Space 由系统占用（聚焦搜索、切换输入法）"
+            return RingLocalization.text(.triggerReservedSpace)
         case 0x30 where modifier == .command:
-            return "⌘Tab 由系统占用（切换应用）"
+            return RingLocalization.text(.triggerReservedTab)
         default:
             return nil
         }
@@ -204,7 +204,7 @@ public enum TriggerBinding: Sendable, Equatable {
 
     public var shortTitle: String {
         switch self {
-        case .doubleTap(let key): return "双击 \(key.displayName)"
+        case .doubleTap(let key): return RingLocalization.format(.triggerDoubleTapTitle, key.displayName)
         case .combination(let combination): return combination.displayText
         }
     }
@@ -225,17 +225,17 @@ public enum TriggerError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .needsModifier:
-            return "组合键需包含 Command、Control、Option 或 Shift 中的一个，并加一个普通键"
+            return RingLocalization.text(.triggerInvalidModifierCount)
         case .combinationNeedsSingleModifier:
-            return "组合键只能有一个修饰键（Command、Control、Option 或 Shift 中的一个）加一个普通键；旧的多修饰键组合请重新录制"
+            return RingLocalization.text(.triggerTooManyModifiers)
         case .notAnOrdinaryKey(let code):
-            return "修饰键 \(code) 不能单独作为组合键的主键"
+            return RingLocalization.format(.triggerModifierAsMainKey, code)
         case .reservedCombination(let reason):
-            return "\(reason)，请换一个组合"
+            return RingLocalization.format(.triggerReservedRetry, reason)
         case .unsupportedSchema(let version):
-            return "触发配置版本 \(version) 不受支持"
+            return RingLocalization.format(.triggerUnsupportedVersion, version)
         case .decoding(let reason):
-            return "触发配置无法解析：\(reason)"
+            return RingLocalization.format(.triggerDecodingError, reason)
         }
     }
 }

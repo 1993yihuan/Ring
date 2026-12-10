@@ -72,12 +72,73 @@ public enum FaviconCacheCleanupPolicy {
 
     private static func validFileName(_ fileName: String?) -> String? {
         guard let fileName,
-              !fileName.isEmpty,
-              !fileName.contains("/"),
-              !fileName.contains("..") else {
+              CustomIconCacheCleanupPolicy.isValidCacheFileName(fileName) else {
             return nil
         }
         return fileName
+    }
+
+    public static func orphanedFileNames(
+        existingFiles: [(fileName: String, modifiedAt: Date?)],
+        referencedFileNames: Set<String>,
+        now: Date,
+        gracePeriodSeconds: TimeInterval = defaultGracePeriodSeconds
+    ) -> [String] {
+        CustomIconCacheCleanupPolicy.orphanedFileNames(
+            existingFiles: existingFiles,
+            referencedFileNames: referencedFileNames,
+            now: now,
+            gracePeriodSeconds: gracePeriodSeconds
+        )
+    }
+}
+
+/// Pure policy for collecting referenced custom-icon PNG filenames across all persisted slots
+/// (including hidden trailing slots and folder items) and identifying orphaned PNGs to prune.
+public enum CustomIconCacheCleanupPolicy {
+    public static let defaultGracePeriodSeconds: TimeInterval = 60
+
+    public static func referencedFileNames(in configuration: LauncherConfiguration) -> Set<String> {
+        var names = Set<String>()
+        for slot in configuration.slots {
+            guard let action = slot.action else { continue }
+            collectReferencedFileNames(from: action, into: &names)
+        }
+        return names
+    }
+
+    private static func collectReferencedFileNames(from action: SlotAction, into names: inout Set<String>) {
+        switch action {
+        case .webURL(let web):
+            insertCustomImageFileName(from: web.customIcon, into: &names)
+        case .file(let file):
+            insertCustomImageFileName(from: file.customIcon, into: &names)
+        case .folder(let folder):
+            insertCustomImageFileName(from: folder.customIcon, into: &names)
+            for item in folder.items {
+                switch item.action {
+                case .webURL(let web):
+                    insertCustomImageFileName(from: web.customIcon, into: &names)
+                case .file(let file):
+                    insertCustomImageFileName(from: file.customIcon, into: &names)
+                case .app, .systemAction, .shortcut:
+                    break
+                }
+            }
+        case .app, .systemAction, .shortcut:
+            break
+        }
+    }
+
+    private static func insertCustomImageFileName(from customIcon: CustomSlotIcon?, into names: inout Set<String>) {
+        if case .image(let fileName) = customIcon,
+           CustomSlotIcon.isValidImageFileName(fileName) {
+            names.insert(fileName)
+        }
+    }
+
+    fileprivate static func isValidCacheFileName(_ fileName: String) -> Bool {
+        !fileName.isEmpty && !fileName.contains("/") && !fileName.contains("..")
     }
 
     public static func orphanedFileNames(

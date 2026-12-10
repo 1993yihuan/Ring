@@ -90,7 +90,7 @@ extension AppCoordinator {
     /// The menu no longer carries a listener entry, so its tool tip is the only place the
     /// trigger and the listener's health are stated.
     func refreshMonitorStatus() {
-        let name = trigger?.activeTitle ?? "双击 Option"
+        let name = trigger?.activeTitle ?? TriggerBinding.standard.shortTitle
         updateCoordinator?.applyStatusPresentation(
             to: statusItem, menu: statusMenu, monitorRunning: monitor.isRunning, triggerName: name,
             settingsTarget: self, openSettingsAction: #selector(openSettings),

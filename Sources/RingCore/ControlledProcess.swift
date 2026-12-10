@@ -14,10 +14,17 @@ public enum ControlledProcessError: Error, Equatable, Sendable, CustomStringConv
 
     public var description: String {
         switch self {
-        case .launch(let reason): return "无法启动子进程：\(reason)"
-        case .timedOut(let output): return "子进程超时，已终止\(output.isEmpty ? "" : "：\(output)")"
-        case .cancelled(let output): return "子进程已取消\(output.isEmpty ? "" : "：\(output)")"
-        case .unresponsive(let output): return "子进程没有响应终止信号\(output.isEmpty ? "" : "：\(output)")"
+        case .launch(let reason):
+            return RingLocalization.format(.processLaunchFailed, reason)
+        case .timedOut(let output):
+            let suffix = output.isEmpty ? "" : RingLocalization.format(.suffixWithDetail, output)
+            return RingLocalization.format(.processTimedOut, suffix)
+        case .cancelled(let output):
+            let suffix = output.isEmpty ? "" : RingLocalization.format(.suffixWithDetail, output)
+            return RingLocalization.format(.processCancelled, suffix)
+        case .unresponsive(let output):
+            let suffix = output.isEmpty ? "" : RingLocalization.format(.suffixWithDetail, output)
+            return RingLocalization.format(.processUnresponsive, suffix)
         }
     }
 }
