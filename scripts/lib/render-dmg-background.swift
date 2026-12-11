@@ -1,14 +1,41 @@
 import AppKit
 import Foundation
 
-guard CommandLine.arguments.count == 3 else {
-    fputs("usage: swift render-dmg-background.swift <out-1x.png> <out-2x.png>\n", stderr)
+struct DMGLayoutGeometry {
+    let widthPt: CGFloat
+    let heightPt: CGFloat
+    let ringAppX: CGFloat
+    let ringAppYFromTop: CGFloat
+    let applicationsX: CGFloat
+    let applicationsYFromTop: CGFloat
+    let iconSize: CGFloat
+}
+
+guard CommandLine.arguments.count == 10,
+      let widthPt = Double(CommandLine.arguments[3]),
+      let heightPt = Double(CommandLine.arguments[4]),
+      let ringAppX = Double(CommandLine.arguments[5]),
+      let ringAppY = Double(CommandLine.arguments[6]),
+      let applicationsX = Double(CommandLine.arguments[7]),
+      let applicationsY = Double(CommandLine.arguments[8]),
+      let iconSize = Double(CommandLine.arguments[9]) else {
+    fputs("usage: swift render-dmg-background.swift <out-1x.png> <out-2x.png> <width> <height> <ring-x> <ring-y> <apps-x> <apps-y> <icon-size>\n", stderr)
     exit(1)
 }
 
-func renderBackground(scale: Int, outputPath: String) throws {
-    let widthPt: CGFloat = 640
-    let heightPt: CGFloat = 400
+let geometry = DMGLayoutGeometry(
+    widthPt: CGFloat(widthPt),
+    heightPt: CGFloat(heightPt),
+    ringAppX: CGFloat(ringAppX),
+    ringAppYFromTop: CGFloat(ringAppY),
+    applicationsX: CGFloat(applicationsX),
+    applicationsYFromTop: CGFloat(applicationsY),
+    iconSize: CGFloat(iconSize)
+)
+
+func renderBackground(scale: Int, geometry: DMGLayoutGeometry, outputPath: String) throws {
+    let widthPt = geometry.widthPt
+    let heightPt = geometry.heightPt
     let pixelWidth = Int(widthPt) * scale
     let pixelHeight = Int(heightPt) * scale
 
@@ -54,15 +81,15 @@ func renderBackground(scale: Int, outputPath: String) throws {
         options: []
     )
 
-    // Finder positions icon centers relative to the top-left of the content area (y = 172 pt).
-    let iconCenterYFromTop: CGFloat = 172
-    let centerY = heightPt - iconCenterYFromTop
+    // Finder positions icon centers relative to the top-left of the content area.
+    let appsCenterY = heightPt - geometry.applicationsYFromTop
+    let arrowCenterY = heightPt - ((geometry.ringAppYFromTop + geometry.applicationsYFromTop) / 2.0)
 
-    // Subtle dashed drop zone around the Applications icon center (x = 460 pt).
-    let dropZoneSize: CGFloat = 140
+    // Subtle dashed drop zone around the Applications icon center.
+    let dropZoneSize = geometry.iconSize + 12.0
     let dropRect = CGRect(
-        x: 460 - dropZoneSize / 2,
-        y: centerY - dropZoneSize / 2,
+        x: geometry.applicationsX - dropZoneSize / 2,
+        y: appsCenterY - dropZoneSize / 2,
         width: dropZoneSize,
         height: dropZoneSize
     )
@@ -75,9 +102,12 @@ func renderBackground(scale: Int, outputPath: String) throws {
     cg.strokePath()
     cg.restoreGState()
 
-    // Crisp right-pointing drag arrow centered horizontally between Ring.app (180) and Applications (460).
-    let startX: CGFloat = 278
-    let endX: CGFloat = 362
+    // Crisp right-pointing drag arrow centered horizontally between Ring.app and Applications.
+    let gap = geometry.applicationsX - geometry.ringAppX
+    let midX = (geometry.ringAppX + geometry.applicationsX) / 2.0
+    let arrowLength = min(84.0, max(36.0, gap - geometry.iconSize - 68.0))
+    let startX = midX - arrowLength / 2.0
+    let endX = midX + arrowLength / 2.0
     let headLength: CGFloat = 14
     let headHalfHeight: CGFloat = 11
 
@@ -86,11 +116,11 @@ func renderBackground(scale: Int, outputPath: String) throws {
     cg.setLineWidth(3.2)
     cg.setLineCap(.round)
     cg.setLineJoin(.round)
-    cg.move(to: CGPoint(x: startX, y: centerY))
-    cg.addLine(to: CGPoint(x: endX - 2, y: centerY))
-    cg.move(to: CGPoint(x: endX - headLength, y: centerY + headHalfHeight))
-    cg.addLine(to: CGPoint(x: endX, y: centerY))
-    cg.addLine(to: CGPoint(x: endX - headLength, y: centerY - headHalfHeight))
+    cg.move(to: CGPoint(x: startX, y: arrowCenterY))
+    cg.addLine(to: CGPoint(x: endX - 2, y: arrowCenterY))
+    cg.move(to: CGPoint(x: endX - headLength, y: arrowCenterY + headHalfHeight))
+    cg.addLine(to: CGPoint(x: endX, y: arrowCenterY))
+    cg.addLine(to: CGPoint(x: endX - headLength, y: arrowCenterY - headHalfHeight))
     cg.strokePath()
     cg.restoreGState()
 
@@ -102,5 +132,5 @@ func renderBackground(scale: Int, outputPath: String) throws {
     try pngData.write(to: URL(fileURLWithPath: outputPath))
 }
 
-try renderBackground(scale: 1, outputPath: CommandLine.arguments[1])
-try renderBackground(scale: 2, outputPath: CommandLine.arguments[2])
+try renderBackground(scale: 1, geometry: geometry, outputPath: CommandLine.arguments[1])
+try renderBackground(scale: 2, geometry: geometry, outputPath: CommandLine.arguments[2])

@@ -35,14 +35,27 @@ check() {
     fi
 }
 
-# 1. Multi-resolution (1x + 2x) Retina TIFF generation.
+# 1. Multi-resolution (1x + 2x) Retina TIFF generation aligned with dmg-dsstore.py layout-spec.
+expected_w=""
+expected_h=""
+while IFS='=' read -r key val; do
+    case "$key" in
+        WINDOW_WIDTH)  expected_w="$val" ;;
+        WINDOW_HEIGHT) expected_h="$val" ;;
+    esac
+done < <(python3 "$ROOT/scripts/lib/dmg-dsstore.py" layout-spec)
+expected_w2=$((expected_w * 2))
+expected_h2=$((expected_h * 2))
+
 bg_tiff="$WORK/background.tiff"
 "$ROOT/scripts/make-dmg-background.sh" "$bg_tiff"
 tiff_info="$(tiffutil -info "$bg_tiff" 2>&1 || true)"
-if [[ -s "$bg_tiff" ]] && grep -Fq "Image Width: 640 Image Length: 400" <<< "$tiff_info" && grep -Fq "Image Width: 1280 Image Length: 800" <<< "$tiff_info"; then
-    check "生成 1x/2x HiDPI 背景 TIFF" 1 "640x400 + 1280x800"
+if [[ -s "$bg_tiff" ]] \
+    && grep -Fq "Image Width: ${expected_w} Image Length: ${expected_h}" <<< "$tiff_info" \
+    && grep -Fq "Image Width: ${expected_w2} Image Length: ${expected_h2}" <<< "$tiff_info"; then
+    check "生成 1x/2x HiDPI 背景 TIFF（与 .DS_Store 几何一致）" 1 "${expected_w}x${expected_h} + ${expected_w2}x${expected_h2}"
 else
-    check "生成 1x/2x HiDPI 背景 TIFF" 0 "$tiff_info"
+    check "生成 1x/2x HiDPI 背景 TIFF（与 .DS_Store 几何一致）" 0 "$tiff_info"
 fi
 
 # 2. Headless UDRW -> .DS_Store -> UDZO creation and read-only mount verification.
@@ -124,6 +137,15 @@ if python3 "$ROOT/scripts/lib/dmg-dsstore.py" verify "$bad_dir" ".background/bac
     check "拒绝损坏的 .DS_Store" 0 "未报错"
 else
     check "拒绝损坏的 .DS_Store" 1
+fi
+
+# 3e. Background TIFF dimensions mismatched with .DS_Store geometry must be rejected.
+python3 "$ROOT/scripts/lib/dmg-dsstore.py" write "$bad_dir" "Ring" ".background/background.tiff"
+printf 'not-a-valid-tiff' > "$bad_dir/.background/background.tiff"
+if python3 "$ROOT/scripts/lib/dmg-dsstore.py" verify "$bad_dir" ".background/background.tiff" >/dev/null 2>&1; then
+    check "拒绝尺寸与 .DS_Store 不一致的背景 TIFF" 0 "未报错"
+else
+    check "拒绝尺寸与 .DS_Store 不一致的背景 TIFF" 1
 fi
 
 echo "----"

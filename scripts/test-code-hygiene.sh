@@ -26,13 +26,19 @@ expect_refusal() {
     local readme_file="${4:-$ROOT/README.md}"
     local website_file="${5:-$ROOT/website/index.html}"
     local package_file="${6:-$ROOT/Package.swift}"
+    local readme_en_file="${7:-$ROOT/README.en.md}"
+    local website_js_file="${8:-$ROOT/website/app.js}"
+    local scripts_dir="${9:-$ROOT/scripts}"
     local code stderr_text
     set +e
     RING_SOURCES_DIR="$src_dir" \
     RING_TESTS_DIR="$test_dir" \
     RING_README_PATH="$readme_file" \
+    RING_README_EN_PATH="$readme_en_file" \
     RING_WEBSITE_INDEX_PATH="$website_file" \
+    RING_WEBSITE_APP_JS_PATH="$website_js_file" \
     RING_PACKAGE_PATH="$package_file" \
+    RING_SCRIPTS_DIR="$scripts_dir" \
         "$ROOT/scripts/check-code-hygiene.sh" >/dev/null 2>"$WORK/stderr"
     code=$?
     set -e
@@ -49,13 +55,19 @@ expect_pass() {
     local readme_file="${4:-$ROOT/README.md}"
     local website_file="${5:-$ROOT/website/index.html}"
     local package_file="${6:-$ROOT/Package.swift}"
+    local readme_en_file="${7:-$ROOT/README.en.md}"
+    local website_js_file="${8:-$ROOT/website/app.js}"
+    local scripts_dir="${9:-$ROOT/scripts}"
     local output code
     set +e
     output="$(RING_SOURCES_DIR="$src_dir" \
         RING_TESTS_DIR="$test_dir" \
         RING_README_PATH="$readme_file" \
+        RING_README_EN_PATH="$readme_en_file" \
         RING_WEBSITE_INDEX_PATH="$website_file" \
+        RING_WEBSITE_APP_JS_PATH="$website_js_file" \
         RING_PACKAGE_PATH="$package_file" \
+        RING_SCRIPTS_DIR="$scripts_dir" \
         "$ROOT/scripts/check-code-hygiene.sh" 2>&1)"
     code=$?
     set -e
@@ -487,6 +499,93 @@ f34="$WORK/stale-localized-haptic-copy"
 mkdir -p "$f34/Sources/RingApp" "$f34/Sources/RingCore" "$f34/Tests/RingCoreTests"
 printf 'case .oldHaptic: return LocalizedPair(zh: "触控板轻微震动反馈", en: "Haptic")\n' > "$f34/Sources/RingCore/RingStrings+Settings.swift"
 expect_refusal "RingStrings+*.swift 包含过时触感文案" "$f34/Sources" "$f34/Tests"
+
+# 36. README.en.md 漏写某个 SlotAction 英文说明 -> 拒绝。
+f35="$WORK/stale-readme-en-slot"
+mkdir -p "$f35/Sources/RingCore" "$f35/Tests/RingCoreTests"
+cat > "$f35/Sources/RingCore/Configuration.swift" <<'EOF'
+public enum SlotAction: Codable, Sendable, Equatable {
+    case app(String)
+    case shortcut(String)
+    public var displayName: String { "" }
+}
+EOF
+printf '# Ring\n- **应用**\n- **快捷指令**\n' > "$f35/README.md"
+printf '# Ring\n- **Apps**\n' > "$f35/README.en.md"
+expect_refusal "README.en.md 漏写 SlotAction 英文说明" "$f35/Sources" "$f35/Tests" "$f35/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$f35/README.en.md"
+
+# 37. README.en.md 缺少英文触感设置标题 -> 拒绝。
+f36="$WORK/stale-readme-en-haptic"
+mkdir -p "$f36/Sources/RingApp" "$f36/Sources/RingCore" "$f36/Tests/RingCoreTests"
+cp "$f31/Sources/RingCore/RingStrings+Settings.swift" "$f36/Sources/RingCore/RingStrings+Settings.swift"
+cp "$f31/Sources/RingApp/SettingsRootView.swift" "$f36/Sources/RingApp/SettingsRootView.swift"
+cp "$f31/README.md" "$f36/README.md"
+printf '# Ring\n- General: only other toggles\n' > "$f36/README.en.md"
+expect_refusal "README.en.md 缺少与设置页一致的英文触感标题" "$f36/Sources" "$f36/Tests" "$f36/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$f36/README.en.md"
+
+# 38. website/index.html 存在裸露中文 title（缺少 data-i18n-title）-> 拒绝。
+f37="$WORK/website-bare-zh-title"
+mkdir -p "$f37/Sources/RingCore" "$f37/Tests/RingCoreTests"
+printf '<html><body><div title="应用"></div></body></html>\n' > "$f37/index.html"
+cat > "$f37/app.js" <<'EOF'
+var I18N = {
+  zh: { a: "甲" },
+  en: { a: "A" }
+};
+EOF
+expect_refusal "website/index.html 存在未接入 data-i18n-title 的中文 title" "$f37/Sources" "$f37/Tests" "$ROOT/README.md" "$f37/index.html" "$ROOT/Package.swift" "$ROOT/README.en.md" "$f37/app.js"
+
+# 39. website/app.js 的 I18N.zh 与 I18N.en 键集合不一致 -> 拒绝。
+f38="$WORK/website-i18n-key-drift"
+mkdir -p "$f38/Sources/RingCore" "$f38/Tests/RingCoreTests"
+printf '<html><body><div data-i18n="cardTitle"></div></body></html>\n' > "$f38/index.html"
+cat > "$f38/app.js" <<'EOF'
+var I18N = {
+  zh: { cardTitle: "标题", extraZhOnly: "仅中文" },
+  en: { cardTitle: "Title" }
+};
+EOF
+expect_refusal "website/app.js I18N.zh/en 词条键集合不一致" "$f38/Sources" "$f38/Tests" "$ROOT/README.md" "$f38/index.html" "$ROOT/Package.swift" "$ROOT/README.en.md" "$f38/app.js"
+
+# 40. website/index.html 引用了 I18N 字典中不存在的 data-i18n-title 键 -> 拒绝。
+f39="$WORK/website-i18n-missing-ref"
+mkdir -p "$f39/Sources/RingCore" "$f39/Tests/RingCoreTests"
+printf '<html><body><div title="应用" data-i18n-title="missingKey"></div></body></html>\n' > "$f39/index.html"
+cat > "$f39/app.js" <<'EOF'
+var I18N = {
+  zh: { cardTitle: "标题" },
+  en: { cardTitle: "Title" }
+};
+// data-i18n-title
+EOF
+expect_refusal "website/index.html 引用未定义的 data-i18n-title 键" "$f39/Sources" "$f39/Tests" "$ROOT/README.md" "$f39/index.html" "$ROOT/Package.swift" "$ROOT/README.en.md" "$f39/app.js"
+
+# 41. RingApp 在 OrphanedPNGCachePruner.swift 之外直接调用 orphanedFileNames(...) -> 拒绝。
+f40="$WORK/duplicate-orphan-pruner"
+mkdir -p "$f40/Sources/RingApp" "$f40/Tests/RingCoreTests"
+printf 'let x = CustomIconCacheCleanupPolicy.orphanedFileNames(existingFiles: [], referencedFileNames: [], now: Date())\n' > "$f40/Sources/RingApp/CustomIconImageStore.swift"
+expect_refusal "RingApp 在公共清理器外直接调用 orphanedFileNames" "$f40/Sources" "$f40/Tests"
+
+# 42. scripts/*.sh 将 mktemp 指向系统 /tmp -> 拒绝。
+f41="$WORK/script-mktemp-system-tmp"
+mkdir -p "$f41/Sources/RingCore" "$f41/Tests/RingCoreTests" "$f41/scripts"
+printf '#!/bin/bash\ndir="$(mktemp -d "${TMPDIR:-/tmp}/ring.XXXXXX")"\n' > "$f41/scripts/package-dmg.sh"
+expect_refusal "scripts/*.sh 将 mktemp 指向系统 /tmp" "$f41/Sources" "$f41/Tests" "$ROOT/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$ROOT/README.en.md" "$ROOT/website/app.js" "$f41/scripts"
+
+# 43. 正向组合用例：OrphanedPNGCachePruner + 合法双语网站 + 合规 scripts/build/tmp -> 通过。
+f42="$WORK/valid-pruner-i18n-scripts"
+mkdir -p "$f42/Sources/RingApp" "$f42/Tests/RingCoreTests" "$f42/scripts"
+printf 'let x = CustomIconCacheCleanupPolicy.orphanedFileNames(existingFiles: [], referencedFileNames: [], now: Date())\n' > "$f42/Sources/RingApp/OrphanedPNGCachePruner.swift"
+printf '<html><body><div title="应用" data-i18n-title="actionTileApp"></div></body></html>\n' > "$f42/index.html"
+cat > "$f42/app.js" <<'EOF'
+var I18N = {
+  zh: { actionTileApp: "应用" },
+  en: { actionTileApp: "Apps" }
+};
+// querySelectorAll("[data-i18n-title]")
+EOF
+printf '#!/bin/bash\nPACK_TMPDIR="${TMPDIR:-$ROOT/build/tmp}"\ndir="$(mktemp -d "${PACK_TMPDIR}/ring.XXXXXX")"\n' > "$f42/scripts/package-dmg.sh"
+expect_pass "公共清理器、双语 title 字典与项目内 mktemp 均合规" "$f42/Sources" "$f42/Tests" "$ROOT/README.md" "$f42/index.html" "$ROOT/Package.swift" "$ROOT/README.en.md" "$f42/app.js" "$f42/scripts"
 
 rm -rf "$WORK"
 

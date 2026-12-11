@@ -11,11 +11,16 @@ import os
 import plistlib
 import stat
 import struct
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-WINDOW_BOUNDS = "{{200, 320}, {640, 400}}"
+# Single source of truth for DMG Finder window & icon geometry (also exported via `layout-spec`).
+WINDOW_ORIGIN = (200, 320)
+WINDOW_WIDTH = 640
+WINDOW_HEIGHT = 400
+WINDOW_BOUNDS = f"{{{{{WINDOW_ORIGIN[0]}, {WINDOW_ORIGIN[1]}}}, {{{WINDOW_WIDTH}, {WINDOW_HEIGHT}}}}}"
 ICON_SIZE = 128.0
 TEXT_SIZE = 13.0
 GRID_SPACING = 100.0
@@ -346,7 +351,7 @@ def write_layout(mountpoint: Path, vol_name: str, bg_rel_path: str) -> None:
     ds_path.write_bytes(ds_bytes)
 
 
-def verify_layout(mountpoint: Path, bg_rel_path: str) -> None:
+def verify_layout(mountpoint: Path, bg_rel_path: str, check_bg_dimensions: bool = True) -> None:
     app_path = mountpoint / "Ring.app"
     if app_path.is_symlink() or not (app_path / "Contents" / "MacOS").is_dir():
         raise AssertionError("Top-level Ring.app must be a real bundle, not a symlink")
@@ -373,6 +378,23 @@ def verify_layout(mountpoint: Path, bg_rel_path: str) -> None:
     uf_hidden = getattr(stat, "UF_HIDDEN", 0x8000)
     if (os.stat(bg_dir).st_flags & uf_hidden) == 0:
         raise AssertionError(f"Expected UF_HIDDEN flag on {bg_dir}")
+
+    # Verify Retina multi-resolution background TIFF dimensions stay locked to WINDOW_WIDTH x WINDOW_HEIGHT.
+    if check_bg_dimensions:
+        tiff_proc = subprocess.run(
+            ["tiffutil", "-info", str(bg_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        tiff_info = (tiff_proc.stdout or "") + "\n" + (tiff_proc.stderr or "")
+        expected_1x = f"Image Width: {WINDOW_WIDTH} Image Length: {WINDOW_HEIGHT}"
+        expected_2x = f"Image Width: {WINDOW_WIDTH * 2} Image Length: {WINDOW_HEIGHT * 2}"
+        if tiff_proc.returncode != 0 or expected_1x not in tiff_info or expected_2x not in tiff_info:
+            raise AssertionError(
+                f"Background TIFF dimensions do not match DMG window geometry "
+                f"(expected {WINDOW_WIDTH}x{WINDOW_HEIGHT} + {WINDOW_WIDTH * 2}x{WINDOW_HEIGHT * 2}): {tiff_info.strip()}"
+            )
 
     ds_path = mountpoint / ".DS_Store"
     if not ds_path.is_file() or ds_path.stat().st_size == 0:
@@ -435,9 +457,20 @@ def verify_layout(mountpoint: Path, bg_rel_path: str) -> None:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[1] == "layout-spec":
+        print(f"WINDOW_WIDTH={WINDOW_WIDTH}")
+        print(f"WINDOW_HEIGHT={WINDOW_HEIGHT}")
+        print(f"RING_APP_X={RING_APP_POS[0]}")
+        print(f"RING_APP_Y={RING_APP_POS[1]}")
+        print(f"APPLICATIONS_X={APPLICATIONS_POS[0]}")
+        print(f"APPLICATIONS_Y={APPLICATIONS_POS[1]}")
+        print(f"ICON_SIZE={int(ICON_SIZE)}")
+        return 0
+
     if len(argv) < 3:
         print(
             "usage:\n"
+            "  dmg-dsstore.py layout-spec\n"
             "  dmg-dsstore.py write <mountpoint> <volname> [bg_rel_path]\n"
             "  dmg-dsstore.py verify <mountpoint> [bg_rel_path]",
             file=sys.stderr,
@@ -453,7 +486,7 @@ def main(argv: list[str]) -> int:
         vol_name = argv[3]
         bg_rel_path = argv[4] if len(argv) > 4 else DEFAULT_BG_REL_PATH
         write_layout(mountpoint, vol_name, bg_rel_path)
-        verify_layout(mountpoint, bg_rel_path)
+        verify_layout(mountpoint, bg_rel_path, check_bg_dimensions=False)
         return 0
 
     if cmd == "verify":

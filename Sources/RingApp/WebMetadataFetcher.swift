@@ -359,28 +359,11 @@ final class WebMetadataFetcher: Sendable {
         now: Date = Date(),
         gracePeriodSeconds: TimeInterval = FaviconCacheCleanupPolicy.defaultGracePeriodSeconds
     ) {
-        let fileManager = FileManager.default
-        guard let entries = try? fileManager.contentsOfDirectory(
-            at: cacheDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return
-        }
-        var existingFiles: [(fileName: String, modifiedAt: Date?)] = []
-        for url in entries {
-            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
-            guard values?.isRegularFile != false else { continue }
-            existingFiles.append((fileName: url.lastPathComponent, modifiedAt: values?.contentModificationDate))
-        }
-        let orphaned = FaviconCacheCleanupPolicy.orphanedFileNames(
-            existingFiles: existingFiles,
+        OrphanedPNGCachePruner.prune(
+            in: cacheDirectory,
             referencedFileNames: referencedFileNames,
             now: now,
             gracePeriodSeconds: gracePeriodSeconds
         )
-        for fileName in orphaned {
-            try? fileManager.removeItem(at: cacheDirectory.appendingPathComponent(fileName, isDirectory: false))
-        }
     }
 }

@@ -169,28 +169,11 @@ enum CustomIconImageStore {
         now: Date = Date(),
         gracePeriodSeconds: TimeInterval = CustomIconCacheCleanupPolicy.defaultGracePeriodSeconds
     ) {
-        let fileManager = FileManager.default
-        guard let entries = try? fileManager.contentsOfDirectory(
-            at: storeDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return
-        }
-        var existingFiles: [(fileName: String, modifiedAt: Date?)] = []
-        for url in entries {
-            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
-            guard values?.isRegularFile != false else { continue }
-            existingFiles.append((fileName: url.lastPathComponent, modifiedAt: values?.contentModificationDate))
-        }
-        let orphaned = CustomIconCacheCleanupPolicy.orphanedFileNames(
-            existingFiles: existingFiles,
+        OrphanedPNGCachePruner.prune(
+            in: storeDirectory,
             referencedFileNames: referencedFileNames,
             now: now,
             gracePeriodSeconds: gracePeriodSeconds
         )
-        for fileName in orphaned {
-            try? fileManager.removeItem(at: storeDirectory.appendingPathComponent(fileName, isDirectory: false))
-        }
     }
 }

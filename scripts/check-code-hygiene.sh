@@ -3,12 +3,15 @@
 #   1. RingCore framework boundary: only approved core frameworks are allowed, and
 #      AppKit usage is frozen to the existing 2-file allowlist (never SwiftUI).
 #   2. Single-file line-count limit: all Swift files stay <= 800 lines.
-#   3. Shared ring material theme & appearance boundary: light warm-ceramic and dark
-#      charcoal-ceramic plate palettes stay exclusively in Sources/RingApp/RingMaterialTheme.swift,
-#      NSAppearance(named:) stays exclusively in Sources/RingApp/AppearanceMode+AppKit.swift,
-#      and segmented track borders stay in Sources/RingApp/SettingsTheme.swift (SettingsSegmentedControl).
-#   4. SlotAction <-> README.md & website/index.html doc sync: every SlotAction case
-#      in Configuration.swift must be mapped here and documented in both README and website.
+#   3. Shared ring material theme, appearance & cache-pruner boundaries: light warm-ceramic
+#      and dark charcoal-ceramic plate palettes stay exclusively in RingMaterialTheme.swift,
+#      NSAppearance(named:) stays exclusively in AppearanceMode+AppKit.swift,
+#      segmented track borders stay in SettingsTheme.swift (SettingsSegmentedControl),
+#      and orphanedFileNames(...) stays exclusively in OrphanedPNGCachePruner.swift.
+#   4. SlotAction <-> README.md, README.en.md, website/index.html & website/app.js sync:
+#      every SlotAction case in Configuration.swift must be mapped here and documented in
+#      both READMEs and website; website/index.html must not have bare Chinese `title` attrs
+#      without `data-i18n-title`, and website/app.js `I18N.zh`/`I18N.en` keys must match.
 #   5. StrictConcurrency lock-in: every target in Package.swift must keep StrictConcurrency
 #      enabled, and Swift code must not re-introduce `nonisolated(unsafe)`.
 #   6. Production QuickAppScanner boundary: RingApp must use `QuickAppScanner.live(...)`
@@ -16,11 +19,11 @@
 #   7. Unified haptic tracking entry: RingApp must not call legacy `handlePointerUpdate(...)`
 #      or bypass `AppCoordinator+SubArc.swift` to call `handleSubArcPointerUpdate(...)`.
 #   8. Haptic copy & protocol doc parity: block stale wording (`触控板轻微震动反馈`), keep
-#      SettingsRootView.swift title/Toggle/accessibilityLabel synced with README.md and mention
-#      outer-arc items, and keep RingHapticFeedbackPerforming doc aligned with slot + outer-arc.
-#   9. Project-scoped test scratch directory: Tests/ must use testScratchDirectory()
+#      SettingsRootView.swift title/Toggle/accessibilityLabel synced with README.md & README.en.md
+#      and mention outer-arc items, and keep RingHapticFeedbackPerforming doc aligned with slot + outer-arc.
+#   9. Project-scoped temp & scratch directories: Tests/ must use testScratchDirectory()
 #      (RING_TEST_DATA_DIR / build/test-data) and never FileManager.default.temporaryDirectory
-#      or NSTemporaryDirectory().
+#      or NSTemporaryDirectory(); scripts/*.sh must not point mktemp at /tmp.
 #
 # Exits 2 on any violation.
 set -euo pipefail
@@ -29,8 +32,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCES_DIR="${RING_SOURCES_DIR:-$ROOT/Sources}"
 TESTS_DIR="${RING_TESTS_DIR:-$ROOT/Tests}"
 README_PATH="${RING_README_PATH:-$ROOT/README.md}"
+README_EN_PATH="${RING_README_EN_PATH:-$ROOT/README.en.md}"
 WEBSITE_INDEX_PATH="${RING_WEBSITE_INDEX_PATH:-$ROOT/website/index.html}"
+WEBSITE_APP_JS_PATH="${RING_WEBSITE_APP_JS_PATH:-$ROOT/website/app.js}"
 PACKAGE_PATH="${RING_PACKAGE_PATH:-$ROOT/Package.swift}"
+SCRIPTS_DIR="${RING_SCRIPTS_DIR:-$ROOT/scripts}"
 
 DEFAULT_MAX_LINES=800
 violations=0
@@ -67,6 +73,19 @@ readme_marker_for_slot_action() {
         systemAction) printf '%s' '**快捷功能**' ;;
         shortcut)     printf '%s' '**快捷指令**' ;;
         folder)       printf '%s' '**文件夹**' ;;
+        *)            return 1 ;;
+    esac
+}
+
+readme_en_marker_for_slot_action() {
+    local action_case="$1"
+    case "$action_case" in
+        app)          printf '%s' '**Apps**' ;;
+        webURL)       printf '%s' '**Web URLs**' ;;
+        file)         printf '%s' '**Files & Folders**' ;;
+        systemAction) printf '%s' '**System Actions**' ;;
+        shortcut)     printf '%s' '**Shortcuts**' ;;
+        folder)       printf '%s' '**Folders' ;;
         *)            return 1 ;;
     esac
 }
@@ -157,6 +176,8 @@ if [ -d "$SOURCES_DIR/RingApp" ]; then
                     violation "Sources/RingApp/${base} 禁止直接调用 NSAppearance(named:...)，请统一通过 AppearanceMode+AppKit.swift 映射外观模式" ;;
                 SEGMENTED_TRACK)
                     violation "Sources/RingApp/${base} 禁止手工复制设置页分段胶囊轨道（controlTrackBorder），请统一复用 SettingsSegmentedControl" ;;
+                ORPHAN_PRUNE)
+                    violation "Sources/RingApp/${base} 禁止直接调用 orphanedFileNames(...) 重复实现缓存清理，请统一复用 OrphanedPNGCachePruner.prune(...)" ;;
                 SCANNER)
                     violation "Sources/RingApp/${base} 禁止直接调用 QuickAppScanner(...)，请统一使用 QuickAppScanner.live(...) 以免运行中应用列表静默为空" ;;
                 LEGACY_HAPTIC)
@@ -189,6 +210,11 @@ if [ -d "$SOURCES_DIR/RingApp" ]; then
                     code ~ /(^|[^A-Za-z0-9_])controlTrackBorder([^A-Za-z0-9_]|$)/) {
                     seen_segmented[FILENAME] = 1
                     print "SEGMENTED_TRACK\t" FILENAME
+                }
+                if (base != "OrphanedPNGCachePruner.swift" && !seen_orphan_prune[FILENAME] &&
+                    code ~ /(^|[^A-Za-z0-9_])orphanedFileNames[[:space:]]*\(/) {
+                    seen_orphan_prune[FILENAME] = 1
+                    print "ORPHAN_PRUNE\t" FILENAME
                 }
                 if (base != "QuickAppScanner+Live.swift" && !seen_scanner[FILENAME] &&
                     code ~ /(^|[^A-Za-z0-9_])QuickAppScanner[[:space:]]*\(/) {
@@ -231,6 +257,9 @@ if [ -f "$config_file" ]; then
         if [ ! -f "$README_PATH" ]; then
             violation "缺少文档文件：${README_PATH}"
         fi
+        if [ ! -f "$README_EN_PATH" ]; then
+            violation "缺少英文文档文件：${README_EN_PATH}"
+        fi
         if [ ! -f "$WEBSITE_INDEX_PATH" ]; then
             violation "缺少官网页面：${WEBSITE_INDEX_PATH}"
         elif grep -Fq -- '四类动作' "$WEBSITE_INDEX_PATH"; then
@@ -240,11 +269,18 @@ if [ -f "$config_file" ]; then
         while IFS= read -r action_case; do
             [ -n "$action_case" ] || continue
             if ! marker="$(readme_marker_for_slot_action "$action_case")"; then
-                violation "SlotAction 新增了未登记的槽位类型「${action_case}」，请同步更新 README.md、website/index.html 并在 check-code-hygiene.sh 登记"
+                violation "SlotAction 新增了未登记的槽位类型「${action_case}」，请同步更新 README.md、README.en.md、website/index.html 并在 check-code-hygiene.sh 登记"
                 continue
             fi
             if [ -f "$README_PATH" ] && ! grep -Fq -- "$marker" "$README_PATH"; then
                 violation "README.md 缺少槽位类型「${action_case}」的功能说明（期望包含 ${marker}）"
+            fi
+            if en_marker="$(readme_en_marker_for_slot_action "$action_case")"; then
+                if [ -f "$README_EN_PATH" ] && ! grep -Fq -- "$en_marker" "$README_EN_PATH"; then
+                    violation "README.en.md 缺少槽位类型「${action_case}」的英文功能说明（期望包含 ${en_marker}）"
+                fi
+            else
+                violation "SlotAction 类型「${action_case}」未在 check-code-hygiene.sh 登记英文 README 关键词"
             fi
             if web_marker="$(website_marker_for_slot_action "$action_case")"; then
                 if [ -f "$WEBSITE_INDEX_PATH" ] && ! grep -Fq -- "$web_marker" "$WEBSITE_INDEX_PATH"; then
@@ -255,6 +291,162 @@ if [ -f "$config_file" ]; then
             fi
         done <<< "$slot_cases"
     fi
+fi
+
+# 4b. Website i18n parity: block bare Chinese title attributes in index.html and keep I18N.zh/en keys synced.
+if [ -f "$WEBSITE_INDEX_PATH" ] && [ -f "$WEBSITE_APP_JS_PATH" ]; then
+    i18n_issues="$(python3 - "$WEBSITE_INDEX_PATH" "$WEBSITE_APP_JS_PATH" <<'PY'
+from __future__ import annotations
+import re
+import sys
+from pathlib import Path
+
+html_path = Path(sys.argv[1])
+js_path = Path(sys.argv[2])
+html = html_path.read_text(encoding="utf-8")
+js = js_path.read_text(encoding="utf-8")
+
+# 1. Check HTML tags with Chinese title="..." missing data-i18n-title="..."
+for m in re.finditer(r"<[A-Za-z][^>]*>", html, re.S):
+    tag = m.group(0)
+    tm = re.search(r'\btitle="([^"]*)"', tag)
+    if tm and re.search(r"[\u4e00-\u9fff]", tm.group(1)):
+        if not re.search(r'\bdata-i18n-title="[^"]+"', tag):
+            print(f"website/index.html 存在未接入双语切换的中文 title 属性「{tm.group(1)}」，请补充 data-i18n-title 并同步至 website/app.js")
+
+referenced_keys = set()
+has_i18n_title = False
+for attr in ("data-i18n", "data-i18n-aria-label", "data-i18n-title"):
+    for km in re.finditer(rf'\b{attr}="([^"]+)"', html):
+        referenced_keys.add(km.group(1))
+        if attr == "data-i18n-title":
+            has_i18n_title = True
+
+if has_i18n_title and "data-i18n-title" not in js:
+    print("website/app.js 未处理 [data-i18n-title] 属性，切换英文后悬停提示不会生效")
+
+# 2. Extract top-level keys of I18N.zh and I18N.en from website/app.js via brace-depth scanning.
+def extract_object_body(src, open_brace_idx):
+    depth = 0
+    in_str = None
+    esc = False
+    i = open_brace_idx
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_str:
+                in_str = None
+        else:
+            if ch == "/" and i + 1 < n and src[i + 1] == "/":
+                nl = src.find("\n", i)
+                i = n if nl == -1 else nl
+                continue
+            if ch == "/" and i + 1 < n and src[i + 1] == "*":
+                end = src.find("*/", i + 2)
+                i = n if end == -1 else end + 2
+                continue
+            if ch in ("'", '"'):
+                in_str = ch
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return src[open_brace_idx + 1 : i]
+        i += 1
+    return None
+
+def extract_top_level_keys(body):
+    keys = set()
+    depth = 0
+    in_str = None
+    esc = False
+    expect_key = True
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_str:
+                in_str = None
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and body[i + 1] == "/":
+            nl = body.find("\n", i)
+            i = n if nl == -1 else nl + 1
+            continue
+        if ch == "/" and i + 1 < n and body[i + 1] == "*":
+            end = body.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+            continue
+        if ch in ("'", '"'):
+            in_str = ch
+            expect_key = False
+            i += 1
+            continue
+        if depth == 0 and expect_key and ch not in (" ", "\t", "\r", "\n"):
+            km = re.match(r"([A-Za-z_][A-Za-z0-9_]*)[ \t]*:", body[i:])
+            if km:
+                keys.add(km.group(1))
+                i += km.end()
+                expect_key = False
+                continue
+        if ch in ("{", "(", "["):
+            depth += 1
+        elif ch in ("}", ")", "]"):
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch == ",":
+            expect_key = True
+        i += 1
+    return keys
+
+i18n_match = re.search(r"\bI18N\s*=\s*\{", js)
+if not i18n_match:
+    print("website/app.js 未找到 I18N 双语字典定义")
+    sys.exit(0)
+
+i18n_body = extract_object_body(js, i18n_match.end() - 1)
+if i18n_body is None:
+    print("website/app.js 中 I18N 字典花括号未闭合")
+    sys.exit(0)
+
+lang_keys = {}
+for lang in ("zh", "en"):
+    lm = re.search(rf"(?:^|\n)[ \t]*{lang}[ \t]*:[ \t]*\{{", i18n_body)
+    if not lm:
+        print(f"website/app.js 的 I18N 缺少「{lang}」语言表")
+        continue
+    lbody = extract_object_body(i18n_body, lm.end() - 1)
+    if lbody is None:
+        print(f"website/app.js 的 I18N.{lang} 花括号未闭合")
+        continue
+    lang_keys[lang] = extract_top_level_keys(lbody)
+
+if "zh" in lang_keys and "en" in lang_keys:
+    missing_in_en = sorted(lang_keys["zh"] - lang_keys["en"])
+    missing_in_zh = sorted(lang_keys["en"] - lang_keys["zh"])
+    if missing_in_en:
+        print(f"website/app.js 的 I18N.en 缺少词条键：{', '.join(missing_in_en)}")
+    if missing_in_zh:
+        print(f"website/app.js 的 I18N.zh 缺少词条键：{', '.join(missing_in_zh)}")
+    missing_from_dict = sorted(k for k in referenced_keys if k not in lang_keys["zh"] or k not in lang_keys["en"])
+    if missing_from_dict:
+        print(f"website/index.html 引用了未在 I18N.zh/en 同时定义的词条键：{', '.join(missing_from_dict)}")
+PY
+    )"
+    while IFS= read -r issue; do
+        [ -n "$issue" ] || continue
+        violation "$issue"
+    done <<< "$i18n_issues"
 fi
 
 # 5. Keep StrictConcurrency enabled for every target declared in Package.swift.
@@ -368,7 +560,38 @@ if [ -d "$TESTS_DIR" ]; then
     fi
 fi
 
-# 9. Keep haptic UI copy, README, and RingHapticFeedbackPerforming doc comment aligned.
+# 10b. Disallow shell scripts in scripts/ from pointing mktemp at system /tmp.
+if [ -d "$SCRIPTS_DIR" ]; then
+    script_sh_files=()
+    while IFS= read -r -d '' file; do
+        script_sh_files+=("$file")
+    done < <(find "$SCRIPTS_DIR" -maxdepth 1 -type f -name '*.sh' -print0 | sort -z)
+    if [ "${#script_sh_files[@]}" -gt 0 ]; then
+        while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            base="$(basename "$file")"
+            violation "scripts/${base} 禁止将 mktemp 指向或回退至系统 /tmp，请统一收口到 \$ROOT/build/tmp"
+        done < <(awk '
+            function basename(path,    s) {
+                s = path
+                sub(/^.*\//, "", s)
+                return s
+            }
+            {
+                base = basename(FILENAME)
+                if (base == "check-code-hygiene.sh" || base == "test-code-hygiene.sh") next
+                line = $0
+                sub(/^[[:space:]]*#.*$/, "", line)
+                if (!seen[FILENAME] && line ~ /(^|[^A-Za-z0-9_])mktemp[[:space:]]/ && line ~ /\/tmp/) {
+                    seen[FILENAME] = 1
+                    print FILENAME
+                }
+            }
+        ' "${script_sh_files[@]}")
+    fi
+fi
+
+# 9. Keep haptic UI copy, README, README.en.md, and RingHapticFeedbackPerforming doc comment aligned.
 if [ -f "$README_PATH" ] && grep -Fq -- '触控板轻微震动反馈' "$README_PATH"; then
     violation "README.md 仍包含过时文案「触控板轻微震动反馈」，请同步当前切档触感设置名称"
 fi
@@ -566,10 +789,12 @@ if [ -f "$settings_view_file" ]; then
             fi
 
             resolved_heading_zh=""
+            resolved_heading_en=""
             if [ -n "$haptic_heading_key" ] && [ "${#ring_strings_files[@]}" -gt 0 ]; then
                 while IFS= read -r row; do
                     case "$row" in
                         ZH=*) resolved_heading_zh="${row#ZH=}" ;;
+                        EN=*) resolved_heading_en="${row#EN=}" ;;
                     esac
                 done < <(lookup_localized_pair "$haptic_heading_key" "${ring_strings_files[@]}")
             fi
@@ -578,6 +803,11 @@ if [ -f "$settings_view_file" ]; then
                 violation "未能从 RingStrings+*.swift 解析触感标题 key「${haptic_heading_key}」的中文文案"
             elif [ -f "$README_PATH" ] && ! grep -Fq -- "「${resolved_heading_zh}」" "$README_PATH"; then
                 violation "README.md 缺少与 SettingsRootView.swift 一致的触感设置项「${resolved_heading_zh}」"
+            fi
+            if [ -z "$resolved_heading_en" ]; then
+                violation "未能从 RingStrings+*.swift 解析触感标题 key「${haptic_heading_key}」的英文文案"
+            elif [ -f "$README_EN_PATH" ] && ! grep -Fq -- "**${resolved_heading_en}**" "$README_EN_PATH"; then
+                violation "README.en.md 缺少与 SettingsRootView.swift 一致的英文触感设置项「${resolved_heading_en}」"
             fi
 
             resolved_sub_zh=""
@@ -634,4 +864,4 @@ if [ "$violations" -gt 0 ]; then
     exit 2
 fi
 
-echo "OK code hygiene: ${checked_files} Swift files checked (imports, line-count, theme/appearance/segmented, test-scratch, docs/website sync, StrictConcurrency, scanner & haptic guards clean)"
+echo "OK code hygiene: ${checked_files} Swift files checked (imports, line-count, theme/appearance/segmented/pruner, test-scratch/script-tmp, docs/i18n/website sync, StrictConcurrency, scanner & haptic guards clean)"

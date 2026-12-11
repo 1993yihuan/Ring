@@ -32,6 +32,12 @@
       card1Body: "免辅助功能与输入监控，支持可视化 DMG 拖放安装，装好即用。",
       card2Title: "六类动作与自定义图标",
       card2Body: "应用、网址、文件、快捷指令、6 项系统动作与边缘避让二层文件夹，支持自定义图标与显示名。",
+      actionTileApp: "应用",
+      actionTileWeb: "网址与 Deep Link",
+      actionTileFile: "文件与文件夹",
+      actionTileShortcut: "Apple 快捷指令",
+      actionTileSystem: "6 项免权限系统动作",
+      actionTileFolder: "同心外弧二层文件夹",
       card3Title: "悬停返回",
       card3Body: "悬停前台应用，松手或左键切回上一个。",
       returnFrom: "备忘录",
@@ -41,6 +47,7 @@
       customKeyLabel: "自定义",
       card5Title: "Dock / 菜单栏自由切换",
       card5Body: "支持纯菜单栏常驻、防失联互斥保护与原生开机自启动。",
+      menuBarIconTitle: "Ring 菜单栏图标",
       menuBarMockLabel: "纯菜单栏常驻",
       card6Title: "双外观与三档圆环尺寸",
       card6Body: "浅色暖瓷与深色炭瓷随系统或手动锁定，支持紧凑、标准、宽松三档尺寸。",
@@ -116,6 +123,12 @@
       card1Body: "No Accessibility or Input Monitoring needed; drag-and-drop DMG install ready out of the box.",
       card2Title: "Six Actions & Custom Icons",
       card2Body: "Apps, URLs, files, Shortcuts, 6 system actions, and edge-safe sub-arc folders with custom icons and names.",
+      actionTileApp: "Apps",
+      actionTileWeb: "Web URLs & Deep Links",
+      actionTileFile: "Files & Folders",
+      actionTileShortcut: "Apple Shortcuts",
+      actionTileSystem: "6 Permission-Free System Actions",
+      actionTileFolder: "Concentric Outer-Arc Folders",
       card3Title: "Hover to Return",
       card3Body: "Hover the frontmost app and release or click to switch right back.",
       returnFrom: "Notes",
@@ -125,6 +138,7 @@
       customKeyLabel: "Custom",
       card5Title: "Dock or Menu-Bar-Only",
       card5Body: "Hide the Dock icon freely with anti-lockout protection and native Launch at Login.",
+      menuBarIconTitle: "Ring Menu Bar Icon",
       menuBarMockLabel: "Menu-Bar-Only Mode",
       card6Title: "Light / Dark & 3 Ring Sizes",
       card6Body: "Warm-ceramic Light and charcoal Dark themes with Compact, Standard, and Spacious presets.",
@@ -235,6 +249,13 @@
       var key = el.getAttribute("data-i18n-aria-label");
       if (key && typeof dict[key] === "string") {
         el.setAttribute("aria-label", dict[key]);
+      }
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-title]"), function (el) {
+      var key = el.getAttribute("data-i18n-title");
+      if (key && typeof dict[key] === "string") {
+        el.setAttribute("title", dict[key]);
       }
     });
 

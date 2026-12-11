@@ -150,11 +150,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Keep staging and mountpoint scratch dirs inside the project by default.
+PACK_TMPDIR="${TMPDIR:-$ROOT/build/tmp}"
+mkdir -p -- "$PACK_TMPDIR"
+
 # A parent directory is required: hdiutil -srcfolder copies the folder's
 # children onto the volume root. Passing Ring.app itself would unpack the
 # bundle (Contents/ at the root) instead of leaving Ring.app.
 # ditto keeps the bundle layout and the ad-hoc signature; a zip would not.
-stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-stage.XXXXXX")"
+stage_dir="$(mktemp -d "${PACK_TMPDIR}/ring-dmg-stage.XXXXXX")"
 ditto "$app" "${stage_dir}/Ring.app"
 ln -s /Applications "${stage_dir}/Applications"
 mkdir -p "${stage_dir}/.background"
@@ -167,7 +171,7 @@ if [[ -n "$zip_in_stage" ]]; then
     exit 1
 fi
 
-dmg_work_dir="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-rw.XXXXXX")"
+dmg_work_dir="$(mktemp -d "${PACK_TMPDIR}/ring-dmg-rw.XXXXXX")"
 dmg_rw="${dmg_work_dir}/Ring-rw.dmg"
 echo "==> hdiutil create -volname Ring -srcfolder ${stage_dir} -ov -fs HFS+ -format UDRW ${dmg_rw}"
 hdiutil create \
@@ -181,7 +185,7 @@ hdiutil create \
 rm -rf "$stage_dir"
 stage_dir=""
 
-rw_mountpoint="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-rw-mount.XXXXXX")"
+rw_mountpoint="$(mktemp -d "${PACK_TMPDIR}/ring-dmg-rw-mount.XXXXXX")"
 echo "==> configuring Finder layout in ${dmg_rw}"
 hdiutil attach -nobrowse -noautoopen -noverify -readwrite -mountpoint "$rw_mountpoint" "$dmg_rw"
 chflags hidden "${rw_mountpoint}/.background"
@@ -208,7 +212,7 @@ if [[ ! -s "$dmg" ]]; then
     exit 1
 fi
 
-mountpoint="$(mktemp -d "${TMPDIR:-/tmp}/ring-dmg-mount.XXXXXX")"
+mountpoint="$(mktemp -d "${PACK_TMPDIR}/ring-dmg-mount.XXXXXX")"
 echo "==> attaching ${dmg}"
 hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$mountpoint" "$dmg"
 
