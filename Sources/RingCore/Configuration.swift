@@ -377,6 +377,9 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
             if shortcut.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 throw ConfigurationError.invalidReference(RingLocalization.text(.configEmptyShortcutDisplayName))
             }
+            if let customIcon = shortcut.customIcon {
+                try CustomSlotIcon.validate(customIcon)
+            }
         }
     }
 

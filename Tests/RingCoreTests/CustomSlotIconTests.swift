@@ -326,4 +326,158 @@ struct CustomSlotIconTests {
         )
         #expect(pruned == ["old-orphan.png"])
     }
+
+    @Test
+    func shortcutCustomIconRoundTripsAndLegacyWithoutCustomIconDecodesLosslessly() throws {
+        var config = LauncherConfiguration.empty(visibleSlotCount: 4)
+        config.slots[0].action = .shortcut(ShortcutReference(
+            shortcutName: "日报生成",
+            shortcutIdentifier: "11111111-1111-1111-1111-111111111111",
+            displayName: "每日汇总",
+            customIcon: .symbol(name: "bolt.fill", color: .orange)
+        ))
+        config.slots[1].action = .folder(SlotFolder(
+            name: "效率",
+            items: [
+                FolderItem(action: .shortcut(ShortcutReference(
+                    shortcutName: "截屏 OCR",
+                    shortcutIdentifier: nil,
+                    displayName: "OCR",
+                    customIcon: .image(fileName: "shortcut-ocr.png")
+                )))
+            ]
+        ))
+
+        let data = try config.encoded()
+        let decoded = try LauncherConfiguration.decoded(from: data)
+        #expect(decoded == config)
+
+        let legacyJSON = """
+        {
+          "version": 1,
+          "visibleSlotCount": 3,
+          "slots": [
+            {
+              "id": "\(UUID().uuidString)",
+              "action": {
+                "type": "shortcut",
+                "shortcut": {
+                  "shortcutName": "Legacy Shortcut",
+                  "shortcutIdentifier": "22222222-2222-2222-2222-222222222222",
+                  "displayName": "Legacy"
+                }
+              }
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let legacyDecoded = try LauncherConfiguration.decoded(from: legacyJSON)
+        if case .shortcut(let ref)? = legacyDecoded.slots[0].action {
+            #expect(ref.shortcutName == "Legacy Shortcut")
+            #expect(ref.displayName == "Legacy")
+            #expect(ref.customIcon == nil)
+        } else {
+            Issue.record("Expected legacy shortcut in slot 0")
+        }
+    }
+
+    @Test
+    func shortcutCustomIconValidationDraftCacheKeyAndCleanupWorkEndToEnd() {
+        var invalidTopConfig = LauncherConfiguration.empty()
+        invalidTopConfig.slots[0].action = .shortcut(ShortcutReference(
+            shortcutName: "Bad",
+            customIcon: .image(fileName: "../escape.png")
+        ))
+        #expect(throws: ConfigurationError.self) {
+            try invalidTopConfig.validate()
+        }
+
+        var invalidChildConfig = LauncherConfiguration.empty()
+        invalidChildConfig.slots[0].action = .folder(SlotFolder(
+            name: "Folder",
+            items: [
+                FolderItem(action: .shortcut(ShortcutReference(
+                    shortcutName: "Bad Child",
+                    customIcon: .symbol(name: "   ", color: .blue)
+                )))
+            ]
+        ))
+        #expect(throws: ConfigurationError.self) {
+            try invalidChildConfig.validate()
+        }
+
+        let initial = ShortcutReference(
+            shortcutName: "A",
+            shortcutIdentifier: "id-a",
+            displayName: "自定义A",
+            customIcon: .symbol(name: "sparkles", color: .purple)
+        )
+        var draft = ShortcutDraft(initialReference: initial)
+        #expect(draft.customIcon == .symbol(name: "sparkles", color: .purple))
+        draft.selectCandidate(AppleShortcutCandidate(name: "B", identifier: "id-b"))
+        #expect(draft.customIcon == .symbol(name: "sparkles", color: .purple))
+        let built = draft.buildReference()
+        #expect(built?.shortcutName == "B")
+        #expect(built?.customIcon == .symbol(name: "sparkles", color: .purple))
+        draft.reset()
+        #expect(draft.customIcon == nil)
+
+        var folderItems = [FolderItem(action: .shortcut(initial))]
+        var editor = FolderItemEditorState()
+        let startedShortcutEdit = editor.beginEditing(item: folderItems[0])
+        #expect(startedShortcutEdit)
+        if case .shortcut(let itemID, var editDraft) = editor.session {
+            editDraft.customIcon = .image(fileName: "folder-sc.png")
+            editor.session = .shortcut(itemID: itemID, draft: editDraft)
+        } else {
+            Issue.record("Expected shortcut edit session")
+        }
+        #expect((try? editor.saveShortcutEdit(to: &folderItems).get()) != nil)
+        if case .shortcut(let savedShortcut) = folderItems[0].action {
+            #expect(savedShortcut.customIcon == .image(fileName: "folder-sc.png"))
+        } else {
+            Issue.record("Expected saved shortcut item")
+        }
+
+        let defaultShortcut = ShortcutReference(shortcutName: "A", shortcutIdentifier: "id-a", displayName: "A")
+        let symbolShortcut = ShortcutReference(
+            shortcutName: "A",
+            shortcutIdentifier: "id-a",
+            displayName: "A",
+            customIcon: .symbol(name: "bolt.fill", color: .blue)
+        )
+        let imageShortcut = ShortcutReference(
+            shortcutName: "A",
+            shortcutIdentifier: "id-a",
+            displayName: "A",
+            customIcon: .image(fileName: "sc.png")
+        )
+        let kDefault = FolderIconCacheKey.itemKey(for: .shortcut(defaultShortcut))
+        let kSymbol = FolderIconCacheKey.itemKey(for: .shortcut(symbolShortcut))
+        let kImage = FolderIconCacheKey.itemKey(for: .shortcut(imageShortcut))
+        #expect(kDefault != kSymbol)
+        #expect(kDefault != kImage)
+        #expect(kSymbol != kImage)
+
+        var cleanupConfig = LauncherConfiguration.empty(visibleSlotCount: 3)
+        cleanupConfig.slots[0].action = .shortcut(ShortcutReference(
+            shortcutName: "Top",
+            customIcon: .image(fileName: "top-shortcut.png")
+        ))
+        cleanupConfig.slots[1].action = .folder(SlotFolder(
+            name: "Folder",
+            items: [
+                FolderItem(action: .shortcut(ShortcutReference(
+                    shortcutName: "Child",
+                    customIcon: .image(fileName: "child-shortcut.png")
+                )))
+            ]
+        ))
+        cleanupConfig.slots[7].action = .shortcut(ShortcutReference(
+            shortcutName: "Hidden",
+            customIcon: .image(fileName: "hidden-shortcut.png")
+        ))
+        let referenced = CustomIconCacheCleanupPolicy.referencedFileNames(in: cleanupConfig)
+        #expect(referenced == ["top-shortcut.png", "child-shortcut.png", "hidden-shortcut.png"])
+    }
 }

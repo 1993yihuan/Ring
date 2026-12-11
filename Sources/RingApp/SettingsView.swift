@@ -444,6 +444,7 @@ private struct RingMainCard: View {
         VStack(spacing: 14) {
             SlotRingPreview(slots: model.visibleSlots,
                             iconProvider: model.iconProvider,
+                            brokenSlotIDs: model.brokenSlotIDs,
                             selectedSlotIndex: $selectedSlotIndex,
                             isPreviewAnimating: isPreviewAnimating,
                             clearEnlargementTrigger: clearEnlargementTrigger,
@@ -475,6 +476,9 @@ private struct RingMainCard: View {
                                     }
                                 }
                                 sanitizeSelection()
+                            },
+                            onExternalDrop: { targetIndex, action in
+                                handleExternalDrop(at: targetIndex, action: action)
                             })
                 .onChange(of: model.visibleSlots) { _ in
                     sanitizeSelection()
@@ -520,6 +524,24 @@ private struct RingMainCard: View {
         guard visible.indices.contains(sel), visible[sel].isFilled else {
             selectedSlotIndex = nil
             return
+        }
+    }
+
+    private func handleExternalDrop(at targetIndex: Int, action: SlotAction) {
+        guard model.visibleSlots.indices.contains(targetIndex) else { return }
+        let targetSlot = model.visibleSlots[targetIndex]
+        let wasFilled = targetSlot.isFilled
+        model.assignAction(action, toSlotID: targetSlot.id)
+        guard model.lastError == nil else { return }
+        selectedSlotIndex = targetIndex
+        sanitizeSelection()
+        let toast = wasFilled
+            ? RingLocalization.format(.ringToastDropReplaced, action.displayName, targetIndex + 1)
+            : RingLocalization.format(.ringToastDropAssigned, action.displayName, targetIndex + 1)
+        onShowToast(toast)
+        if case .webURL(let webRef) = action,
+           WebURLValidator.isWebPageURL(webRef.urlString) {
+            model.enrichDroppedWebMetadataIfNeeded(slotID: targetSlot.id, expectedReference: webRef)
         }
     }
 

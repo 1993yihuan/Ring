@@ -21,6 +21,7 @@ final class RingPreviewAnimationBridge: ObservableObject {
 struct SlotRingPreview: View {
     let slots: [Slot]
     let iconProvider: SlotIconProvider
+    var brokenSlotIDs: Set<UUID> = []
     @Binding var selectedSlotIndex: Int?
     @ObservedObject private var localization = AppLocalization.shared
     var isPreviewAnimating: Bool = false
@@ -31,9 +32,11 @@ struct SlotRingPreview: View {
     var onEditSlotClicked: ((Int, UUID) -> Void)?
     var onDeleteSlotClicked: ((Int, UUID) -> Void)?
     var onSwapSlots: ((Int, Int) -> Void)?
+    var onExternalDrop: ((Int, SlotAction) -> Void)?
 
     init(slots: [Slot],
          iconProvider: SlotIconProvider,
+         brokenSlotIDs: Set<UUID> = [],
          selectedSlotIndex: Binding<Int?>? = nil,
          isPreviewAnimating: Bool = false,
          clearEnlargementTrigger: UUID? = nil,
@@ -42,9 +45,11 @@ struct SlotRingPreview: View {
          onEmptySlotClicked: ((Int, UUID) -> Void)? = nil,
          onEditSlotClicked: ((Int, UUID) -> Void)? = nil,
          onDeleteSlotClicked: ((Int, UUID) -> Void)? = nil,
-         onSwapSlots: ((Int, Int) -> Void)? = nil) {
+         onSwapSlots: ((Int, Int) -> Void)? = nil,
+         onExternalDrop: ((Int, SlotAction) -> Void)? = nil) {
         self.slots = slots
         self.iconProvider = iconProvider
+        self.brokenSlotIDs = brokenSlotIDs
         self._selectedSlotIndex = selectedSlotIndex ?? .constant(nil)
         self.isPreviewAnimating = isPreviewAnimating
         self.clearEnlargementTrigger = clearEnlargementTrigger
@@ -54,6 +59,7 @@ struct SlotRingPreview: View {
         self.onEditSlotClicked = onEditSlotClicked
         self.onDeleteSlotClicked = onDeleteSlotClicked
         self.onSwapSlots = onSwapSlots
+        self.onExternalDrop = onExternalDrop
     }
 
     private var activeSelectedSlot: (index: Int, slot: Slot, action: SlotAction)? {
@@ -85,6 +91,7 @@ struct SlotRingPreview: View {
         ZStack {
             RingPreviewHostRepresentable(slots: slots,
                                          iconProvider: iconProvider,
+                                         brokenSlotIDs: brokenSlotIDs,
                                          selectedSlotIndex: $selectedSlotIndex,
                                          isPreviewAnimating: isPreviewAnimating,
                                          clearEnlargementTrigger: clearEnlargementTrigger,
@@ -93,7 +100,8 @@ struct SlotRingPreview: View {
                                          onEmptySlotClicked: onEmptySlotClicked,
                                          onEditSlotClicked: onEditSlotClicked,
                                          onDeleteSlotClicked: onDeleteSlotClicked,
-                                         onSwapSlots: onSwapSlots)
+                                         onSwapSlots: onSwapSlots,
+                                         onExternalDrop: onExternalDrop)
                 .frame(width: HTMLSpecs.ringDiameter, height: HTMLSpecs.ringDiameter)
 
             // 中心 Hub 控件与可访问性按钮（仅当选中有效已填槽且未处于动画预览中时显示详情）
@@ -108,12 +116,28 @@ struct SlotRingPreview: View {
     private var centerHub: some View {
         if let selected = activeSelectedSlot {
             let primaryTitle = primaryButtonTitle(for: selected.action)
+            let isBroken = brokenSlotIDs.contains(selected.slot.id)
             VStack(spacing: 0) {
-                Text(RingLocalization.format(.previewSlotIndex, selected.index + 1))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(HTMLSpecs.textTertiary)
+                if isBroken {
+                    HStack(spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(RingLocalization.text(.previewBrokenTarget))
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .foregroundColor(HTMLSpecs.warningText)
+                    .frame(maxWidth: 128)
                     .frame(height: 16)
                     .padding(.bottom, 2)
+                } else {
+                    Text(RingLocalization.format(.previewSlotIndex, selected.index + 1))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(HTMLSpecs.textTertiary)
+                        .frame(height: 16)
+                        .padding(.bottom, 2)
+                }
 
                 Text(centerSummary(for: selected.action))
                     .font(.system(size: 15, weight: .semibold))
@@ -150,7 +174,11 @@ struct SlotRingPreview: View {
             }
             .frame(width: 128, height: 75)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(RingLocalization.format(.previewSlotDetailA11y, selected.index + 1))
+            .accessibilityLabel(
+                isBroken
+                    ? RingLocalization.format(.previewBrokenTargetA11y, selected.index + 1)
+                    : RingLocalization.format(.previewSlotDetailA11y, selected.index + 1)
+            )
         } else {
             VStack(spacing: 4) {
                 Text(RingLocalization.text(.previewEmptyPrimary))
@@ -203,6 +231,7 @@ private struct CenterHubCapsuleButton: View {
 struct RingPreviewHostRepresentable: NSViewRepresentable {
     let slots: [Slot]
     let iconProvider: SlotIconProvider
+    let brokenSlotIDs: Set<UUID>
     @Binding var selectedSlotIndex: Int?
     var isPreviewAnimating: Bool
     var clearEnlargementTrigger: UUID?
@@ -212,6 +241,7 @@ struct RingPreviewHostRepresentable: NSViewRepresentable {
     var onEditSlotClicked: ((Int, UUID) -> Void)?
     var onDeleteSlotClicked: ((Int, UUID) -> Void)?
     var onSwapSlots: ((Int, Int) -> Void)?
+    var onExternalDrop: ((Int, SlotAction) -> Void)?
 
     class Coordinator {
         var lastClearTrigger: UUID?
@@ -230,13 +260,14 @@ struct RingPreviewHostRepresentable: NSViewRepresentable {
         view.onEditSlotClicked = onEditSlotClicked
         view.onDeleteSlotClicked = onDeleteSlotClicked
         view.onSwapSlots = onSwapSlots
+        view.onExternalDrop = onExternalDrop
         view.onSelectedSlotChanged = { idx in
             DispatchQueue.main.async {
                 self.selectedSlotIndex = idx
             }
         }
         view.setPreviewAnimating(isPreviewAnimating)
-        view.update(slots: slots)
+        view.update(slots: slots, brokenSlotIDs: brokenSlotIDs)
         return view
     }
 
@@ -248,6 +279,7 @@ struct RingPreviewHostRepresentable: NSViewRepresentable {
         nsView.onEditSlotClicked = onEditSlotClicked
         nsView.onDeleteSlotClicked = onDeleteSlotClicked
         nsView.onSwapSlots = onSwapSlots
+        nsView.onExternalDrop = onExternalDrop
         nsView.onSelectedSlotChanged = { idx in
             DispatchQueue.main.async {
                 self.selectedSlotIndex = idx
@@ -258,6 +290,6 @@ struct RingPreviewHostRepresentable: NSViewRepresentable {
             context.coordinator.lastClearTrigger = trigger
             nsView.clearHoverEnlargement(animated: false)
         }
-        nsView.update(slots: slots)
+        nsView.update(slots: slots, brokenSlotIDs: brokenSlotIDs)
     }
 }

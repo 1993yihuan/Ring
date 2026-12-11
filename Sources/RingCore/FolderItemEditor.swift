@@ -351,7 +351,12 @@ public enum FolderIconCacheKey {
         case .systemAction(let kind):
             return encodeParts("s", [kind.rawValue])
         case .shortcut(let shortcut):
-            return encodeParts("k", [shortcut.shortcutIdentifier ?? "", shortcut.shortcutName, shortcut.displayName])
+            return encodeParts("k", [
+                shortcut.shortcutIdentifier ?? "",
+                shortcut.shortcutName,
+                shortcut.displayName,
+                shortcut.customIcon?.cacheSignature ?? ""
+            ])
         }
     }
 

@@ -19,6 +19,7 @@ struct AppleShortcutPickerView: View {
 
     @ObservedObject private var localization = AppLocalization.shared
     @State private var hoveredCandidateID: String?
+    @State private var isCustomIconExpanded: Bool = false
 
     private var filteredCandidates: [AppleShortcutCandidate] {
         AppleShortcutFilter.filter(candidates, query: searchText)
@@ -40,6 +41,18 @@ struct AppleShortcutPickerView: View {
 
             if draft.isValid {
                 displayNameRow
+                CustomIconDisclosureBlock(
+                    customIcon: $draft.customIcon,
+                    isExpanded: $isCustomIconExpanded,
+                    defaultPreviewImage: iconProvider.shortcutIcon(size: CGSize(width: 36, height: 36)),
+                    iconProvider: iconProvider,
+                    compact: true
+                )
+            }
+        }
+        .onChange(of: draft.isValid) { isValid in
+            if !isValid {
+                isCustomIconExpanded = false
             }
         }
     }

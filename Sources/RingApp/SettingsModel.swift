@@ -21,18 +21,23 @@ final class SettingsModel: ObservableObject {
     @Published var appLanguage: AppLanguage
     @Published var lastError: String?
     @Published var activePickerTarget: PickerTarget?
+    @Published var brokenSlotIDs: Set<UUID>
 
     let iconProvider: SlotIconProvider
     let metadataFetcher: WebMetadataFetcher
     private let store: SlotStore
     private let localization: AppLocalization
     private var config: LauncherConfiguration
+    private var pathHealthTask: Task<Void, Never>?
+    private var dropMetadataTasks: [UUID: Task<Void, Never>] = [:]
     var onConfigChange: ((LauncherConfiguration) -> Void)?
+    var onBrokenSlotIDsChange: ((Set<UUID>) -> Void)?
 
     init(config: LauncherConfiguration,
          store: SlotStore,
          iconProvider: SlotIconProvider? = nil,
-         localization: AppLocalization? = nil) {
+         localization: AppLocalization? = nil,
+         brokenSlotIDs: Set<UUID> = []) {
         self.config = config.normalized()
         self.slots = self.config.slots
         self.visibleSlotCount = self.config.visibleSlotCount
@@ -46,10 +51,18 @@ final class SettingsModel: ObservableObject {
         self.ringSize = self.config.ringSize
         self.appearanceMode = self.config.appearanceMode
         self.appLanguage = self.config.appLanguage
+        self.brokenSlotIDs = brokenSlotIDs
         self.store = store
         self.localization = localization ?? AppLocalization.shared
         self.iconProvider = iconProvider ?? SlotIconProvider(dataDirectory: store.directory)
         self.metadataFetcher = WebMetadataFetcher(dataDirectory: store.directory)
+    }
+
+    deinit {
+        pathHealthTask?.cancel()
+        for task in dropMetadataTasks.values {
+            task.cancel()
+        }
     }
 
     var visibleSlots: [Slot] {
@@ -71,10 +84,62 @@ final class SettingsModel: ObservableObject {
     }
 
     func assignAction(_ action: SlotAction, toSlotID targetSlotID: UUID) {
-        let updated = SlotActionWriter.apply(action: action, toSlotID: targetSlotID, in: config)
+        dropMetadataTasks.removeValue(forKey: targetSlotID)?.cancel()
+        let enriched = SlotPathResolver.enrichBookmarks(in: action)
+        let updated = SlotActionWriter.apply(action: enriched, toSlotID: targetSlotID, in: config)
         guard updated != config else { return }
         slots = updated.slots
         commit()
+    }
+
+    func enrichDroppedWebMetadataIfNeeded(slotID: UUID, expectedReference: WebURLReference) {
+        dropMetadataTasks.removeValue(forKey: slotID)?.cancel()
+        guard WebURLValidator.isWebPageURL(expectedReference.urlString) else { return }
+        let task = metadataFetcher.fetch(for: expectedReference.urlString) { [weak self] _, metadata in
+            guard let self else { return }
+            self.dropMetadataTasks.removeValue(forKey: slotID)
+            guard let metadata else { return }
+            self.applyFetchedDropMetadata(
+                title: metadata.title,
+                cachedIconFileName: metadata.cachedIconFileName,
+                toSlotID: slotID,
+                expectedReference: expectedReference
+            )
+        }
+        if let task {
+            dropMetadataTasks[slotID] = task
+        }
+    }
+
+    @discardableResult
+    func applyFetchedDropMetadata(
+        title: String?,
+        cachedIconFileName: String?,
+        toSlotID slotID: UUID,
+        expectedReference: WebURLReference
+    ) -> Bool {
+        guard let index = config.slots.firstIndex(where: { $0.id == slotID }),
+              case .webURL(var currentWeb) = config.slots[index].action,
+              currentWeb == expectedReference else {
+            return false
+        }
+        if let iconFileName = cachedIconFileName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !iconFileName.isEmpty {
+            currentWeb.cachedIconFileName = iconFileName
+        }
+        if ExternalDropParser.shouldBackfillPageTitle(
+            currentDisplayName: currentWeb.displayName,
+            urlString: currentWeb.urlString
+        ),
+           let fetchedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !fetchedTitle.isEmpty {
+            currentWeb.displayName = fetchedTitle
+        }
+        guard currentWeb != expectedReference else {
+            return false
+        }
+        assignAction(.webURL(currentWeb), toSlotID: slotID)
+        return true
     }
 
     func chooseAppCustom(forSlotID targetSlotID: UUID) {
@@ -90,6 +155,7 @@ final class SettingsModel: ObservableObject {
 
     func removeAction(at index: Int) {
         guard visibleSlots.indices.contains(index) else { return }
+        dropMetadataTasks.removeValue(forKey: slots[index].id)?.cancel()
         slots[index].action = nil
         commit()
     }
@@ -199,7 +265,46 @@ final class SettingsModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([store.fileURL])
     }
 
+    func applyExternalConfiguration(_ newConfig: LauncherConfiguration, brokenSlotIDs: Set<UUID>) {
+        let normalized = newConfig.normalized()
+        if normalized != config {
+            config = normalized
+            syncPublishedFields(from: normalized)
+        }
+        if self.brokenSlotIDs != brokenSlotIDs {
+            self.brokenSlotIDs = brokenSlotIDs
+        }
+    }
+
+    func refreshPathHealthAsync() {
+        pathHealthTask?.cancel()
+        let snapshot = config
+        let store = self.store
+        pathHealthTask = Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                SlotPathResolver.healConfiguration(snapshot)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            guard self.config == snapshot else { return }
+            if result.healed {
+                do {
+                    try store.save(result.configuration)
+                    self.config = result.configuration
+                    self.syncPublishedFields(from: result.configuration)
+                    self.onConfigChange?(result.configuration)
+                } catch {
+                    NSLog("Ring: 路径自愈回写配置失败：%@", "\(error)")
+                }
+            }
+            if self.brokenSlotIDs != result.brokenSlotIDs {
+                self.brokenSlotIDs = result.brokenSlotIDs
+            }
+            self.onBrokenSlotIDsChange?(result.brokenSlotIDs)
+        }
+    }
+
     private func commit() {
+        let previousSlots = config.slots
         if let typed = LauncherConfiguration.entranceMilliseconds(fromInput: entranceDurationText) {
             entranceDurationMilliseconds = typed
             entranceDurationError = nil
@@ -224,8 +329,19 @@ final class SettingsModel: ObservableObject {
             try store.save(normalized)
             config = normalized
             syncPublishedFields(from: normalized)
+            if previousSlots != normalized.slots {
+                let filledIDs = Set(normalized.slots.filter(\.isFilled).map(\.id))
+                let prunedBroken = brokenSlotIDs.intersection(filledIDs)
+                if prunedBroken != brokenSlotIDs {
+                    brokenSlotIDs = prunedBroken
+                    onBrokenSlotIDsChange?(prunedBroken)
+                }
+            }
             lastError = nil
             onConfigChange?(normalized)
+            if previousSlots != normalized.slots {
+                refreshPathHealthAsync()
+            }
         } catch {
             syncPublishedFields(from: config)
             lastError = RingLocalization.format(.settingsNotSaved, error.localizedDescription)

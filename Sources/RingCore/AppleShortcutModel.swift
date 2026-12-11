@@ -16,10 +16,12 @@ public struct AppleShortcutCandidate: Sendable, Equatable, Identifiable {
         self.identifier = (trimmedID?.isEmpty == false) ? trimmedID : nil
     }
 
-    public func toShortcutReference(customDisplayName: String? = nil) -> ShortcutReference {
+    public func toShortcutReference(customDisplayName: String? = nil,
+                                    customIcon: CustomSlotIcon? = nil) -> ShortcutReference {
         ShortcutReference(shortcutName: name,
                           shortcutIdentifier: identifier,
-                          displayName: customDisplayName)
+                          displayName: customDisplayName,
+                          customIcon: customIcon)
     }
 }
 
@@ -82,6 +84,7 @@ public struct ShortcutDraft: Sendable, Equatable {
     public var shortcutName: String
     public var shortcutIdentifier: String?
     public var displayName: String
+    public var customIcon: CustomSlotIcon?
     public private(set) var hasEditedDisplayName: Bool
 
     public init(initialReference: ShortcutReference? = nil) {
@@ -91,11 +94,13 @@ public struct ShortcutDraft: Sendable, Equatable {
             self.shortcutName = name
             self.shortcutIdentifier = initialReference.shortcutIdentifier
             self.displayName = display.isEmpty ? name : display
+            self.customIcon = initialReference.customIcon
             self.hasEditedDisplayName = !display.isEmpty && display != name
         } else {
             self.shortcutName = ""
             self.shortcutIdentifier = nil
             self.displayName = ""
+            self.customIcon = nil
             self.hasEditedDisplayName = false
         }
     }
@@ -137,7 +142,8 @@ public struct ShortcutDraft: Sendable, Equatable {
         guard isValid else { return nil }
         return ShortcutReference(shortcutName: trimmedShortcutName,
                                  shortcutIdentifier: shortcutIdentifier,
-                                 displayName: effectiveDisplayName)
+                                 displayName: effectiveDisplayName,
+                                 customIcon: customIcon)
     }
 
     public func matches(candidate: AppleShortcutCandidate) -> Bool {

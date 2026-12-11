@@ -121,11 +121,15 @@ public enum CustomIconCacheCleanupPolicy {
                     insertCustomImageFileName(from: web.customIcon, into: &names)
                 case .file(let file):
                     insertCustomImageFileName(from: file.customIcon, into: &names)
-                case .app, .systemAction, .shortcut:
+                case .shortcut(let shortcut):
+                    insertCustomImageFileName(from: shortcut.customIcon, into: &names)
+                case .app, .systemAction:
                     break
                 }
             }
-        case .app, .systemAction, .shortcut:
+        case .shortcut(let shortcut):
+            insertCustomImageFileName(from: shortcut.customIcon, into: &names)
+        case .app, .systemAction:
             break
         }
     }

@@ -20,6 +20,7 @@ final class RingPreviewHostView: NSView {
 
     var iconProvider: SlotIconProvider?
     var slots: [Slot] = []
+    var brokenSlotIDs: Set<UUID> = []
     var focusedSlotIndex: Int?
     var hoveredEnlargedSlotIndex: Int?
     var hoveredEnlargedSlotID: UUID?
@@ -33,6 +34,7 @@ final class RingPreviewHostView: NSView {
     var lastKnownMouseLocalPoint: NSPoint?
 
     private var lastRenderedSlots: [Slot]?
+    private var lastRenderedBrokenSlotIDs: Set<UUID>?
     private var lastRenderedBoundsSize: CGSize?
     private var lastRenderedScale: CGFloat?
     private var lastRenderedIsDark: Bool?
@@ -45,6 +47,7 @@ final class RingPreviewHostView: NSView {
     var dragCandidateIndex: Int?
     var mouseDownPoint: NSPoint = .zero
     var isDragging: Bool = false
+    var isExternalDropActive: Bool = false
     var pendingClickSlotIndex: Int?
     var lastClickedSlotIndex: Int?
     var lastClickTime: TimeInterval = 0
@@ -54,6 +57,7 @@ final class RingPreviewHostView: NSView {
     var onEditSlotClicked: ((Int, UUID) -> Void)?
     var onDeleteSlotClicked: ((Int, UUID) -> Void)?
     var onSwapSlots: ((Int, Int) -> Void)?
+    var onExternalDrop: ((Int, SlotAction) -> Void)?
     var onSelectedSlotChanged: ((Int?) -> Void)?
 
     override init(frame frameRect: NSRect) {
@@ -175,6 +179,7 @@ final class RingPreviewHostView: NSView {
         layer?.addSublayer(dragGhostLayer)
 
         applyAppearanceTheme()
+        registerForDraggedTypes([.fileURL, .URL, .string])
 
         if !hasRegisteredAccessibilityObserver {
             hasRegisteredAccessibilityObserver = true
@@ -196,6 +201,7 @@ final class RingPreviewHostView: NSView {
         if newWindow == nil {
             cancelPreviewAnimation()
             clearHoverEnlargement(animated: false)
+            clearExternalDropHighlight()
             lastKnownMouseLocalPoint = nil
             if isDragging {
                 isDragging = false
@@ -261,6 +267,7 @@ final class RingPreviewHostView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         applyAppearanceTheme()
+        registerForDraggedTypes([.fileURL, .URL, .string])
         lastRenderedIsDark = nil
         needsLayout = true
         window?.invalidateCursorRects(for: self)
@@ -269,6 +276,7 @@ final class RingPreviewHostView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyAppearanceTheme()
+        registerForDraggedTypes([.fileURL, .URL, .string])
         lastRenderedIsDark = nil
         needsLayout = true
     }
@@ -319,8 +327,9 @@ final class RingPreviewHostView: NSView {
         trackingArea = area
     }
 
-    func update(slots: [Slot]) {
+    func update(slots: [Slot], brokenSlotIDs: Set<UUID> = []) {
         let slotsChanged = self.slots != slots
+        let brokenChanged = self.brokenSlotIDs != brokenSlotIDs
         // 检查当前悬停放大的 slot 是否依然有效（未被删除、未位移、动作未改变）
         if let id = hoveredEnlargedSlotID, let idx = hoveredEnlargedSlotIndex, let action = hoveredEnlargedAction {
             if slots.indices.contains(idx) && slots[idx].id == id && slots[idx].action == action {
@@ -333,22 +342,25 @@ final class RingPreviewHostView: NSView {
             }
         }
         self.slots = slots
+        self.brokenSlotIDs = brokenSlotIDs
         if let focused = focusedSlotIndex, !slots.indices.contains(focused) {
             focusedSlotIndex = nil
         }
         let scale = window?.backingScaleFactor ?? 2.0
         let currentIsDark = isDark
-        let needsRebuild = lastRenderedIsDark != currentIsDark || RingPreviewLayoutHelper.shouldRebuildSlotLayers(
-            previousSlots: lastRenderedSlots,
-            currentSlots: slots,
-            previousSize: lastRenderedBoundsSize,
-            currentSize: bounds.size,
-            previousScale: lastRenderedScale,
-            currentScale: scale)
+        let needsRebuild = lastRenderedIsDark != currentIsDark
+            || lastRenderedBrokenSlotIDs != brokenSlotIDs
+            || RingPreviewLayoutHelper.shouldRebuildSlotLayers(
+                previousSlots: lastRenderedSlots,
+                currentSlots: slots,
+                previousSize: lastRenderedBoundsSize,
+                currentSize: bounds.size,
+                previousScale: lastRenderedScale,
+                currentScale: scale)
         if needsRebuild {
             needsLayout = true
         }
-        if slotsChanged {
+        if slotsChanged || brokenChanged {
             window?.invalidateCursorRects(for: self)
             reconcileCursorAfterLayoutOrSlotsChange()
         }
@@ -416,17 +428,21 @@ final class RingPreviewHostView: NSView {
 
         let scale = window?.backingScaleFactor ?? 2.0
         let currentIsDark = isDark
-        let needsRebuild = lastRenderedIsDark != currentIsDark || RingPreviewLayoutHelper.shouldRebuildSlotLayers(
-            previousSlots: lastRenderedSlots,
-            currentSlots: slots,
-            previousSize: lastRenderedBoundsSize,
-            currentSize: bounds.size,
-            previousScale: lastRenderedScale,
-            currentScale: scale)
+        let needsRebuild = lastRenderedIsDark != currentIsDark
+            || lastRenderedBrokenSlotIDs != brokenSlotIDs
+            || RingPreviewLayoutHelper.shouldRebuildSlotLayers(
+                previousSlots: lastRenderedSlots,
+                currentSlots: slots,
+                previousSize: lastRenderedBoundsSize,
+                currentSize: bounds.size,
+                previousScale: lastRenderedScale,
+                currentScale: scale)
         if needsRebuild {
             applyAppearanceTheme()
+        registerForDraggedTypes([.fileURL, .URL, .string])
             layoutSlotLayers(cx: cx, cy: cy, count: count)
             lastRenderedSlots = slots
+            lastRenderedBrokenSlotIDs = brokenSlotIDs
             lastRenderedBoundsSize = bounds.size
             lastRenderedScale = scale
             lastRenderedIsDark = currentIsDark
@@ -474,6 +490,9 @@ final class RingPreviewHostView: NSView {
                 let resolver = iconProvider ?? SlotIconProvider(dataDirectory: FileManager.default.homeDirectoryForCurrentUser)
                 iconLayer.contents = resolver.icon(for: action, size: CGSize(width: innerSide, height: innerSide), isDark: isDark)
                 slotLayer.addSublayer(iconLayer)
+                if brokenSlotIDs.contains(slots[i].id) {
+                    slotLayer.addSublayer(Self.makeBrokenBadgeLayer(iconSize: iconSize, isDark: isDark, scale: scale))
+                }
             } else {
                 // 呼应桌面真实圆环空槽：轻盈圆形虚线凹槽 + 柔和居中加号
                 slotLayer.backgroundColor = nil

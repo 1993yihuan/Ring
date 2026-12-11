@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var BASELINE_VERSION = "0.6.0";
+  var BASELINE_VERSION = "0.6.1";
   var REPO = "1993yihuan/Ring";
   var LANG_STORAGE_KEY = "ring-website-lang";
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -636,7 +636,7 @@
   applyLanguage(currentLang, false);
 
   /* ------------------------------------------------------------
-   * 3. Silent Latest Release Probe (strictly > baseline 0.6.0)
+   * 3. Silent Latest Release Probe (strictly > baseline 0.6.1)
    * ------------------------------------------------------------ */
   (function probeLatestRelease() {
     if (typeof window.fetch !== "function") return;
@@ -700,7 +700,7 @@
         renderVersionNodes();
       })
       .catch(function () {
-        // Keep static baseline 0.6.0 silently on network/rate-limit failures.
+        // Keep static baseline 0.6.1 silently on network/rate-limit failures.
       })
       .finally(function () {
         if (timeoutId !== null) window.clearTimeout(timeoutId);

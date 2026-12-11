@@ -192,6 +192,58 @@ final class CustomSlotIconRenderingTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphanURL.path))
     }
 
+    func testSlotIconProviderRendersShortcutCustomIconAndFallsBackGracefully() throws {
+        let scratch = testScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let provider = SlotIconProvider(dataDirectory: scratch)
+        let defaultRef = ShortcutReference(shortcutName: "Quick Note", displayName: "Quick Note")
+        let defaultImg = provider.icon(for: SlotAction.shortcut(defaultRef), size: CGSize(width: 64, height: 64), isDark: false)
+
+        let symbolRef = ShortcutReference(
+            shortcutName: "Quick Note",
+            displayName: "Quick Note",
+            customIcon: .symbol(name: "bolt.fill", color: .amber)
+        )
+        let lightSymbol = provider.icon(for: SlotAction.shortcut(symbolRef), size: CGSize(width: 64, height: 64), isDark: false)
+        let darkSymbol = provider.icon(forShortcut: symbolRef, size: CGSize(width: 64, height: 64), isDark: true)
+        XCTAssertNotEqual(lightSymbol.tiffRepresentation, defaultImg.tiffRepresentation)
+        XCTAssertNotEqual(lightSymbol.tiffRepresentation, darkSymbol.tiffRepresentation)
+
+        let sourceURL = scratch.appendingPathComponent("shortcut-badge.png")
+        try makeSolidPNGData(width: 120, height: 120, color: .systemPurple).write(to: sourceURL)
+        guard case .success(let importedName) = CustomIconImageStore.importImage(from: sourceURL, into: scratch) else {
+            return XCTFail("Failed to import test image")
+        }
+        let imageRef = ShortcutReference(
+            shortcutName: "Quick Note",
+            displayName: "Quick Note",
+            customIcon: .image(fileName: importedName)
+        )
+        let imageRendered = provider.icon(for: SlotAction.shortcut(imageRef), size: CGSize(width: 64, height: 64), isDark: false)
+        XCTAssertNotEqual(imageRendered.tiffRepresentation, defaultImg.tiffRepresentation)
+
+        let missingImageRef = ShortcutReference(
+            shortcutName: "Quick Note",
+            displayName: "Quick Note",
+            customIcon: .image(fileName: "missing.png")
+        )
+        XCTAssertEqual(
+            provider.icon(for: SlotAction.shortcut(missingImageRef), size: CGSize(width: 64, height: 64), isDark: false).tiffRepresentation,
+            defaultImg.tiffRepresentation
+        )
+
+        let unknownSymbolRef = ShortcutReference(
+            shortcutName: "Quick Note",
+            displayName: "Quick Note",
+            customIcon: .symbol(name: "ring.nonexistent.shortcut.symbol", color: .blue)
+        )
+        XCTAssertEqual(
+            provider.icon(for: SlotAction.shortcut(unknownSymbolRef), size: CGSize(width: 64, height: 64), isDark: false).tiffRepresentation,
+            defaultImg.tiffRepresentation
+        )
+    }
+
     private func makeSolidPNGData(width: Int, height: Int, color: NSColor) throws -> Data {
         let rep = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil,

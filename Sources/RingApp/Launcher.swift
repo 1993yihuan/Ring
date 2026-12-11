@@ -25,6 +25,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     private var pendingErrorCallbacks: [UUID: (String?) -> Void] = [:]
     private var pendingTargetCallbacks: [UUID: (LaunchTargetIdentity?, String?) -> Void] = [:]
     private var defaultHandlerCache: [String: CachedHandlerIdentity] = [:]
+    var onReferenceHealed: ((HealedSlotReference) -> Void)?
 
     private func registerErrorCallback(_ completion: @escaping (String?) -> Void) -> UUID {
         let id = UUID()
@@ -65,9 +66,15 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         }
         switch action {
         case .app(let reference):
+            if case .resolved(let resolvedRef, _, _) = SlotPathResolver.resolveApp(reference) {
+                return LaunchTargetIdentity(appReference: resolvedRef)
+            }
             return LaunchTargetIdentity(appReference: reference)
         case .webURL(let reference):
             if let browser = reference.preferredBrowser {
+                if case .resolved(let resolvedBrowser, _, _) = SlotPathResolver.resolveApp(browser) {
+                    return LaunchTargetIdentity(appReference: resolvedBrowser)
+                }
                 return LaunchTargetIdentity(appReference: browser)
             }
             guard let url = WebURLValidator.normalizedURL(from: reference.urlString) else {
@@ -81,8 +88,14 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
             }
             return cachedDefaultHandlerIdentity(forKey: cacheKey, targetURL: url)
         case .file(let reference):
-            let fileURL = URL(fileURLWithPath: reference.path)
-            return cachedDefaultHandlerIdentity(forKey: "file:\(reference.path)", targetURL: fileURL)
+            let resolvedPath: String
+            if case .resolved(_, let resolvedURL, _) = SlotPathResolver.resolveFile(reference) {
+                resolvedPath = resolvedURL.path
+            } else {
+                resolvedPath = reference.path
+            }
+            let fileURL = URL(fileURLWithPath: resolvedPath)
+            return cachedDefaultHandlerIdentity(forKey: "file:\(resolvedPath)", targetURL: fileURL)
         case .systemAction, .shortcut, .folder:
             return nil
         }
@@ -319,12 +332,14 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     }
 
     func openApp(_ reference: AppReference, completion: @escaping (String?) -> Void) {
-        let url = URL(fileURLWithPath: reference.path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        guard case .resolved(let effectiveReference, let url, let didHeal) = SlotPathResolver.resolveApp(reference) else {
             completion(SlotActionDispatchError.missingApp(reference.path).description)
             return
         }
-        let target = LaunchTargetIdentity(appReference: reference)
+        if didHeal {
+            onReferenceHealed?(.app(original: reference, updated: effectiveReference))
+        }
+        let target = LaunchTargetIdentity(appReference: effectiveReference)
         let runningApp = runningApplication(matching: target)
         if let runningApp,
            runningApp.isFinishedLaunching,
@@ -372,10 +387,12 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         }
 
         if let browser = reference.preferredBrowser {
-            let browserURL = URL(fileURLWithPath: browser.path)
-            guard FileManager.default.fileExists(atPath: browserURL.path) else {
+            guard case .resolved(let effectiveBrowser, let browserURL, let didHeal) = SlotPathResolver.resolveApp(browser) else {
                 completion(SlotActionDispatchError.missingBrowser(browser.displayName).description)
                 return
+            }
+            if didHeal {
+                onReferenceHealed?(.app(original: browser, updated: effectiveBrowser))
             }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
@@ -407,15 +424,17 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     }
 
     func openFile(_ reference: FileReference, completion: @escaping (String?) -> Void) {
-        let url = URL(fileURLWithPath: reference.path)
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        guard case .resolved(let effectiveReference, let url, let didHeal) = SlotPathResolver.resolveFile(reference) else {
             completion(SlotActionDispatchError.missingFile(reference.path).description)
             return
+        }
+        if didHeal {
+            onReferenceHealed?(.file(original: reference, updated: effectiveReference))
         }
         if NSWorkspace.shared.open(url) {
             completion(nil)
         } else {
-            completion(SlotActionDispatchError.openFailed(RingLocalization.format(.launcherOpenFileFailed, reference.path)).description)
+            completion(SlotActionDispatchError.openFailed(RingLocalization.format(.launcherOpenFileFailed, effectiveReference.path)).description)
         }
     }
 
@@ -470,7 +489,8 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         let bundle = Bundle(url: url)
         return AppReference(bundleIdentifier: bundle?.bundleIdentifier,
                             displayName: FileManager.default.displayName(atPath: url.path),
-                            path: url.path)
+                            path: url.path,
+                            bookmarkData: SlotPathResolver.makeBookmarkData(for: url))
     }
 
     /// Discovers installed web browsers capable of opening HTTPS URLs, deduplicated by path.

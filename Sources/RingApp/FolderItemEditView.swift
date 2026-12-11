@@ -20,7 +20,8 @@ enum SlotFilePicker {
             let bundle = Bundle(url: url)
             let appRef = AppReference(bundleIdentifier: bundle?.bundleIdentifier,
                                       displayName: FileManager.default.displayName(atPath: url.path),
-                                      path: url.path)
+                                      path: url.path,
+                                      bookmarkData: SlotPathResolver.makeBookmarkData(for: url))
             return .app(appRef)
         }
 
@@ -55,7 +56,8 @@ enum SlotFilePicker {
         let bundle = Bundle(url: url)
         return .selected(AppReference(bundleIdentifier: bundle?.bundleIdentifier,
                                       displayName: FileManager.default.displayName(atPath: url.path),
-                                      path: url.path))
+                                      path: url.path,
+                                      bookmarkData: SlotPathResolver.makeBookmarkData(for: url)))
     }
 
     static func pickAppReference() -> AppReference? {

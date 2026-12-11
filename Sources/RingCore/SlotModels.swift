@@ -59,10 +59,12 @@ public struct ShortcutReference: Codable, Sendable, Equatable {
     public var shortcutName: String
     public var shortcutIdentifier: String?
     public var displayName: String
+    public var customIcon: CustomSlotIcon?
 
     public init(shortcutName: String,
                 shortcutIdentifier: String? = nil,
-                displayName: String? = nil) {
+                displayName: String? = nil,
+                customIcon: CustomSlotIcon? = nil) {
         let trimmedName = shortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedID = shortcutIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedID = (trimmedID?.isEmpty == false) ? trimmedID : nil
@@ -70,12 +72,14 @@ public struct ShortcutReference: Codable, Sendable, Equatable {
         self.shortcutName = trimmedName
         self.shortcutIdentifier = normalizedID
         self.displayName = trimmedDisplay.isEmpty ? trimmedName : trimmedDisplay
+        self.customIcon = customIcon
     }
 
     private enum CodingKeys: String, CodingKey {
         case shortcutName
         case shortcutIdentifier
         case displayName
+        case customIcon
     }
 
     public init(from decoder: Decoder) throws {
@@ -83,7 +87,8 @@ public struct ShortcutReference: Codable, Sendable, Equatable {
         let name = try container.decode(String.self, forKey: .shortcutName)
         let identifier = try container.decodeIfPresent(String.self, forKey: .shortcutIdentifier)
         let display = try container.decodeIfPresent(String.self, forKey: .displayName)
-        self.init(shortcutName: name, shortcutIdentifier: identifier, displayName: display)
+        let customIcon = try container.decodeIfPresent(CustomSlotIcon.self, forKey: .customIcon)
+        self.init(shortcutName: name, shortcutIdentifier: identifier, displayName: display, customIcon: customIcon)
     }
 }
 

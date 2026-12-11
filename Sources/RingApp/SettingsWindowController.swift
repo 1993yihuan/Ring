@@ -19,29 +19,35 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private let storeProvider: () -> SlotStore?
     private let configProvider: () -> LauncherConfiguration
+    private let brokenSlotIDsProvider: () -> Set<UUID>
     private let triggerProvider: () -> TriggerController?
     private let iconProvider: () -> SlotIconProvider?
     private let updateCoordinatorProvider: () -> UpdateCoordinator?
     private let onConfigChange: (LauncherConfiguration) -> Void
+    private let onBrokenSlotIDsChange: (Set<UUID>) -> Void
     private let onMissingDependency: (String) -> Void
     private let onWillOpen: () -> Void
 
     init(releaseDelaySeconds: TimeInterval = defaultReleaseDelaySeconds,
          storeProvider: @escaping () -> SlotStore?,
          configProvider: @escaping () -> LauncherConfiguration,
+         brokenSlotIDsProvider: @escaping () -> Set<UUID> = { [] },
          triggerProvider: @escaping () -> TriggerController?,
          iconProvider: @escaping () -> SlotIconProvider?,
          updateCoordinatorProvider: @escaping () -> UpdateCoordinator?,
          onConfigChange: @escaping (LauncherConfiguration) -> Void,
+         onBrokenSlotIDsChange: @escaping (Set<UUID>) -> Void = { _ in },
          onMissingDependency: @escaping (String) -> Void,
          onWillOpen: @escaping () -> Void) {
         self.releaseDelaySeconds = max(1, releaseDelaySeconds)
         self.storeProvider = storeProvider
         self.configProvider = configProvider
+        self.brokenSlotIDsProvider = brokenSlotIDsProvider
         self.triggerProvider = triggerProvider
         self.iconProvider = iconProvider
         self.updateCoordinatorProvider = updateCoordinatorProvider
         self.onConfigChange = onConfigChange
+        self.onBrokenSlotIDsChange = onBrokenSlotIDsChange
         self.onMissingDependency = onMissingDependency
         self.onWillOpen = onWillOpen
         super.init()
@@ -66,9 +72,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             let createdModel = SettingsModel(
                 config: configProvider(),
                 store: store,
-                iconProvider: iconProvider()
+                iconProvider: iconProvider(),
+                brokenSlotIDs: brokenSlotIDsProvider()
             )
             createdModel.onConfigChange = onConfigChange
+            createdModel.onBrokenSlotIDsChange = onBrokenSlotIDsChange
             let rootView = SettingsRootView(
                 model: createdModel,
                 trigger: trigger,
@@ -100,6 +108,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             window?.deminiaturize(nil)
         }
         window?.makeKeyAndOrderFront(nil)
+        model?.refreshPathHealthAsync()
+    }
+
+    func syncExternalConfiguration(_ configuration: LauncherConfiguration, brokenSlotIDs: Set<UUID>) {
+        model?.applyExternalConfiguration(configuration, brokenSlotIDs: brokenSlotIDs)
     }
 
     func updateLocalizedTitle() {
@@ -187,6 +200,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.contentViewController = nil
         window = nil
         model?.onConfigChange = nil
+        model?.onBrokenSlotIDsChange = nil
         model = nil
     }
 

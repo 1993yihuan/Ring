@@ -57,6 +57,8 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
     case ringToastZeroMs
     case ringToastReduceMotion
     case ringToastPreviewing
+    case ringToastDropAssigned
+    case ringToastDropReplaced
     case ringFooterOpenConfigDir
     case ringFooterOpenConfigDirHelp
     case ringFooterAllSaved
@@ -75,6 +77,8 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
     case previewEmptyPrimary
     case previewEmptySecondary
     case previewEmptyA11y
+    case previewBrokenTarget
+    case previewBrokenTargetA11y
 
     // Triggers Settings Page
     case triggersHeadingTitle
@@ -231,6 +235,10 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "已开启「减弱动态效果」（立即显示）", en: "Reduce Motion enabled (instant)")
         case .ringToastPreviewing:
             return LocalizedPair(zh: "正在预览「轻盈开合」（{0} ms）", en: "Previewing opening animation ({0} ms)")
+        case .ringToastDropAssigned:
+            return LocalizedPair(zh: "已将「{0}」放入第 {1} 位", en: "Added \"{0}\" to Slot {1}")
+        case .ringToastDropReplaced:
+            return LocalizedPair(zh: "已将第 {1} 位替换为「{0}」", en: "Replaced Slot {1} with \"{0}\"")
         case .ringFooterOpenConfigDir:
             return LocalizedPair(zh: "打开配置目录", en: "Open Config Folder")
         case .ringFooterOpenConfigDirHelp:
@@ -264,6 +272,10 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "拖拽可调换顺序", en: "Drag to reorder")
         case .previewEmptyA11y:
             return LocalizedPair(zh: "点击槽位编辑，拖拽可调换顺序", en: "Click a slot to edit, drag to reorder")
+        case .previewBrokenTarget:
+            return LocalizedPair(zh: "路径已失效", en: "Target not found")
+        case .previewBrokenTargetA11y:
+            return LocalizedPair(zh: "第 {0} 槽位路径已失效", en: "Slot {0} target not found")
 
         case .triggersHeadingTitle:
             return LocalizedPair(zh: "触发与手势", en: "Triggers & Gestures")

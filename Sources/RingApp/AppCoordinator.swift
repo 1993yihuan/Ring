@@ -53,14 +53,18 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     lazy var settingsController = SettingsWindowController(
         storeProvider: { [weak self] in self?.store },
         configProvider: { [weak self] in self?.session.config ?? .empty() },
+        brokenSlotIDsProvider: { [weak self] in self?.brokenSlotIDs ?? [] },
         triggerProvider: { [weak self] in self?.trigger },
         iconProvider: { [weak self] in self?.iconProvider },
         updateCoordinatorProvider: { [weak self] in self?.updateCoordinator },
         onConfigChange: { [weak self] config in self?.applyConfiguration(config) },
+        onBrokenSlotIDsChange: { [weak self] ids in self?.brokenSlotIDs = ids },
         onMissingDependency: { [weak self] message in self?.presentErrorAlert(message) },
         onWillOpen: { [weak self] in if self?.session.isVisible == true { self?.cancelRing() } }
     )
     var updateCoordinator: UpdateCoordinator?
+    var brokenSlotIDs: Set<UUID> = []
+    private var startupHealTask: Task<Void, Never>?
     var statusItem: NSStatusItem?
     /// Held so the right-click menu outlives the button's property, and so the listener
     /// title can still be updated while the menu is not owned by the status item.
@@ -121,6 +125,11 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         } catch {
             NSLog("Ring: 配置读取失败，使用空配置：%@", "\(error)")
         }
+
+        launcher.onReferenceHealed = { [weak self] healed in
+            self?.handleHealedReference(healed)
+        }
+        scheduleBackgroundPathHealing()
 
         // Apply normalized activation policy and menu bar visibility after loading config so
         // menu-bar-only launches never flash a Dock icon before switching to `.accessory`.
@@ -241,6 +250,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        startupHealTask?.cancel()
+        startupHealTask = nil
         settingsController.invalidate()
         updateCoordinator?.stop()
         foregroundGuardRefreshTimer?.invalidate()
@@ -554,5 +565,43 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     @objc func quit() {
         NSApp.terminate(nil)
+    }
+
+    func scheduleBackgroundPathHealing() {
+        startupHealTask?.cancel()
+        let snapshot = session.config
+        startupHealTask = Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                SlotPathResolver.healConfiguration(snapshot)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.brokenSlotIDs = result.brokenSlotIDs
+            if result.healed, self.session.config == snapshot {
+                self.persistAndApplyHealedConfiguration(result.configuration, brokenSlotIDs: result.brokenSlotIDs)
+            } else {
+                self.settingsController.syncExternalConfiguration(self.session.config, brokenSlotIDs: self.brokenSlotIDs)
+            }
+        }
+    }
+
+    func handleHealedReference(_ healed: HealedSlotReference) {
+        let updated = SlotPathHealer.applying(healed, in: session.config)
+        guard updated != session.config else { return }
+        persistAndApplyHealedConfiguration(updated, brokenSlotIDs: brokenSlotIDs)
+        scheduleBackgroundPathHealing()
+    }
+
+    private func persistAndApplyHealedConfiguration(_ updated: LauncherConfiguration, brokenSlotIDs: Set<UUID>) {
+        if let store {
+            do {
+                try store.save(updated)
+            } catch {
+                NSLog("Ring: 路径自愈持久化失败：%@", "\(error)")
+                return
+            }
+        }
+        self.brokenSlotIDs = brokenSlotIDs
+        applyConfiguration(updated)
+        settingsController.syncExternalConfiguration(updated, brokenSlotIDs: brokenSlotIDs)
     }
 }
