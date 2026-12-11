@@ -6,11 +6,16 @@ public struct SubArcPresentationItemSignature: Equatable, Sendable {
     public let displayName: String
     public let action: LeafSlotAction
     public let showsReturnIcon: Bool
+    public let badge: SlotBadge?
 
-    public init(displayName: String, action: LeafSlotAction, showsReturnIcon: Bool) {
+    public init(displayName: String,
+                action: LeafSlotAction,
+                showsReturnIcon: Bool,
+                badge: SlotBadge? = nil) {
         self.displayName = displayName
         self.action = action
         self.showsReturnIcon = showsReturnIcon
+        self.badge = badge
     }
 }
 
@@ -112,7 +117,11 @@ public enum SubArcPresentationSync {
         cachedReturnToPreviousEnabled: Bool,
         currentReturnToPreviousEnabled: Bool,
         cachedFrontmostIdentity: RunningAppIdentity?,
-        currentFrontmostIdentity: RunningAppIdentity?
+        currentFrontmostIdentity: RunningAppIdentity?,
+        cachedShowAppBadges: Bool = true,
+        currentShowAppBadges: Bool = true,
+        cachedBadgeSnapshot: SlotBadgeSnapshot = .empty,
+        currentBadgeSnapshot: SlotBadgeSnapshot = .empty
     ) -> Bool {
         guard isRingVisible,
               wasExpanded,
@@ -127,7 +136,9 @@ public enum SubArcPresentationSync {
               previousSnapshot.geometry == geometry,
               cachedFolder == currentFolder,
               cachedReturnToPreviousEnabled == currentReturnToPreviousEnabled,
-              cachedFrontmostIdentity == currentFrontmostIdentity else {
+              cachedFrontmostIdentity == currentFrontmostIdentity,
+              cachedShowAppBadges == currentShowAppBadges,
+              cachedBadgeSnapshot == currentBadgeSnapshot else {
             return false
         }
         return true

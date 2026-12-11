@@ -290,6 +290,7 @@ extension AppCoordinator {
         activeScreenVisibleFrame = nil
         activeReturnTargets = []
         activeFrontmostIdentity = nil
+        activeBadgeSnapshot = .empty
         keepingOverlayForRelease = keepOverlayForRelease
         // Global pointer tracking exists only to follow the gesture across displays.
         monitor.forwardsPointerMoves = false

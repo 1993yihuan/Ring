@@ -577,6 +577,33 @@ struct GeneralSettingsPage: View {
                             .tint(HTMLSpecs.accentBlue)
                             .accessibilityLabel(RingLocalization.text(.generalReturnPreviousTitle))
                         }
+
+                        Rectangle()
+                            .fill(HTMLSpecs.divider)
+                            .frame(height: 1)
+
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(RingLocalization.text(.generalShowAppBadgesTitle))
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(HTMLSpecs.textColor)
+                                Text(RingLocalization.text(.generalShowAppBadgesSubtitle))
+                                    .font(.system(size: 12))
+                                    .foregroundColor(HTMLSpecs.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 16)
+                            Toggle(isOn: Binding(
+                                get: { model.showAppBadges },
+                                set: { model.setShowAppBadges($0) }
+                            )) {
+                                Text(RingLocalization.text(.generalShowAppBadgesTitle))
+                            }
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .tint(HTMLSpecs.accentBlue)
+                            .accessibilityLabel(RingLocalization.text(.generalShowAppBadgesTitle))
+                        }
                     }
                 }
             }

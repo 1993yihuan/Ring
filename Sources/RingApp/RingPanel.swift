@@ -177,17 +177,20 @@ final class RingView: NSView {
         let isFilled: Bool
         let hoverIcon: NSImage?
         let hoverTitle: String?
+        let badge: SlotBadge?
 
         init(name: String,
              icon: NSImage?,
              isFilled: Bool,
              hoverIcon: NSImage? = nil,
-             hoverTitle: String? = nil) {
+             hoverTitle: String? = nil,
+             badge: SlotBadge? = nil) {
             self.name = name
             self.icon = icon
             self.isFilled = isFilled
             self.hoverIcon = hoverIcon
             self.hoverTitle = hoverTitle
+            self.badge = badge
         }
     }
 
@@ -265,6 +268,7 @@ final class RingView: NSView {
     private let iconHost = CALayer()
     private let centerView = RingCenterView(frame: .zero)
     private var iconLayers: [CALayer] = []
+    private var badgeLayers: [CALayer] = []
     private var resolvedContents: [ResolvedSlotContents] = []
     private var lastIconRebuildSignature: IconRebuildSignature?
     private weak var iconProvider: SlotIconProvider?
@@ -302,7 +306,9 @@ final class RingView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         wantsLayer = true
+        layer?.masksToBounds = false
         layer?.isGeometryFlipped = false
+        iconHost.masksToBounds = false
         layer?.addSublayer(iconHost)
         CATransaction.commit()
         addSubview(centerView)
@@ -407,6 +413,7 @@ final class RingView: NSView {
         } else {
             syncReusedHoverIcons()
             self.decision = decision
+            syncAllBadges()
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -483,9 +490,13 @@ final class RingView: NSView {
         CATransaction.setDisableActions(true)
         while iconLayers.count > items.count {
             iconLayers.removeLast().removeFromSuperlayer()
+            if !badgeLayers.isEmpty {
+                badgeLayers.removeLast()
+            }
         }
         while iconLayers.count < items.count {
             let container = CALayer()
+            container.masksToBounds = false
             container.contentsScale = window?.backingScaleFactor ?? 2
             let image = CALayer()
             image.contentsGravity = .resizeAspect
@@ -493,8 +504,11 @@ final class RingView: NSView {
             image.shadowColor = NSColor(srgbRed: 23 / 255, green: 23 / 255, blue: 22 / 255, alpha: 1).cgColor
             image.shadowOpacity = 0.12
             container.addSublayer(image)
+            let badgeLayer = RingBadgeOverlay.makeBadgeLayer()
+            container.addSublayer(badgeLayer)
             iconHost.addSublayer(container)
             iconLayers.append(container)
+            badgeLayers.append(badgeLayer)
         }
         resolvedContents.removeAll(keepingCapacity: true)
         resolvedContents.reserveCapacity(iconLayers.count)
@@ -526,11 +540,47 @@ final class RingView: NSView {
                 resolvedContents.append(ResolvedSlotContents(idle: idleCG, hover: nil, hoverImageRef: item.hoverIcon))
                 let isCurrentlyHovered = (index == hoveredIndex && item.isFilled)
                 image.contents = isCurrentlyHovered ? (resolvedHoverCG(at: index) ?? idleCG) : idleCG
+                if badgeLayers.indices.contains(index) {
+                    let hiddenByHoverReturn = isCurrentlyHovered && (item.hoverIcon != nil)
+                    RingBadgeOverlay.apply(badge: item.badge,
+                                           to: badgeLayers[index],
+                                           iconSize: rect.size.width,
+                                           isDark: isPlateDark,
+                                           scale: container.contentsScale,
+                                           hiddenByHoverReturn: hiddenByHoverReturn)
+                }
             } else {
                 resolvedContents.append(ResolvedSlotContents())
+                if badgeLayers.indices.contains(index) {
+                    badgeLayers[index].isHidden = true
+                }
             }
         }
         CATransaction.commit()
+    }
+
+    private func syncAllBadges() {
+        let scale = window?.backingScaleFactor ?? 2
+        let dark = isPlateDark
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for index in badgeLayers.indices {
+            let iconSize = iconLayers.indices.contains(index) ? iconLayers[index].bounds.width : 0
+            let item = items.indices.contains(index) ? items[index] : nil
+            let isHovered = (index == hoveredIndex && item?.isFilled == true)
+            let hasHoverReturn = resolvedContents.indices.contains(index) ? resolvedContents[index].hasHoverIcon : false
+            RingBadgeOverlay.apply(badge: item?.badge,
+                                   to: badgeLayers[index],
+                                   iconSize: iconSize,
+                                   isDark: dark,
+                                   scale: scale,
+                                   hiddenByHoverReturn: isHovered && hasHoverReturn)
+        }
+        CATransaction.commit()
+    }
+
+    func badgeLayerForTesting(at index: Int) -> CALayer? {
+        badgeLayers.indices.contains(index) ? badgeLayers[index] : nil
     }
 
     private func syncReusedHoverIcons() {
@@ -593,10 +643,15 @@ final class RingView: NSView {
         container.transform = CATransform3DMakeScale(scale, scale, 1)
         if resolvedContents.indices.contains(index),
            let image = container.sublayers?.first {
-            if grows, resolvedContents[index].hasHoverIcon {
+            let showsHoverReturn = grows && resolvedContents[index].hasHoverIcon
+            if showsHoverReturn {
                 image.contents = resolvedHoverCG(at: index) ?? resolvedContents[index].idle
             } else {
                 image.contents = resolvedContents[index].idle
+            }
+            if badgeLayers.indices.contains(index) {
+                let hasBadge = (item?.badge != nil)
+                badgeLayers[index].isHidden = !hasBadge || showsHoverReturn
             }
         }
     }

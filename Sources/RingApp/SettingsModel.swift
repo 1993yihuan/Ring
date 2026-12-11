@@ -14,6 +14,7 @@ final class SettingsModel: ObservableObject {
     @Published var hapticFeedbackEnabled: Bool
     @Published var showCenterLabelOnHover: Bool
     @Published var returnToPreviousAppEnabled: Bool
+    @Published var showAppBadges: Bool
     @Published var showDockIcon: Bool
     @Published var showMenuBarIcon: Bool
     @Published var ringSize: RingSizePreset
@@ -46,6 +47,7 @@ final class SettingsModel: ObservableObject {
         self.hapticFeedbackEnabled = self.config.hapticFeedbackEnabled
         self.showCenterLabelOnHover = self.config.showCenterLabelOnHover
         self.returnToPreviousAppEnabled = self.config.returnToPreviousAppEnabled
+        self.showAppBadges = self.config.showAppBadges
         self.showDockIcon = self.config.showDockIcon
         self.showMenuBarIcon = self.config.showMenuBarIcon
         self.ringSize = self.config.ringSize
@@ -205,6 +207,12 @@ final class SettingsModel: ObservableObject {
         commit()
     }
 
+    func setShowAppBadges(_ enabled: Bool) {
+        guard enabled != showAppBadges else { return }
+        showAppBadges = enabled
+        commit()
+    }
+
     var isDockIconToggleDisabled: Bool {
         EntryVisibilityPolicy.isDockToggleDisabled(showDockIcon: showDockIcon, showMenuBarIcon: showMenuBarIcon)
     }
@@ -319,6 +327,7 @@ final class SettingsModel: ObservableObject {
         updated.hapticFeedbackEnabled = hapticFeedbackEnabled
         updated.showCenterLabelOnHover = showCenterLabelOnHover
         updated.returnToPreviousAppEnabled = returnToPreviousAppEnabled
+        updated.showAppBadges = showAppBadges
         updated.showDockIcon = showDockIcon
         updated.showMenuBarIcon = showMenuBarIcon
         updated.ringSize = ringSize
@@ -356,6 +365,7 @@ final class SettingsModel: ObservableObject {
         hapticFeedbackEnabled = source.hapticFeedbackEnabled
         showCenterLabelOnHover = source.showCenterLabelOnHover
         returnToPreviousAppEnabled = source.returnToPreviousAppEnabled
+        showAppBadges = source.showAppBadges
         showDockIcon = source.showDockIcon
         showMenuBarIcon = source.showMenuBarIcon
         ringSize = source.ringSize

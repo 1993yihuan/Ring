@@ -183,6 +183,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public static let defaultHapticFeedbackEnabled = true
     public static let defaultShowCenterLabelOnHover = true
     public static let defaultReturnToPreviousAppEnabled = true
+    public static let defaultShowAppBadges = true
     public static let defaultShowDockIcon = true
     public static let defaultShowMenuBarIcon = true
     public static let defaultRingSize = RingSizePreset.standard
@@ -203,6 +204,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
     public var showCenterLabelOnHover: Bool
     /// Whether selecting an app slot that is already frontmost returns to the previous app.
     public var returnToPreviousAppEnabled: Bool
+    /// Whether running-app notification badges are synced onto the launcher ring and outer arcs.
+    public var showAppBadges: Bool
     /// Whether the Ring application icon is shown in the macOS Dock (`.regular` vs `.accessory`).
     public var showDockIcon: Bool
     /// Whether the Ring icon is displayed in the macOS menu bar.
@@ -221,6 +224,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                 hapticFeedbackEnabled: Bool = LauncherConfiguration.defaultHapticFeedbackEnabled,
                 showCenterLabelOnHover: Bool = LauncherConfiguration.defaultShowCenterLabelOnHover,
                 returnToPreviousAppEnabled: Bool = LauncherConfiguration.defaultReturnToPreviousAppEnabled,
+                showAppBadges: Bool = LauncherConfiguration.defaultShowAppBadges,
                 showDockIcon: Bool = LauncherConfiguration.defaultShowDockIcon,
                 showMenuBarIcon: Bool = LauncherConfiguration.defaultShowMenuBarIcon,
                 ringSize: RingSizePreset = LauncherConfiguration.defaultRingSize,
@@ -233,6 +237,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         self.hapticFeedbackEnabled = hapticFeedbackEnabled
         self.showCenterLabelOnHover = showCenterLabelOnHover
         self.returnToPreviousAppEnabled = returnToPreviousAppEnabled
+        self.showAppBadges = showAppBadges
         self.showDockIcon = showDockIcon
         self.showMenuBarIcon = showMenuBarIcon
         self.ringSize = ringSize
@@ -248,6 +253,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
                               hapticFeedbackEnabled: LauncherConfiguration.defaultHapticFeedbackEnabled,
                               showCenterLabelOnHover: LauncherConfiguration.defaultShowCenterLabelOnHover,
                               returnToPreviousAppEnabled: LauncherConfiguration.defaultReturnToPreviousAppEnabled,
+                              showAppBadges: LauncherConfiguration.defaultShowAppBadges,
                               showDockIcon: LauncherConfiguration.defaultShowDockIcon,
                               showMenuBarIcon: LauncherConfiguration.defaultShowMenuBarIcon,
                               ringSize: LauncherConfiguration.defaultRingSize,
@@ -391,6 +397,7 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
         case hapticFeedbackEnabled
         case showCenterLabelOnHover
         case returnToPreviousAppEnabled
+        case showAppBadges
         case showDockIcon
         case showMenuBarIcon
         case ringSize
@@ -414,6 +421,8 @@ public struct LauncherConfiguration: Codable, Sendable, Equatable {
             ?? LauncherConfiguration.defaultShowCenterLabelOnHover
         returnToPreviousAppEnabled = try container.decodeIfPresent(Bool.self, forKey: .returnToPreviousAppEnabled)
             ?? LauncherConfiguration.defaultReturnToPreviousAppEnabled
+        showAppBadges = try container.decodeIfPresent(Bool.self, forKey: .showAppBadges)
+            ?? LauncherConfiguration.defaultShowAppBadges
         showDockIcon = try container.decodeIfPresent(Bool.self, forKey: .showDockIcon)
             ?? LauncherConfiguration.defaultShowDockIcon
         showMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon)

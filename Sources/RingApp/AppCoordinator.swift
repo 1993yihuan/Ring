@@ -33,9 +33,12 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     var subArcCachedFolder: SlotFolder?
     var subArcCachedReturnEnabled: Bool = false
     var subArcCachedFrontmostIdentity: RunningAppIdentity?
+    var subArcCachedShowAppBadges: Bool = LauncherConfiguration.defaultShowAppBadges
+    var subArcCachedBadgeSnapshot: SlotBadgeSnapshot = .empty
     var subArcDebounceTask: Task<Void, Never>?
     var latestPointerScreenLocation: CGPoint?
     var activeFrontmostIdentity: RunningAppIdentity?
+    var activeBadgeSnapshot: SlotBadgeSnapshot = .empty
     /// The screen the ring was opened on: the only place a click may launch or cancel.
     var activeScreenFrame: CGRect?
     /// The usable visible area (`visibleFrame`) of the screen the ring was opened on,

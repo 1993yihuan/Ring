@@ -57,6 +57,10 @@ extension AppCoordinator {
         )
         let returnTargets = resolvedReturnTargets(for: session.slots)
         activeReturnTargets = returnTargets
+        let badgeSnapshot = session.config.showAppBadges
+            ? RunningAppBadgeReader.readSnapshot(for: session.slots)
+            : .empty
+        activeBadgeSnapshot = badgeSnapshot
         let returnIcon: NSImage? = returnTargets.contains(where: { $0 != nil })
             ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))
             : nil
@@ -71,7 +75,8 @@ extension AppCoordinator {
                           },
                           isFilled: slot.isFilled,
                           hoverIcon: returnTarget != nil ? returnIcon : nil,
-                          hoverTitle: returnTarget.map { PreviousAppTracker.centerReturnLabel(for: $0) })
+                          hoverTitle: returnTarget.map { PreviousAppTracker.centerReturnLabel(for: $0) },
+                          badge: slot.action.flatMap { badgeSnapshot.badge(for: $0) })
         }
         ringView = view
 

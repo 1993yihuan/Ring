@@ -32,6 +32,8 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
     case generalHapticSubtitle
     case generalReturnPreviousTitle
     case generalReturnPreviousSubtitle
+    case generalShowAppBadgesTitle
+    case generalShowAppBadgesSubtitle
 
     // Ring Settings Page
     case ringPageTitle
@@ -188,6 +190,10 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "前台应用再选时返回上一个应用", en: "Return to Previous App")
         case .generalReturnPreviousSubtitle:
             return LocalizedPair(zh: "当前应用已在最前台时，悬停显示返回图标，松手切回上一个应用", en: "When selecting the active frontmost app, show a back badge and switch to the previous app")
+        case .generalShowAppBadgesTitle:
+            return LocalizedPair(zh: "显示应用角标", en: "Show App Badges")
+        case .generalShowAppBadgesSubtitle:
+            return LocalizedPair(zh: "打开工作台时同步展示运行中应用的未读数字或红点角标", en: "Display unread counts and dot badges for running apps when opening the ring")
 
         case .ringPageTitle:
             return LocalizedPair(zh: "环形槽位", en: "Ring Slots")

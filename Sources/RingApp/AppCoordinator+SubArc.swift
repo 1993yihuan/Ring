@@ -12,6 +12,8 @@ extension AppCoordinator {
         subArcCachedFolder = nil
         subArcCachedReturnEnabled = false
         subArcCachedFrontmostIdentity = nil
+        subArcCachedShowAppBadges = LauncherConfiguration.defaultShowAppBadges
+        subArcCachedBadgeSnapshot = .empty
         ringView?.overrideCenterText = nil
         subArcView?.resetAnimations()
         subArcPanel.orderOut(nil)
@@ -208,17 +210,25 @@ extension AppCoordinator {
             cachedReturnToPreviousEnabled: subArcCachedReturnEnabled,
             currentReturnToPreviousEnabled: session.config.returnToPreviousAppEnabled,
             cachedFrontmostIdentity: subArcCachedFrontmostIdentity,
-            currentFrontmostIdentity: activeFrontmostIdentity
+            currentFrontmostIdentity: activeFrontmostIdentity,
+            cachedShowAppBadges: subArcCachedShowAppBadges,
+            currentShowAppBadges: session.config.showAppBadges,
+            cachedBadgeSnapshot: subArcCachedBadgeSnapshot,
+            currentBadgeSnapshot: activeBadgeSnapshot
         ) {
             subArcView?.focusedItemIndex = subArcState.focusedItemIndex
             return
         }
 
+        let showBadges = session.config.showAppBadges
+        let badgeSnapshot = activeBadgeSnapshot
         let returnTargets = folder.items.map { resolvedReturnTarget(for: $0.action) }
         let signatures = zip(folder.items, returnTargets).map { item, returnTarget in
-            SubArcPresentationItemSignature(displayName: item.displayName,
-                                             action: item.action,
-                                             showsReturnIcon: returnTarget != nil)
+            let badge = showBadges ? badgeSnapshot.badge(for: item.action) : nil
+            return SubArcPresentationItemSignature(displayName: item.displayName,
+                                                   action: item.action,
+                                                   showsReturnIcon: returnTarget != nil,
+                                                   badge: badge)
         }
         let shadowMargin = 36 * subGeometry.unit
         let frame = subGeometry.boundingRect(margin: shadowMargin)
@@ -260,7 +270,8 @@ extension AppCoordinator {
                                         size: CGSize(width: 64, height: 64),
                                         allowStale: true,
                                         isDark: isDark),
-                    hoverIcon: returnTarget != nil ? returnIcon : nil)
+                    hoverIcon: returnTarget != nil ? returnIcon : nil,
+                    badge: showBadges ? badgeSnapshot.badge(for: item.action) : nil)
             }
 
             let view = subArcView ?? RingSubArcView(frame: .zero)
@@ -280,6 +291,8 @@ extension AppCoordinator {
             subArcCachedFolder = folder
             subArcCachedReturnEnabled = session.config.returnToPreviousAppEnabled
             subArcCachedFrontmostIdentity = activeFrontmostIdentity
+            subArcCachedShowAppBadges = showBadges
+            subArcCachedBadgeSnapshot = badgeSnapshot
 
             if playExpandAnimation {
                 subArcPanel.order(.above, relativeTo: panel.windowNumber)

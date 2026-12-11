@@ -38,11 +38,23 @@ final class RingSubArcView: NSView {
         let name: String
         let icon: NSImage?
         let hoverIcon: NSImage?
+        let badge: SlotBadge?
+
+        init(name: String,
+             icon: NSImage?,
+             hoverIcon: NSImage? = nil,
+             badge: SlotBadge? = nil) {
+            self.name = name
+            self.icon = icon
+            self.hoverIcon = hoverIcon
+            self.badge = badge
+        }
 
         static func == (lhs: Item, rhs: Item) -> Bool {
             lhs.name == rhs.name &&
                 lhs.icon === rhs.icon &&
-                lhs.hoverIcon === rhs.hoverIcon
+                lhs.hoverIcon === rhs.hoverIcon &&
+                lhs.badge == rhs.badge
         }
     }
 
@@ -72,6 +84,7 @@ final class RingSubArcView: NSView {
     private var panelOrigin: CGPoint = .zero
     private var items: [Item] = []
     private var iconLayers: [CALayer] = []
+    private var badgeLayers: [CALayer] = []
     private var resolvedContents: [ResolvedSlotContents] = []
     private var grainScale: CGFloat = 0
     private var preparedPlateSignature: SubArcLocalGeometrySignature?
@@ -254,6 +267,7 @@ final class RingSubArcView: NSView {
 
         if !plateNeedsRebuild && !iconsNeedRebuild {
             syncReusedHoverIcons()
+            syncAllBadges(iconSide: geometry.childIconSize, scale: scale, isDark: currentIsDark)
             if focusChanged || originChanged {
                 layoutWash(animate: false)
                 applyAllHoverStates()
@@ -348,6 +362,7 @@ final class RingSubArcView: NSView {
             preparedIconSignatures = iconSignatures
         } else {
             syncReusedHoverIcons()
+            syncAllBadges(iconSide: geometry.childIconSize, scale: scale, isDark: currentIsDark)
         }
         CATransaction.commit()
 
@@ -400,6 +415,9 @@ final class RingSubArcView: NSView {
     private func rebuildIcons(geometry: RingSubArcGeometry, panelOrigin: CGPoint, scale: CGFloat) {
         while iconLayers.count > geometry.items.count {
             iconLayers.removeLast().removeFromSuperlayer()
+            if !badgeLayers.isEmpty {
+                badgeLayers.removeLast()
+            }
         }
         while iconLayers.count < geometry.items.count {
             let container = CALayer()
@@ -409,8 +427,11 @@ final class RingSubArcView: NSView {
             imageLayer.shadowColor = NSColor.black.cgColor
             imageLayer.shadowOpacity = 0.14
             container.addSublayer(imageLayer)
+            let badgeLayer = RingBadgeOverlay.makeBadgeLayer()
+            container.addSublayer(badgeLayer)
             iconHost.addSublayer(container)
             iconLayers.append(container)
+            badgeLayers.append(badgeLayer)
         }
 
         resolvedContents.removeAll(keepingCapacity: true)
@@ -418,6 +439,7 @@ final class RingSubArcView: NSView {
 
         let iconSide = geometry.childIconSize
         let unit = geometry.unit
+        let currentIsDark = isDark
 
         for (index, itemGeometry) in geometry.items.enumerated() {
             let localItemCenter = CGPoint(x: itemGeometry.center.x - panelOrigin.x,
@@ -441,8 +463,40 @@ final class RingSubArcView: NSView {
                 imageLayer.contents = (isHovered && item?.hoverIcon != nil)
                     ? (resolvedHoverCG(at: index) ?? idleCG)
                     : idleCG
+                if badgeLayers.indices.contains(index) {
+                    let hiddenByHoverReturn = isHovered && (item?.hoverIcon != nil)
+                    RingBadgeOverlay.apply(badge: item?.badge,
+                                           to: badgeLayers[index],
+                                           iconSize: iconSide,
+                                           isDark: currentIsDark,
+                                           scale: scale,
+                                           hiddenByHoverReturn: hiddenByHoverReturn)
+                }
+            } else if badgeLayers.indices.contains(index) {
+                badgeLayers[index].isHidden = true
             }
         }
+    }
+
+    private func syncAllBadges(iconSide: CGFloat, scale: CGFloat, isDark: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for index in badgeLayers.indices {
+            let item = items.indices.contains(index) ? items[index] : nil
+            let isFocused = (index == _focusedItemIndex)
+            let hasHoverReturn = resolvedContents.indices.contains(index) ? resolvedContents[index].hasHoverIcon : false
+            RingBadgeOverlay.apply(badge: item?.badge,
+                                   to: badgeLayers[index],
+                                   iconSize: iconSide,
+                                   isDark: isDark,
+                                   scale: scale,
+                                   hiddenByHoverReturn: isFocused && hasHoverReturn)
+        }
+        CATransaction.commit()
+    }
+
+    func badgeLayerForTesting(at index: Int) -> CALayer? {
+        badgeLayers.indices.contains(index) ? badgeLayers[index] : nil
     }
 
     private func syncReusedHoverIcons() {
@@ -492,10 +546,15 @@ final class RingSubArcView: NSView {
         container.transform = CATransform3DMakeScale(scale, scale, 1)
         if resolvedContents.indices.contains(index),
            let imageLayer = container.sublayers?.first {
-            if isFocused, resolvedContents[index].hasHoverIcon {
+            let showsHoverReturn = isFocused && resolvedContents[index].hasHoverIcon
+            if showsHoverReturn {
                 imageLayer.contents = resolvedHoverCG(at: index) ?? resolvedContents[index].idle
             } else {
                 imageLayer.contents = resolvedContents[index].idle
+            }
+            if badgeLayers.indices.contains(index) {
+                let hasBadge = items.indices.contains(index) && (items[index].badge != nil)
+                badgeLayers[index].isHidden = !hasBadge || showsHoverReturn
             }
         }
     }
