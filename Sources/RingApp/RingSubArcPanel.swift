@@ -67,6 +67,7 @@ final class RingSubArcView: NSView {
     }
 
     private let contentRoot = CALayer()
+    private let staticPlateLayer = CALayer()
     private let farShadow = CAShapeLayer()
     private let nearShadow = CAShapeLayer()
     private let material = CALayer()
@@ -132,7 +133,7 @@ final class RingSubArcView: NSView {
     }
 
     private var allLayers: [CALayer] {
-        [contentRoot, farShadow, nearShadow, material, materialMask, tint, grain,
+        [contentRoot, staticPlateLayer, farShadow, nearShadow, material, materialMask, tint, grain,
          washHost, washMask, wash, outerBezel, innerHighlight, iconHost]
     }
 
@@ -150,29 +151,30 @@ final class RingSubArcView: NSView {
         contentRoot.masksToBounds = false
         layer?.addSublayer(contentRoot)
 
+        staticPlateLayer.masksToBounds = false
+        staticPlateLayer.shouldRasterize = true
+        contentRoot.addSublayer(staticPlateLayer)
+
         for caster in [farShadow, nearShadow] {
-            contentRoot.addSublayer(caster)
+            staticPlateLayer.addSublayer(caster)
         }
 
         material.mask = materialMask
-        contentRoot.addSublayer(material)
+        staticPlateLayer.addSublayer(material)
         material.addSublayer(tint)
         material.addSublayer(grain)
+
+        for edge in [outerBezel, innerHighlight] {
+            edge.fillColor = nil
+            edge.lineCap = .round
+            edge.lineJoin = .round
+            staticPlateLayer.addSublayer(edge)
+        }
 
         washHost.mask = washMask
         washHost.opacity = 0
         contentRoot.addSublayer(washHost)
         washHost.addSublayer(wash)
-
-        outerBezel.fillColor = nil
-        outerBezel.lineCap = .round
-        outerBezel.lineJoin = .round
-        contentRoot.addSublayer(outerBezel)
-
-        innerHighlight.fillColor = nil
-        innerHighlight.lineCap = .round
-        innerHighlight.lineJoin = .round
-        contentRoot.addSublayer(innerHighlight)
 
         contentRoot.addSublayer(iconHost)
         applyTheme(RingMaterialTheme.resolved(isDark: isDark))
@@ -201,6 +203,14 @@ final class RingSubArcView: NSView {
         reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        staticPlateLayer.frame = bounds
+        CATransaction.commit()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let geometry else { return }
@@ -214,6 +224,11 @@ final class RingSubArcView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        guard window?.isVisible == true else {
+            preparedPlateSignature = nil
+            preparedIconSignatures.removeAll()
+            return
+        }
         guard let geometry else {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -304,6 +319,11 @@ final class RingSubArcView: NSView {
             contentRoot.bounds = bounds
             contentRoot.position = CGPoint(x: bounds.midX, y: bounds.midY)
             contentRoot.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+
+            staticPlateLayer.frame = bounds
+            staticPlateLayer.masksToBounds = false
+            staticPlateLayer.shouldRasterize = true
+            staticPlateLayer.rasterizationScale = scale
 
             for (caster, spec) in [(farShadow, theme.farShadow),
                                    (nearShadow, theme.nearShadow)] {
@@ -498,6 +518,11 @@ final class RingSubArcView: NSView {
     func badgeLayerForTesting(at index: Int) -> CALayer? {
         badgeLayers.indices.contains(index) ? badgeLayers[index] : nil
     }
+
+    var staticPlateLayerForTesting: CALayer { staticPlateLayer }
+    var washHostLayerForTesting: CALayer { washHost }
+    var iconHostLayerForTesting: CALayer { iconHost }
+    var hasPreparedPlateSignatureForTesting: Bool { preparedPlateSignature != nil }
 
     private func syncReusedHoverIcons() {
         CATransaction.begin()

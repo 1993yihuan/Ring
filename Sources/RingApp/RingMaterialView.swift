@@ -163,6 +163,10 @@ final class RingMaterialView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        guard window?.isVisible == true else {
+            preparedIsDark = nil
+            return
+        }
         if let geometry {
             prepare(geometry: geometry)
         } else {
@@ -292,6 +296,7 @@ final class RingMaterialView: NSView {
 
     var washLayer: CAShapeLayer { wash }
     var washHostLayer: CALayer { washHost }
+    var hasPreparedStateForTesting: Bool { preparedIsDark != nil }
 
     /// The pad is the selected slot's own sector of the band, narrow at the hole and wide at
     /// the outer edge, with rounded corners. Moving between slots rotates the static sector

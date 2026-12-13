@@ -496,7 +496,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
         let cachePlan = SlotIconCacheChangePolicy.plan(previous: previousConfig, next: session.config)
         if cachePlan.shouldInvalidateAll { iconProvider?.invalidateCache() }
-        if cachePlan.needsPrewarm {
+        if previousConfig.appearanceMode != session.config.appearanceMode {
+            iconProvider?.prewarm(slots: session.slots, isDark: effectiveRingIsDark)
+        } else if cachePlan.needsPrewarm {
             iconProvider?.prewarm(slots: cachePlan.slotsToPrewarm, isDark: effectiveRingIsDark)
         }
         if previousConfig.slots != session.config.slots, let dataDirectory {

@@ -66,7 +66,9 @@ final class SlotIconProvider: @unchecked Sendable {
     private var inFlightFaviconRevalidations: Set<String> = []
     private var inFlightCustomImageRevalidations: Set<String> = []
     private var inFlightDeepLinkRevalidations: Set<String> = []
-    private var cacheGeneration: UInt64 = 0
+    var missingTargetCache: [MissingTargetKey: TimeInterval] = [:]
+    var inFlightMissingRevalidations: Set<MissingTargetKey> = []
+    var cacheGeneration: UInt64 = 0
 
     var faviconCacheDirectory: URL {
         dataDirectory.appendingPathComponent("favicon-cache", isDirectory: true)
@@ -103,6 +105,8 @@ final class SlotIconProvider: @unchecked Sendable {
         inFlightFaviconRevalidations.removeAll()
         inFlightCustomImageRevalidations.removeAll()
         inFlightDeepLinkRevalidations.removeAll()
+        missingTargetCache.removeAll()
+        inFlightMissingRevalidations.removeAll()
     }
 
     /// Returns a cached decoded `CGImage` bound to the `NSImage` instance's lifetime via weak
@@ -131,11 +135,21 @@ final class SlotIconProvider: @unchecked Sendable {
         return cg
     }
 
-    private func invalidateFolderCacheLocked() {
+    func hasCachedCGImageForTesting(_ image: NSImage) -> Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return cgImageCache.object(forKey: image) != nil
+    }
+
+    func invalidateFolderCacheLocked() {
         for key in folderCacheKeys {
             generatedIconCache.removeObject(forKey: key)
         }
         folderCacheKeys.removeAll()
+    }
+
+    func storePathIconLocked(path: String, stamp: FileStamp, image: NSImage, validatedAt: TimeInterval) {
+        pathIconCache.setObject(CachedFileIcon(stamp: stamp, image: image, validatedAt: validatedAt), forKey: path as NSString)
     }
 
     func prewarm(slots: [Slot], size: CGSize = CGSize(width: 64, height: 64), isDark: Bool = false) {
@@ -143,15 +157,15 @@ final class SlotIconProvider: @unchecked Sendable {
         prewarmQueue.async { [weak self] in
             guard let self else { return }
             for kind in SystemActionKind.allCases {
-                _ = self.systemActionIcon(for: kind, size: size)
+                _ = self.cgImage(for: self.systemActionIcon(for: kind, size: size))
             }
-            _ = self.shortcutIcon(size: size)
-            _ = self.returnToPreviousAppIcon(size: size)
+            _ = self.cgImage(for: self.shortcutIcon(size: size))
+            _ = self.cgImage(for: self.returnToPreviousAppIcon(size: size))
             for action in actions {
-                _ = self.icon(for: action, size: size, isDark: isDark)
+                _ = self.cgImage(for: self.icon(for: action, size: size, isDark: isDark))
                 if case .folder(let folder) = action {
                     for item in folder.items {
-                        _ = self.icon(for: item.action, size: size, isDark: isDark)
+                        _ = self.cgImage(for: self.icon(for: item.action, size: size, isDark: isDark))
                     }
                 }
             }
@@ -243,45 +257,14 @@ final class SlotIconProvider: @unchecked Sendable {
     }
 
     func icon(forApp app: AppReference, size: CGSize = CGSize(width: 64, height: 64), allowStale: Bool = false) -> NSImage {
-        if let image = workspaceIconIfPresent(atPath: app.path, checkBundleInfoPlist: true, allowStale: allowStale) {
-            return image
-        }
-        if case .resolved(_, let resolvedURL, _) = SlotPathResolver.resolveApp(app),
-           let image = workspaceIconIfPresent(atPath: resolvedURL.path, checkBundleInfoPlist: true, allowStale: allowStale) {
-            return image
-        }
-        return fallbackIcon(name: app.displayName, size: size)
+        resolveAppIconWithNegativeCache(app, size: size, allowStale: allowStale)
     }
 
     func icon(forFile file: FileReference,
               size: CGSize = CGSize(width: 64, height: 64),
               allowStale: Bool = false,
               isDark: Bool = false) -> NSImage {
-        if let customIcon = file.customIcon,
-           let customImage = customIconImage(customIcon, size: size, allowStale: allowStale, isDark: isDark) {
-            return customImage
-        }
-        if let image = workspaceIconIfPresent(atPath: file.path, checkBundleInfoPlist: false, allowStale: allowStale) {
-            return image
-        }
-        if file.bookmarkData != nil,
-           case .resolved(_, let resolvedURL, _) = SlotPathResolver.resolveFile(file),
-           let image = workspaceIconIfPresent(atPath: resolvedURL.path, checkBundleInfoPlist: false, allowStale: allowStale) {
-            return image
-        }
-        let key = (file.isDirectory ? "uttype:folder" : "uttype:data") as NSString
-        cacheLock.lock()
-        if let cached = generatedIconCache.object(forKey: key) {
-            cacheLock.unlock()
-            return cached
-        }
-        cacheLock.unlock()
-
-        let image = NSWorkspace.shared.icon(for: file.isDirectory ? .folder : .data)
-        cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
-        cacheLock.unlock()
-        return image
+        resolveFileIconWithNegativeCache(file, size: size, allowStale: allowStale, isDark: isDark)
     }
 
     func icon(forShortcut shortcut: ShortcutReference,
@@ -412,9 +395,9 @@ final class SlotIconProvider: @unchecked Sendable {
         return image
     }
 
-    private func workspaceIconIfPresent(atPath path: String,
-                                        checkBundleInfoPlist: Bool,
-                                        allowStale: Bool) -> NSImage? {
+    func workspaceIconIfPresent(atPath path: String,
+                                checkBundleInfoPlist: Bool,
+                                allowStale: Bool) -> NSImage? {
         let key = path as NSString
         let currentTime = now()
 

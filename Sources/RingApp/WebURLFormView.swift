@@ -18,6 +18,8 @@ struct WebURLFormView: View {
     @ObservedObject private var localization = AppLocalization.shared
     @State private var loadedFaviconFileName: String?
     @State private var isCustomIconExpanded: Bool = false
+    @State private var selectedBrowserExists: Bool = true
+    @State private var browserExistsByPath: [String: Bool] = [:]
 
     private var urlForm: WebURLFormState {
         draft.form
@@ -39,8 +41,9 @@ struct WebURLFormView: View {
         guard let browser = selectedBrowserReference else {
             return RingLocalization.text(.webDefaultBrowser)
         }
-        let exists = FileManager.default.fileExists(atPath: browser.path)
-        return exists ? browser.displayName : RingLocalization.format(.webBrowserMissing, browser.displayName)
+        return selectedBrowserExists
+            ? browser.displayName
+            : RingLocalization.format(.webBrowserMissing, browser.displayName)
     }
 
     private var defaultPreviewWebIcon: NSImage {
@@ -57,6 +60,7 @@ struct WebURLFormView: View {
                                   cachedIconFileName: ownsCachedIcon ? urlForm.cachedIconFileName : nil)
         return iconProvider.icon(forWebURL: ref,
                                  size: CGSize(width: iconSide, height: iconSide),
+                                 allowStale: true,
                                  isDark: colorScheme == .dark)
     }
 
@@ -65,6 +69,7 @@ struct WebURLFormView: View {
         if let customIcon = urlForm.customIcon,
            let rendered = iconProvider.customIconImage(customIcon,
                                                        size: CGSize(width: iconSide, height: iconSide),
+                                                       allowStale: true,
                                                        isDark: colorScheme == .dark) {
             return rendered
         }
@@ -250,7 +255,7 @@ struct WebURLFormView: View {
                         Divider()
                     }
                     ForEach(availableBrowserOptions, id: \.path) { browser in
-                        let exists = FileManager.default.fileExists(atPath: browser.path)
+                        let exists = browserExistsByPath[browser.path] ?? true
                         let title = exists ? browser.displayName : RingLocalization.format(.webBrowserMissing, browser.displayName)
                         Button {
                             draft.selectedBrowserPath = browser.path
@@ -294,7 +299,14 @@ struct WebURLFormView: View {
             }
         }
         .onAppear {
+            refreshBrowserExistence()
             syncCachedFaviconPreviewIfNeeded()
+        }
+        .onChange(of: selectedBrowserReference?.path) { _ in
+            refreshBrowserExistence()
+        }
+        .onChange(of: availableBrowserOptions.map(\.path)) { _ in
+            refreshBrowserExistence()
         }
         .onChange(of: draft.form.cachedIconFileName) { newValue in
             if newValue == nil {
@@ -344,6 +356,20 @@ struct WebURLFormView: View {
         }
     }
 
+    private func refreshBrowserExistence() {
+        if let selected = selectedBrowserReference {
+            selectedBrowserExists = FileManager.default.fileExists(atPath: selected.path)
+        } else {
+            selectedBrowserExists = true
+        }
+        var nextStates: [String: Bool] = [:]
+        nextStates.reserveCapacity(availableBrowserOptions.count)
+        for browser in availableBrowserOptions {
+            nextStates[browser.path] = FileManager.default.fileExists(atPath: browser.path)
+        }
+        browserExistsByPath = nextStates
+    }
+
     private func syncCachedFaviconPreviewIfNeeded() {
         guard let iconFile = draft.form.cachedIconFileName,
               draft.form.cachedIconOwnerURL == draft.form.resolvedNormalizedURL else {
@@ -352,7 +378,7 @@ struct WebURLFormView: View {
         if previewFavicon != nil && loadedFaviconFileName == iconFile {
             return
         }
-        previewFavicon = iconProvider.cachedFavicon(fileName: iconFile)
+        previewFavicon = iconProvider.cachedFavicon(fileName: iconFile, allowStale: true)
         loadedFaviconFileName = iconFile
     }
 

@@ -232,4 +232,31 @@ final class SlotBadgeTests: XCTestCase {
                                                focusedItemIndex: 0)
         XCTAssertEqual(plan, .rebuild(snapshot: snapB, focusedItemIndex: 0, playExpandAnimation: false))
     }
+
+    func testNormalizedBundlePathFastPathMatchesURLStandardization() {
+        let samples: [String?] = [
+            nil,
+            "",
+            "   \n\t ",
+            "/",
+            "/Applications/WeChat.app",
+            "/Applications/WeChat.app/",
+            "  /Applications/WeChat.app\n",
+            "/Applications/Foo Bar%20#1.app",
+            "/Applications/.hidden",
+            "/Applications/./WeChat.app",
+            "/Applications/../Applications/WeChat.app",
+            "/Applications//WeChat.app",
+            "Applications/WeChat.app"
+        ]
+
+        for sample in samples {
+            let expected: String? = sample?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty == false
+                ? URL(fileURLWithPath: sample!.trimmingCharacters(in: .whitespacesAndNewlines)).standardizedFileURL.path
+                : nil
+            XCTAssertEqual(SlotBadgeSnapshot.normalizedBundlePath(sample), expected, "Mismatch for \(String(describing: sample))")
+        }
+    }
 }

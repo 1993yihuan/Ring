@@ -323,6 +323,7 @@ final class RingView: NSView {
     }
 
     @objc private func systemInterfaceThemeDidChange() {
+        guard window?.isVisible == true else { return }
         layoutCenterView()
     }
 
@@ -359,12 +360,15 @@ final class RingView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        layoutCenterView()
         emptyWell = nil
         emptyWellCGImage = nil
         emptyWellSize = .zero
         emptyWellIsDark = nil
         lastIconRebuildSignature = nil
+        guard window?.isVisible == true else {
+            return
+        }
+        layoutCenterView()
         rebuildIcons()
         // The rebuild resets every container to its idle rect, so the hover growth of the
         // slot under the pointer has to be put back or a mode switch would shrink it.
@@ -582,6 +586,8 @@ final class RingView: NSView {
     func badgeLayerForTesting(at index: Int) -> CALayer? {
         badgeLayers.indices.contains(index) ? badgeLayers[index] : nil
     }
+
+    var hasPreparedIconSignatureForTesting: Bool { lastIconRebuildSignature != nil }
 
     private func syncReusedHoverIcons() {
         CATransaction.begin()

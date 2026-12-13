@@ -216,18 +216,49 @@ public struct SlotBadgeSnapshot: Sendable, Equatable {
     }
 
     public static func normalizedBundleIdentifier(_ value: String?) -> String? {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty else {
-            return nil
+        guard let value else { return nil }
+        let trimmed: String
+        if let first = value.first, let last = value.last,
+           first.isASCII, !first.isWhitespace,
+           last.isASCII, !last.isWhitespace {
+            trimmed = value
+        } else {
+            trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        guard !trimmed.isEmpty else { return nil }
         return trimmed.lowercased()
     }
 
     public static func normalizedBundlePath(_ value: String?) -> String? {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty else {
-            return nil
+        guard let value else { return nil }
+        let trimmed: String
+        if let first = value.first, let last = value.last,
+           first.isASCII, !first.isWhitespace,
+           last.isASCII, !last.isWhitespace {
+            trimmed = value
+        } else {
+            trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !trimmed.isEmpty else { return nil }
+        if isAlreadyCanonicalAbsolutePath(trimmed) {
+            return trimmed
         }
         return URL(fileURLWithPath: trimmed).standardizedFileURL.path
+    }
+
+    private static func isAlreadyCanonicalAbsolutePath(_ path: String) -> Bool {
+        let bytes = Array(path.utf8)
+        guard let first = bytes.first, first == 0x2F else { return false }
+        if bytes.count == 1 { return true }
+        if bytes[bytes.count - 1] == 0x2F { return false }
+        var previousWasSlash = true
+        for index in 1..<bytes.count {
+            let byte = bytes[index]
+            if previousWasSlash && (byte == 0x2F || byte == 0x2E) {
+                return false
+            }
+            previousWasSlash = (byte == 0x2F)
+        }
+        return true
     }
 }

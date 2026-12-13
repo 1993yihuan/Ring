@@ -93,6 +93,7 @@ struct FolderItemRowView: View {
 
             Image(nsImage: iconProvider.icon(for: item.action,
                                              size: CGSize(width: 22, height: 22),
+                                             allowStale: true,
                                              isDark: isDark))
                 .resizable()
                 .interpolation(.high)

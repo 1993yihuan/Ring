@@ -486,9 +486,14 @@ final class RingPreviewHostView: NSView {
                 iconLayer.frame = CGRect(x: 3, y: 3, width: innerSide, height: innerSide)
                 iconLayer.cornerRadius = 10.0
                 iconLayer.masksToBounds = true
+                iconLayer.contentsGravity = .resizeAspect
                 iconLayer.contentsScale = scale
                 let resolver = iconProvider ?? SlotIconProvider(dataDirectory: FileManager.default.homeDirectoryForCurrentUser)
-                iconLayer.contents = resolver.icon(for: action, size: CGSize(width: innerSide, height: innerSide), isDark: isDark)
+                let iconImage = resolver.icon(for: action,
+                                              size: CGSize(width: 64, height: 64),
+                                              allowStale: true,
+                                              isDark: isDark)
+                iconLayer.contents = resolver.cgImage(for: iconImage) ?? iconImage
                 slotLayer.addSublayer(iconLayer)
                 if brokenSlotIDs.contains(slots[i].id) {
                     slotLayer.addSublayer(Self.makeBrokenBadgeLayer(iconSize: iconSize, isDark: isDark, scale: scale))

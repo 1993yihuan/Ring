@@ -205,4 +205,73 @@ final class SlotBadgeUIAndReaderTests: XCTestCase {
         model.applyExternalConfiguration(external, brokenSlotIDs: [])
         XCTAssertTrue(model.showAppBadges)
     }
+
+    func testBadgeOverlaySetsRoundedShadowPathAndClearsWhenRemoved() {
+        let layer = RingBadgeOverlay.makeBadgeLayer()
+        XCTAssertNil(layer.shadowPath)
+
+        RingBadgeOverlay.apply(badge: .count(12),
+                               to: layer,
+                               iconSize: 32,
+                               isDark: false,
+                               scale: 2,
+                               hiddenByHoverReturn: false)
+        XCTAssertNotNil(layer.shadowPath)
+        XCTAssertEqual(layer.shadowPath?.boundingBoxOfPath.size.width ?? 0, layer.bounds.width, accuracy: 0.01)
+        XCTAssertEqual(layer.shadowPath?.boundingBoxOfPath.size.height ?? 0, layer.bounds.height, accuracy: 0.01)
+
+        RingBadgeOverlay.apply(badge: .dot,
+                               to: layer,
+                               iconSize: 32,
+                               isDark: true,
+                               scale: 2,
+                               hiddenByHoverReturn: false)
+        XCTAssertNotNil(layer.shadowPath)
+
+        RingBadgeOverlay.apply(badge: nil,
+                               to: layer,
+                               iconSize: 32,
+                               isDark: false,
+                               scale: 2,
+                               hiddenByHoverReturn: false)
+        XCTAssertNil(layer.shadowPath)
+        XCTAssertTrue(layer.isHidden)
+    }
+
+    func testRunningAppBadgeReaderSkipsWorkspaceWhenNoAppsConfiguredAndMatchesPathFallback() {
+        let nonAppSlots = [
+            Slot(action: .systemAction(.lockScreen)),
+            Slot(action: .webURL(WebURLReference(urlString: "https://example.com", displayName: "Web"))),
+            Slot()
+        ]
+        XCTAssertEqual(RunningAppBadgeReader.readSnapshot(for: nonAppSlots), .empty)
+
+        let pathOnlyApp = AppReference(bundleIdentifier: nil,
+                                       displayName: "Custom",
+                                       path: "/Applications/Custom.app")
+        let idOnlyMatch = AppReference(bundleIdentifier: "com.example.Mail",
+                                       displayName: "Mail",
+                                       path: "/Applications/OldMail.app")
+        let slots = [
+            Slot(action: .app(pathOnlyApp)),
+            Slot(action: .app(idOnlyMatch))
+        ]
+        let running = [
+            RunningAppInfo(processIdentifier: 201, bundleIdentifier: "com.unrelated.Agent", bundlePath: "/Applications/Custom.app/"),
+            RunningAppInfo(processIdentifier: 202, bundleIdentifier: "COM.EXAMPLE.MAIL", bundlePath: nil),
+            RunningAppInfo(processIdentifier: 203, bundleIdentifier: "com.unrelated.Zero", bundlePath: "/Applications/Other.app")
+        ]
+        var queried: [pid_t] = []
+        let snapshot = RunningAppBadgeReader.readSnapshot(for: slots, runningApps: running) { pid in
+            queried.append(pid)
+            switch pid {
+            case 201: return "5"
+            case 202: return "•"
+            default: return "99"
+            }
+        }
+        XCTAssertEqual(queried, [201, 202])
+        XCTAssertEqual(snapshot.badge(for: pathOnlyApp), .count(5))
+        XCTAssertEqual(snapshot.badge(for: idOnlyMatch), .dot)
+    }
 }

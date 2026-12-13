@@ -90,20 +90,26 @@ enum RingBadgeOverlay {
 
         guard let badge, iconSize > 0 else {
             badgeLayer.contents = nil
+            badgeLayer.shadowPath = nil
             badgeLayer.isHidden = true
             return
         }
 
         let effectiveScale = max(scale, 1)
         let spec = layoutSpec(for: badge, iconSize: iconSize)
+        let badgeBounds = CGRect(origin: .zero, size: spec.size)
         badgeLayer.contents = cgImage(for: badge, spec: spec, iconSize: iconSize, isDark: isDark, scale: effectiveScale)
         badgeLayer.contentsScale = effectiveScale
-        badgeLayer.bounds = CGRect(origin: .zero, size: spec.size)
+        badgeLayer.bounds = badgeBounds
         badgeLayer.position = spec.position
         badgeLayer.shadowColor = NSColor.black.cgColor
         badgeLayer.shadowOpacity = isDark ? 0.42 : 0.24
         badgeLayer.shadowRadius = max(1.2, spec.size.height * 0.13)
         badgeLayer.shadowOffset = CGSize(width: 0, height: -max(0.6, spec.size.height * 0.06))
+        badgeLayer.shadowPath = CGPath(roundedRect: badgeBounds,
+                                       cornerWidth: badgeBounds.height / 2,
+                                       cornerHeight: badgeBounds.height / 2,
+                                       transform: nil)
         badgeLayer.isHidden = hiddenByHoverReturn
     }
 

@@ -47,6 +47,18 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         pendingTargetCallbacks.removeValue(forKey: id)?(target, error)
     }
 
+    struct PreparedLaunch {
+        enum ResolvedAction {
+            case app(original: AppReference, resolution: SlotPathResolver.Resolution<AppReference>)
+            case webURL(WebURLReference, preferredBrowserResolution: SlotPathResolver.Resolution<AppReference>?)
+            case file(original: FileReference, resolution: SlotPathResolver.Resolution<FileReference>)
+            case passthrough(SlotAction)
+        }
+
+        let targetIdentity: LaunchTargetIdentity?
+        let resolvedAction: ResolvedAction
+    }
+
     func open(_ action: SlotAction, completion: @escaping (String?) -> Void) {
         dispatcher.open(action, completion: completion)
     }
@@ -60,25 +72,69 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         }
     }
 
-    func targetIdentity(for action: SlotAction, returnTarget: RunningAppIdentity? = nil) -> LaunchTargetIdentity? {
+    func launch(_ prepared: PreparedLaunch, completion: @escaping (LaunchTargetIdentity?, String?) -> Void) {
+        pendingResolvedTarget = nil
+        let finish: (String?) -> Void = { [weak self] error in
+            let resolved = self?.pendingResolvedTarget
+            self?.pendingResolvedTarget = nil
+            completion(resolved, error)
+        }
+        switch prepared.resolvedAction {
+        case .app(let original, let resolution):
+            openApp(original, resolution: resolution, completion: finish)
+        case .webURL(let reference, let preferredBrowserResolution):
+            openWebURL(reference, preferredBrowserResolution: preferredBrowserResolution, completion: finish)
+        case .file(let original, let resolution):
+            openFile(original, resolution: resolution, completion: finish)
+        case .passthrough(let action):
+            dispatcher.open(action, completion: finish)
+        }
+    }
+
+    func prepareLaunch(
+        for action: SlotAction,
+        returnTarget: RunningAppIdentity? = nil,
+        resolveApp: (AppReference) -> SlotPathResolver.Resolution<AppReference> = { SlotPathResolver.resolveApp($0) },
+        resolveFile: (FileReference) -> SlotPathResolver.Resolution<FileReference> = { SlotPathResolver.resolveFile($0) }
+    ) -> PreparedLaunch {
         if let returnTarget {
-            return LaunchTargetIdentity(runningApp: returnTarget)
+            return PreparedLaunch(
+                targetIdentity: LaunchTargetIdentity(runningApp: returnTarget),
+                resolvedAction: .passthrough(action)
+            )
         }
         switch action {
         case .app(let reference):
-            if case .resolved(let resolvedRef, _, _) = SlotPathResolver.resolveApp(reference) {
-                return LaunchTargetIdentity(appReference: resolvedRef)
+            let resolution = resolveApp(reference)
+            let identity: LaunchTargetIdentity
+            if case .resolved(let resolvedRef, _, _) = resolution {
+                identity = LaunchTargetIdentity(appReference: resolvedRef)
+            } else {
+                identity = LaunchTargetIdentity(appReference: reference)
             }
-            return LaunchTargetIdentity(appReference: reference)
+            return PreparedLaunch(
+                targetIdentity: identity,
+                resolvedAction: .app(original: reference, resolution: resolution)
+            )
         case .webURL(let reference):
             if let browser = reference.preferredBrowser {
-                if case .resolved(let resolvedBrowser, _, _) = SlotPathResolver.resolveApp(browser) {
-                    return LaunchTargetIdentity(appReference: resolvedBrowser)
+                let resolution = resolveApp(browser)
+                let identity: LaunchTargetIdentity
+                if case .resolved(let resolvedBrowser, _, _) = resolution {
+                    identity = LaunchTargetIdentity(appReference: resolvedBrowser)
+                } else {
+                    identity = LaunchTargetIdentity(appReference: browser)
                 }
-                return LaunchTargetIdentity(appReference: browser)
+                return PreparedLaunch(
+                    targetIdentity: identity,
+                    resolvedAction: .webURL(reference, preferredBrowserResolution: resolution)
+                )
             }
             guard let url = WebURLValidator.normalizedURL(from: reference.urlString) else {
-                return nil
+                return PreparedLaunch(
+                    targetIdentity: nil,
+                    resolvedAction: .webURL(reference, preferredBrowserResolution: nil)
+                )
             }
             let cacheKey: String
             if WebURLValidator.isWebPageURL(reference.urlString) {
@@ -86,19 +142,30 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
             } else {
                 cacheKey = "url:\(url.absoluteString)"
             }
-            return cachedDefaultHandlerIdentity(forKey: cacheKey, targetURL: url)
+            return PreparedLaunch(
+                targetIdentity: cachedDefaultHandlerIdentity(forKey: cacheKey, targetURL: url),
+                resolvedAction: .webURL(reference, preferredBrowserResolution: nil)
+            )
         case .file(let reference):
+            let resolution = resolveFile(reference)
             let resolvedPath: String
-            if case .resolved(_, let resolvedURL, _) = SlotPathResolver.resolveFile(reference) {
+            if case .resolved(_, let resolvedURL, _) = resolution {
                 resolvedPath = resolvedURL.path
             } else {
                 resolvedPath = reference.path
             }
             let fileURL = URL(fileURLWithPath: resolvedPath)
-            return cachedDefaultHandlerIdentity(forKey: "file:\(resolvedPath)", targetURL: fileURL)
+            return PreparedLaunch(
+                targetIdentity: cachedDefaultHandlerIdentity(forKey: "file:\(resolvedPath)", targetURL: fileURL),
+                resolvedAction: .file(original: reference, resolution: resolution)
+            )
         case .systemAction, .shortcut, .folder:
-            return nil
+            return PreparedLaunch(targetIdentity: nil, resolvedAction: .passthrough(action))
         }
+    }
+
+    func targetIdentity(for action: SlotAction, returnTarget: RunningAppIdentity? = nil) -> LaunchTargetIdentity? {
+        prepareLaunch(for: action, returnTarget: returnTarget).targetIdentity
     }
 
     private func cachedDefaultHandlerIdentity(forKey key: String, targetURL: URL) -> LaunchTargetIdentity? {
@@ -332,7 +399,15 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     }
 
     func openApp(_ reference: AppReference, completion: @escaping (String?) -> Void) {
-        guard case .resolved(let effectiveReference, let url, let didHeal) = SlotPathResolver.resolveApp(reference) else {
+        openApp(reference, resolution: SlotPathResolver.resolveApp(reference), completion: completion)
+    }
+
+    private func openApp(
+        _ reference: AppReference,
+        resolution: SlotPathResolver.Resolution<AppReference>,
+        completion: @escaping (String?) -> Void
+    ) {
+        guard case .resolved(let effectiveReference, let url, let didHeal) = resolution else {
             completion(SlotActionDispatchError.missingApp(reference.path).description)
             return
         }
@@ -381,13 +456,26 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     }
 
     func openWebURL(_ reference: WebURLReference, completion: @escaping (String?) -> Void) {
+        openWebURL(
+            reference,
+            preferredBrowserResolution: reference.preferredBrowser.map { SlotPathResolver.resolveApp($0) },
+            completion: completion
+        )
+    }
+
+    private func openWebURL(
+        _ reference: WebURLReference,
+        preferredBrowserResolution: SlotPathResolver.Resolution<AppReference>?,
+        completion: @escaping (String?) -> Void
+    ) {
         guard let url = WebURLValidator.normalizedURL(from: reference.urlString) else {
             completion(SlotActionDispatchError.invalidURL(reference.urlString).description)
             return
         }
 
         if let browser = reference.preferredBrowser {
-            guard case .resolved(let effectiveBrowser, let browserURL, let didHeal) = SlotPathResolver.resolveApp(browser) else {
+            let resolution = preferredBrowserResolution ?? SlotPathResolver.resolveApp(browser)
+            guard case .resolved(let effectiveBrowser, let browserURL, let didHeal) = resolution else {
                 completion(SlotActionDispatchError.missingBrowser(browser.displayName).description)
                 return
             }
@@ -424,7 +512,15 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
     }
 
     func openFile(_ reference: FileReference, completion: @escaping (String?) -> Void) {
-        guard case .resolved(let effectiveReference, let url, let didHeal) = SlotPathResolver.resolveFile(reference) else {
+        openFile(reference, resolution: SlotPathResolver.resolveFile(reference), completion: completion)
+    }
+
+    private func openFile(
+        _ reference: FileReference,
+        resolution: SlotPathResolver.Resolution<FileReference>,
+        completion: @escaping (String?) -> Void
+    ) {
+        guard case .resolved(let effectiveReference, let url, let didHeal) = resolution else {
             completion(SlotActionDispatchError.missingFile(reference.path).description)
             return
         }

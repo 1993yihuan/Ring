@@ -178,7 +178,8 @@ extension AppCoordinator {
                        keepOverlayForRelease: Bool) {
         let launchGeneration = session.launchGeneration
         hidePanel(keepOverlayForRelease: keepOverlayForRelease)
-        let launchTarget = launcher.targetIdentity(for: request.action, returnTarget: returnTarget)
+        let preparedLaunch = launcher.prepareLaunch(for: request.action, returnTarget: returnTarget)
+        let launchTarget = preparedLaunch.targetIdentity
         foregroundGuard.beginLaunch(generation: launchGeneration,
                                     target: launchTarget,
                                     at: now(),
@@ -216,12 +217,12 @@ extension AppCoordinator {
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.launcher.launch(request.action, completion: completeLaunch)
+                    self.launcher.launch(preparedLaunch, completion: completeLaunch)
                 }
             }
             return
         }
-        launcher.launch(request.action, completion: completeLaunch)
+        launcher.launch(preparedLaunch, completion: completeLaunch)
     }
 
     private func applyForegroundGuardDecision(_ decision: LaunchForegroundGuard.CompletionDecision,

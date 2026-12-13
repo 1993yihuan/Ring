@@ -175,9 +175,12 @@ extension RingPreviewHostView {
                 focusHighlightLayer.isHidden = true
                 if let action = slots[source].action {
                     let resolver = iconProvider ?? SlotIconProvider(dataDirectory: FileManager.default.homeDirectoryForCurrentUser)
-                    dragGhostLayer.contents = resolver.icon(for: action,
-                                                            size: CGSize(width: 52, height: 52),
-                                                            isDark: effectiveAppearance.ringIsDark)
+                    let ghostImage = resolver.icon(for: action,
+                                                   size: CGSize(width: 64, height: 64),
+                                                   allowStale: true,
+                                                   isDark: effectiveAppearance.ringIsDark)
+                    dragGhostLayer.contentsGravity = .resizeAspect
+                    dragGhostLayer.contents = resolver.cgImage(for: ghostImage) ?? ghostImage
                 }
                 dragGhostLayer.frame = CGRect(x: localPoint.x - 26, y: localPoint.y - 26, width: 52, height: 52)
                 dragGhostLayer.isHidden = false
