@@ -166,28 +166,14 @@ private struct AboutReminderControlsView: View {
     var body: some View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(RingLocalization.text(.aboutAutoCheckTitle))
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundColor(HTMLSpecs.textColor)
-                        Text(RingLocalization.text(.aboutAutoCheckSubtitle))
-                            .font(.system(size: 12))
-                            .foregroundColor(HTMLSpecs.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 16)
-                    Toggle(isOn: Binding(
+                SettingsToggleRow(
+                    titleKey: .aboutAutoCheckTitle,
+                    subtitleKey: .aboutAutoCheckSubtitle,
+                    isOn: Binding(
                         get: { coordinator.autoCheckEnabled },
                         set: { coordinator.setAutoCheckEnabled($0) }
-                    )) {
-                        Text(RingLocalization.text(.aboutAutoCheckTitle))
-                    }
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(HTMLSpecs.accentBlue)
-                    .accessibilityLabel(RingLocalization.text(.aboutAutoCheckTitle))
-                }
+                    )
+                )
 
                 if let skipped = coordinator.skippedVersion {
                     Rectangle()

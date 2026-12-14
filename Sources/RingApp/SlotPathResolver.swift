@@ -151,6 +151,12 @@ enum SlotPathResolver {
         return .missing
     }
 
+    private struct LeafHealingOutcome {
+        let action: LeafSlotAction
+        let healed: Bool
+        let isBroken: Bool
+    }
+
     static func healConfiguration(
         _ configuration: LauncherConfiguration,
         fileManager: FileManager = .default,
@@ -163,82 +169,36 @@ enum SlotPathResolver {
         for index in updated.slots.indices {
             guard let action = updated.slots[index].action else { continue }
             switch action {
-            case .app(let app):
-                switch resolveApp(app, fileManager: fileManager, appURLForBundleID: appURLForBundleID) {
-                case .resolved(let nextApp, _, let didHeal):
-                    if didHeal {
-                        updated.slots[index].action = .app(nextApp)
-                        healedAny = true
-                    }
-                case .missing:
-                    brokenSlotIDs.insert(updated.slots[index].id)
+            case .app, .file, .webURL:
+                guard let leaf = LeafSlotAction(slotAction: action) else { continue }
+                let outcome = healLeafAction(
+                    leaf,
+                    fileManager: fileManager,
+                    appURLForBundleID: appURLForBundleID
+                )
+                if outcome.healed {
+                    updated.slots[index].action = outcome.action.asSlotAction
+                    healedAny = true
                 }
-
-            case .file(let file):
-                switch resolveFile(file, fileManager: fileManager) {
-                case .resolved(let nextFile, _, let didHeal):
-                    if didHeal {
-                        updated.slots[index].action = .file(nextFile)
-                        healedAny = true
-                    }
-                case .missing:
+                if outcome.isBroken {
                     brokenSlotIDs.insert(updated.slots[index].id)
-                }
-
-            case .webURL(var web):
-                if let browser = web.preferredBrowser {
-                    switch resolveApp(browser, fileManager: fileManager, appURLForBundleID: appURLForBundleID) {
-                    case .resolved(let nextBrowser, _, let didHeal):
-                        if didHeal {
-                            web.preferredBrowser = nextBrowser
-                            updated.slots[index].action = .webURL(web)
-                            healedAny = true
-                        }
-                    case .missing:
-                        brokenSlotIDs.insert(updated.slots[index].id)
-                    }
                 }
 
             case .folder(var folder):
                 var folderHealed = false
                 var folderBroken = false
                 for itemIndex in folder.items.indices {
-                    switch folder.items[itemIndex].action {
-                    case .app(let app):
-                        switch resolveApp(app, fileManager: fileManager, appURLForBundleID: appURLForBundleID) {
-                        case .resolved(let nextApp, _, let didHeal):
-                            if didHeal {
-                                folder.items[itemIndex].action = .app(nextApp)
-                                folderHealed = true
-                            }
-                        case .missing:
-                            folderBroken = true
-                        }
-                    case .file(let file):
-                        switch resolveFile(file, fileManager: fileManager) {
-                        case .resolved(let nextFile, _, let didHeal):
-                            if didHeal {
-                                folder.items[itemIndex].action = .file(nextFile)
-                                folderHealed = true
-                            }
-                        case .missing:
-                            folderBroken = true
-                        }
-                    case .webURL(var web):
-                        if let browser = web.preferredBrowser {
-                            switch resolveApp(browser, fileManager: fileManager, appURLForBundleID: appURLForBundleID) {
-                            case .resolved(let nextBrowser, _, let didHeal):
-                                if didHeal {
-                                    web.preferredBrowser = nextBrowser
-                                    folder.items[itemIndex].action = .webURL(web)
-                                    folderHealed = true
-                                }
-                            case .missing:
-                                folderBroken = true
-                            }
-                        }
-                    case .systemAction, .shortcut:
-                        break
+                    let outcome = healLeafAction(
+                        folder.items[itemIndex].action,
+                        fileManager: fileManager,
+                        appURLForBundleID: appURLForBundleID
+                    )
+                    if outcome.healed {
+                        folder.items[itemIndex].action = outcome.action
+                        folderHealed = true
+                    }
+                    if outcome.isBroken {
+                        folderBroken = true
                     }
                 }
                 if folderHealed {
@@ -256,6 +216,48 @@ enum SlotPathResolver {
 
         let finalConfig = healedAny ? updated.normalized() : configuration
         return HealingResult(configuration: finalConfig, healed: healedAny, brokenSlotIDs: brokenSlotIDs)
+    }
+
+    private static func healLeafAction(
+        _ leaf: LeafSlotAction,
+        fileManager: FileManager,
+        appURLForBundleID: (String) -> URL?
+    ) -> LeafHealingOutcome {
+        switch leaf {
+        case .app(let app):
+            switch resolveApp(app, fileManager: fileManager, appURLForBundleID: appURLForBundleID) {
+            case .resolved(let nextApp, _, let didHeal):
+                return LeafHealingOutcome(action: .app(nextApp), healed: didHeal, isBroken: false)
+            case .missing:
+                return LeafHealingOutcome(action: leaf, healed: false, isBroken: true)
+            }
+
+        case .file(let file):
+            switch resolveFile(file, fileManager: fileManager) {
+            case .resolved(let nextFile, _, let didHeal):
+                return LeafHealingOutcome(action: .file(nextFile), healed: didHeal, isBroken: false)
+            case .missing:
+                return LeafHealingOutcome(action: leaf, healed: false, isBroken: true)
+            }
+
+        case .webURL(var web):
+            guard let browser = web.preferredBrowser else {
+                return LeafHealingOutcome(action: leaf, healed: false, isBroken: false)
+            }
+            switch resolveApp(browser, fileManager: fileManager, appURLForBundleID: appURLForBundleID) {
+            case .resolved(let nextBrowser, _, let didHeal):
+                if didHeal {
+                    web.preferredBrowser = nextBrowser
+                    return LeafHealingOutcome(action: .webURL(web), healed: true, isBroken: false)
+                }
+                return LeafHealingOutcome(action: leaf, healed: false, isBroken: false)
+            case .missing:
+                return LeafHealingOutcome(action: leaf, healed: false, isBroken: true)
+            }
+
+        case .systemAction, .shortcut:
+            return LeafHealingOutcome(action: leaf, healed: false, isBroken: false)
+        }
     }
 
     private static func isExistingAppBundle(at url: URL, fileManager: FileManager) -> Bool {

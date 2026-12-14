@@ -587,6 +587,102 @@ EOF
 printf '#!/bin/bash\nPACK_TMPDIR="${TMPDIR:-$ROOT/build/tmp}"\ndir="$(mktemp -d "${PACK_TMPDIR}/ring.XXXXXX")"\n' > "$f42/scripts/package-dmg.sh"
 expect_pass "公共清理器、双语 title 字典与项目内 mktemp 均合规" "$f42/Sources" "$f42/Tests" "$ROOT/README.md" "$f42/index.html" "$ROOT/Package.swift" "$ROOT/README.en.md" "$f42/app.js" "$f42/scripts"
 
+# 44. GeneralSettingsPage 新增通用设置项，但 README.md 漏同步 -> 拒绝。
+f43="$WORK/general-settings-missing-zh-readme"
+mkdir -p "$f43/Sources/RingApp" "$f43/Sources/RingCore" "$f43/Tests/RingCoreTests"
+cat > "$f43/Sources/RingCore/RingStrings+Settings.swift" <<'EOF'
+public enum RingSettingsStringKey: String {
+    case generalHapticTitle, generalHapticSubtitle
+    case generalShowAppBadgesTitle, generalShowAppBadgesSubtitle
+    var pair: LocalizedPair {
+        switch self {
+        case .generalHapticTitle:
+            return LocalizedPair(zh: "触控板切档触感反馈", en: "Trackpad Haptic Feedback")
+        case .generalHapticSubtitle:
+            return LocalizedPair(zh: "指针划过主环槽位或外弧文件夹子项", en: "Detent across main-ring slots or outer-arc items")
+        case .generalShowAppBadgesTitle:
+            return LocalizedPair(zh: "显示应用角标", en: "Show App Badges")
+        case .generalShowAppBadgesSubtitle:
+            return LocalizedPair(zh: "展示未读角标", en: "Display unread badges")
+        }
+    }
+}
+EOF
+cat > "$f43/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+struct GeneralSettingsPage: View {
+    var body: some View {
+        VStack {
+            SettingsToggleRow(titleKey: .generalHapticTitle, subtitleKey: .generalHapticSubtitle, isOn: Binding(get: { model.hapticFeedbackEnabled }, set: { _ in }))
+            SettingsToggleRow(titleKey: .generalShowAppBadgesTitle, subtitleKey: .generalShowAppBadgesSubtitle, isOn: Binding(get: { model.showAppBadges }, set: { _ in }))
+        }
+    }
+}
+EOF
+printf '# Ring\n- 通用设置：「触控板切档触感反馈」\n' > "$f43/README.md"
+printf '# Ring\n- General: **Trackpad Haptic Feedback**, **Show App Badges**\n' > "$f43/README.en.md"
+expect_refusal "GeneralSettingsPage 设置项未同步至 README.md" "$f43/Sources" "$f43/Tests" "$f43/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$f43/README.en.md"
+
+# 45. GeneralSettingsPage 新增通用设置项，但 README.en.md 漏同步 -> 拒绝。
+f44="$WORK/general-settings-missing-en-readme"
+mkdir -p "$f44/Sources/RingApp" "$f44/Sources/RingCore" "$f44/Tests/RingCoreTests"
+cp "$f43/Sources/RingCore/RingStrings+Settings.swift" "$f44/Sources/RingCore/RingStrings+Settings.swift"
+cp "$f43/Sources/RingApp/SettingsRootView.swift" "$f44/Sources/RingApp/SettingsRootView.swift"
+printf '# Ring\n- 通用设置：「触控板切档触感反馈」、「显示应用角标」\n' > "$f44/README.md"
+printf '# Ring\n- General: **Trackpad Haptic Feedback**\n' > "$f44/README.en.md"
+expect_refusal "GeneralSettingsPage 设置项未同步至 README.en.md" "$f44/Sources" "$f44/Tests" "$f44/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$f44/README.en.md"
+
+# 46. GeneralSettingsPage 手写 .toggleStyle(.switch) 未复用 SettingsToggleRow -> 拒绝。
+f45="$WORK/general-settings-raw-switch"
+mkdir -p "$f45/Sources/RingApp" "$f45/Sources/RingCore" "$f45/Tests/RingCoreTests"
+cp "$f43/Sources/RingCore/RingStrings+Settings.swift" "$f45/Sources/RingCore/RingStrings+Settings.swift"
+cat > "$f45/Sources/RingApp/SettingsRootView.swift" <<'EOF'
+struct GeneralSettingsPage: View {
+    var body: some View {
+        Toggle(isOn: .constant(true)) {
+            Text(RingLocalization.text(.generalShowAppBadgesTitle))
+        }
+        .toggleStyle(.switch)
+    }
+}
+EOF
+cp "$f44/README.md" "$f45/README.md"
+cp "$f43/README.en.md" "$f45/README.en.md"
+expect_refusal "GeneralSettingsPage 手写 .toggleStyle(.switch)" "$f45/Sources" "$f45/Tests" "$f45/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$f45/README.en.md"
+
+# 47. SettingsToggleRow 遗漏 .accessibilityLabel(title) -> 拒绝。
+f46="$WORK/toggle-row-missing-a11y"
+mkdir -p "$f46/Sources/RingApp" "$f46/Tests/RingCoreTests"
+cat > "$f46/Sources/RingApp/SettingsTheme.swift" <<'EOF'
+struct SettingsToggleRow: View {
+    var body: some View {
+        Toggle(isOn: .constant(true)) { Text(title) }.toggleStyle(.switch)
+    }
+}
+EOF
+expect_refusal "SettingsToggleRow 遗漏 .accessibilityLabel(title)" "$f46/Sources" "$f46/Tests"
+
+# 48. scripts/*.sh 单文件超过 800 行 -> 拒绝。
+f47="$WORK/oversized-script"
+mkdir -p "$f47/Sources/RingCore" "$f47/Tests/RingCoreTests" "$f47/scripts"
+awk 'BEGIN { print "#!/bin/bash"; for (i=1; i<=805; i++) print "# line " i }' > "$f47/scripts/bloated.sh"
+expect_refusal "scripts/*.sh 单文件超过 800 行" "$f47/Sources" "$f47/Tests" "$ROOT/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$ROOT/README.en.md" "$ROOT/website/app.js" "$f47/scripts"
+
+# 49. 正向用例：GeneralSettingsPage 全部使用 SettingsToggleRow 且与双语 README 完整对齐 -> 通过。
+f48="$WORK/valid-general-settings-toggle-row"
+mkdir -p "$f48/Sources/RingApp" "$f48/Sources/RingCore" "$f48/Tests/RingCoreTests"
+cp "$f43/Sources/RingCore/RingStrings+Settings.swift" "$f48/Sources/RingCore/RingStrings+Settings.swift"
+cp "$f43/Sources/RingApp/SettingsRootView.swift" "$f48/Sources/RingApp/SettingsRootView.swift"
+cat > "$f48/Sources/RingApp/SettingsTheme.swift" <<'EOF'
+struct SettingsToggleRow: View {
+    var body: some View {
+        Toggle(isOn: .constant(true)) { Text(title) }.toggleStyle(.switch).accessibilityLabel(title)
+    }
+}
+EOF
+cp "$f44/README.md" "$f48/README.md"
+cp "$f43/README.en.md" "$f48/README.en.md"
+expect_pass "GeneralSettingsPage 复用 SettingsToggleRow 且双语 README 全量同步" "$f48/Sources" "$f48/Tests" "$f48/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$f48/README.en.md"
+
 rm -rf "$WORK"
 
 if [ "$failures" -eq 0 ]; then

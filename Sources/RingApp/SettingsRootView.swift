@@ -394,29 +394,15 @@ struct GeneralSettingsPage: View {
                             .frame(height: 1)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack(alignment: .center) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(RingLocalization.text(.generalShowDockIconTitle))
-                                        .font(.system(size: 13.5, weight: .medium))
-                                        .foregroundColor(HTMLSpecs.textColor)
-                                    Text(RingLocalization.text(.generalShowDockIconSubtitle))
-                                        .font(.system(size: 12))
-                                        .foregroundColor(HTMLSpecs.textSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 16)
-                                Toggle(isOn: Binding(
+                            SettingsToggleRow(
+                                titleKey: .generalShowDockIconTitle,
+                                subtitleKey: .generalShowDockIconSubtitle,
+                                isOn: Binding(
                                     get: { model.showDockIcon },
                                     set: { model.setShowDockIcon($0) }
-                                )) {
-                                    Text(RingLocalization.text(.generalShowDockIconTitle))
-                                }
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .tint(HTMLSpecs.accentBlue)
-                                .disabled(model.isDockIconToggleDisabled)
-                                .accessibilityLabel(RingLocalization.text(.generalShowDockIconTitle))
-                            }
+                                ),
+                                isDisabled: model.isDockIconToggleDisabled
+                            )
 
                             if model.isDockIconToggleDisabled {
                                 Text(RingLocalization.text(.generalShowDockIconDisabledHint))
@@ -431,29 +417,15 @@ struct GeneralSettingsPage: View {
                             .frame(height: 1)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack(alignment: .center) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(RingLocalization.text(.generalShowMenuBarTitle))
-                                        .font(.system(size: 13.5, weight: .medium))
-                                        .foregroundColor(HTMLSpecs.textColor)
-                                    Text(RingLocalization.text(.generalShowMenuBarSubtitle))
-                                        .font(.system(size: 12))
-                                        .foregroundColor(HTMLSpecs.textSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 16)
-                                Toggle(isOn: Binding(
+                            SettingsToggleRow(
+                                titleKey: .generalShowMenuBarTitle,
+                                subtitleKey: .generalShowMenuBarSubtitle,
+                                isOn: Binding(
                                     get: { model.showMenuBarIcon },
                                     set: { model.setShowMenuBarIcon($0) }
-                                )) {
-                                    Text(RingLocalization.text(.generalShowMenuBarTitle))
-                                }
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .tint(HTMLSpecs.accentBlue)
-                                .disabled(model.isMenuBarIconToggleDisabled)
-                                .accessibilityLabel(RingLocalization.text(.generalShowMenuBarTitle))
-                            }
+                                ),
+                                isDisabled: model.isMenuBarIconToggleDisabled
+                            )
 
                             if model.isMenuBarIconToggleDisabled {
                                 Text(RingLocalization.text(.generalShowMenuBarDisabledHint))
@@ -468,28 +440,14 @@ struct GeneralSettingsPage: View {
                             .frame(height: 1)
 
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(alignment: .center) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(RingLocalization.text(.generalLaunchAtLoginTitle))
-                                        .font(.system(size: 13.5, weight: .medium))
-                                        .foregroundColor(HTMLSpecs.textColor)
-                                    Text(RingLocalization.text(.generalLaunchAtLoginSubtitle))
-                                        .font(.system(size: 12))
-                                        .foregroundColor(HTMLSpecs.textSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 16)
-                                Toggle(isOn: Binding(
+                            SettingsToggleRow(
+                                titleKey: .generalLaunchAtLoginTitle,
+                                subtitleKey: .generalLaunchAtLoginSubtitle,
+                                isOn: Binding(
                                     get: { loginItem.isEnabled },
                                     set: { loginItem.setEnabled($0) }
-                                )) {
-                                    Text(RingLocalization.text(.generalLaunchAtLoginTitle))
-                                }
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .tint(HTMLSpecs.accentBlue)
-                                .accessibilityLabel(RingLocalization.text(.generalLaunchAtLoginTitle))
-                            }
+                                )
+                            )
 
                             if loginItem.requiresApproval {
                                 HStack(alignment: .center, spacing: 12) {
@@ -528,82 +486,40 @@ struct GeneralSettingsPage: View {
                             .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(RingLocalization.text(.generalHapticTitle))
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(HTMLSpecs.textColor)
-                                Text(RingLocalization.text(.generalHapticSubtitle))
-                                    .font(.system(size: 12))
-                                    .foregroundColor(HTMLSpecs.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 16)
-                            Toggle(isOn: Binding(
+                        SettingsToggleRow(
+                            titleKey: .generalHapticTitle,
+                            subtitleKey: .generalHapticSubtitle,
+                            isOn: Binding(
                                 get: { model.hapticFeedbackEnabled },
                                 set: { model.setHapticFeedbackEnabled($0) }
-                            )) {
-                                Text(RingLocalization.text(.generalHapticTitle))
-                            }
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel(RingLocalization.text(.generalHapticTitle))
-                        }
+                            )
+                        )
 
                         Rectangle()
                             .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(RingLocalization.text(.generalReturnPreviousTitle))
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(HTMLSpecs.textColor)
-                                Text(RingLocalization.text(.generalReturnPreviousSubtitle))
-                                    .font(.system(size: 12))
-                                    .foregroundColor(HTMLSpecs.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 16)
-                            Toggle(isOn: Binding(
+                        SettingsToggleRow(
+                            titleKey: .generalReturnPreviousTitle,
+                            subtitleKey: .generalReturnPreviousSubtitle,
+                            isOn: Binding(
                                 get: { model.returnToPreviousAppEnabled },
                                 set: { model.setReturnToPreviousAppEnabled($0) }
-                            )) {
-                                Text(RingLocalization.text(.generalReturnPreviousTitle))
-                            }
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel(RingLocalization.text(.generalReturnPreviousTitle))
-                        }
+                            )
+                        )
 
                         Rectangle()
                             .fill(HTMLSpecs.divider)
                             .frame(height: 1)
 
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(RingLocalization.text(.generalShowAppBadgesTitle))
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(HTMLSpecs.textColor)
-                                Text(RingLocalization.text(.generalShowAppBadgesSubtitle))
-                                    .font(.system(size: 12))
-                                    .foregroundColor(HTMLSpecs.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 16)
-                            Toggle(isOn: Binding(
+                        SettingsToggleRow(
+                            titleKey: .generalShowAppBadgesTitle,
+                            subtitleKey: .generalShowAppBadgesSubtitle,
+                            isOn: Binding(
                                 get: { model.showAppBadges },
                                 set: { model.setShowAppBadges($0) }
-                            )) {
-                                Text(RingLocalization.text(.generalShowAppBadgesTitle))
-                            }
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .tint(HTMLSpecs.accentBlue)
-                            .accessibilityLabel(RingLocalization.text(.generalShowAppBadgesTitle))
-                        }
+                            )
+                        )
                     }
                 }
             }

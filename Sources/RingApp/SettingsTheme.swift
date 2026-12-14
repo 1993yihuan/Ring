@@ -1,4 +1,5 @@
 import AppKit
+import RingCore
 import SwiftUI
 
 /// HTML 原型标准设计规范与动态浅/深色语义令牌
@@ -299,5 +300,56 @@ struct SettingsSegmentedControl<Option: Hashable>: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(HTMLSpecs.controlTrackBorder, lineWidth: 1)
         )
+    }
+}
+
+/// 设置页共享开关行：统一封装标题、副标题、Switch 样式与无障碍标签，确保三处文案始终同源不漂移。
+struct SettingsToggleRow: View {
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+    var isDisabled: Bool = false
+
+    init(title: String,
+         subtitle: String,
+         isOn: Binding<Bool>,
+         isDisabled: Bool = false) {
+        self.title = title
+        self.subtitle = subtitle
+        self._isOn = isOn
+        self.isDisabled = isDisabled
+    }
+
+    init(titleKey: RingSettingsStringKey,
+         subtitleKey: RingSettingsStringKey,
+         isOn: Binding<Bool>,
+         isDisabled: Bool = false) {
+        self.title = RingLocalization.text(titleKey)
+        self.subtitle = RingLocalization.text(subtitleKey)
+        self._isOn = isOn
+        self.isDisabled = isDisabled
+    }
+
+    var body: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(HTMLSpecs.textColor)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundColor(HTMLSpecs.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 16)
+            Toggle(isOn: $isOn) {
+                Text(title)
+            }
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .tint(HTMLSpecs.accentBlue)
+            .disabled(isDisabled)
+            .accessibilityLabel(title)
+        }
     }
 }
