@@ -2,7 +2,6 @@ import AppKit
 import Darwin
 import Foundation
 import RingCore
-import UniformTypeIdentifiers
 
 /// Unified icon resolver for all slot action types and picker candidates.
 /// Never performs network requests; web icons are read synchronously from `<dataDir>/favicon-cache/`.

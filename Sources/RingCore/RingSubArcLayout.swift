@@ -79,30 +79,6 @@ public struct RingSubArcGeometry: Equatable, Sendable {
                       width: expansion * 2,
                       height: expansion * 2)
     }
-
-    /// Builds a closed CGPath for the concentric outer-arc plate using the main ring's filleted sector geometry.
-    public func platePath() -> CGPath {
-        RingPresentation.selectionSectorPath(centre: ringCenter,
-                                             direction: CGPoint(x: cos(arcCenterAngleRadians),
-                                                                y: sin(arcCenterAngleRadians)),
-                                             innerRadius: innerRadius,
-                                             outerRadius: outerRadius,
-                                             halfAngle: halfSpanRadians,
-                                             cornerRadius: cornerRadius)
-    }
-
-    /// Builds a closed CGPath highlighting a specific child item sector in the outer arc.
-    public func itemSectorPath(at index: Int) -> CGPath? {
-        guard items.indices.contains(index) else { return nil }
-        let item = items[index]
-        return RingPresentation.selectionSectorPath(centre: ringCenter,
-                                                    direction: CGPoint(x: cos(item.sectorCenterAngleRadians),
-                                                                       y: sin(item.sectorCenterAngleRadians)),
-                                                    innerRadius: innerRadius,
-                                                    outerRadius: outerRadius,
-                                                    halfAngle: item.sectorHalfAngleRadians,
-                                                    cornerRadius: cornerRadius)
-    }
 }
 
 public enum RingSubArcLayout {

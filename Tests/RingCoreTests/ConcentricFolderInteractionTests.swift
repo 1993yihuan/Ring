@@ -105,7 +105,6 @@ struct ConcentricFolderInteractionTests {
                     let item = geometry.items[idx]
                     #expect(item.sectorEndAngleRadians > item.sectorStartAngleRadians)
                     #expect(item.sectorHalfAngleRadians > 0)
-                    #expect(geometry.itemSectorPath(at: idx) != nil)
                     totalSpan += (item.sectorEndAngleRadians - item.sectorStartAngleRadians)
                     if idx + 1 < geometry.items.count {
                         let next = geometry.items[idx + 1]

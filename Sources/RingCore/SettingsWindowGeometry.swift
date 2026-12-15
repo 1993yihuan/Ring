@@ -7,8 +7,6 @@ import CoreGraphics
 public enum SettingsWindowGeometry {
     /// The navigation column on the left. Fixed, matching the 210pt redesigned sidebar.
     public static let sidebarWidth: CGFloat = 210
-    /// The ring page's own floor: what is left beside the sidebar at the window's minimum width (800 - 210 = 590).
-    public static let detailMinimumWidth: CGFloat = 590
     /// The size a roomy screen gets: 880x600 matching the prototype.
     public static var preferredContentSize: CGSize {
         CGSize(width: 880, height: 600)
@@ -32,20 +30,6 @@ public enum SettingsWindowGeometry {
     public static func minimumSize(fitting visibleFrame: CGRect) -> CGSize {
         let limit = contentLimit(fitting: visibleFrame)
         return CGSize(width: min(minimumContentSize.width, limit.width),
-                      height: min(minimumContentSize.height, limit.height))
-    }
-
-    /// The smallest the detail column may be: what the page asks for, or what the screen can
-    /// hold beside the sidebar. On a roomy screen this is exactly the old minimum, so the cards
-    /// are never squeezed to make room for the sidebar.
-    public static func detailMinimumSize(fitting visibleFrame: CGRect) -> CGSize {
-        let limit = contentLimit(fitting: visibleFrame)
-        let besideSidebar = limit.width - sidebarWidth
-        // The floor keeps the page from being squeezed into an unreadable strip; it is not a
-        // claim that the screen can hold it, so on a narrower screen the floor gives way and
-        // the detail is exactly what is left beside the sidebar.
-        let floor = min(420, besideSidebar)
-        return CGSize(width: max(min(detailMinimumWidth, besideSidebar), floor),
                       height: min(minimumContentSize.height, limit.height))
     }
 

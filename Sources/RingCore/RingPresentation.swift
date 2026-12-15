@@ -14,8 +14,6 @@ public enum RingPresentation {
     /// halving this halves the panel, the plate, the hole, the icons, the hairlines, the
     /// shadows and the centre type together.
     public static let defaultScale: CGFloat = 0.5
-    /// The SVG canvas. Every ratio below is in canvas units; `unit(plateRect:)` scales them.
-    public static let canvas: CGFloat = 400
     /// `<circle r="172">`: the outer edge of the band.
     public static let outerRadius: CGFloat = 172
     /// `<circle r="84">`: the see-through hole, and the centre cancel target.

@@ -1,7 +1,6 @@
 import AppKit
 import RingCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Target slot information captured when opening the unified slot action picker.
 struct PickerTarget: Identifiable, Equatable {

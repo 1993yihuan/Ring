@@ -108,8 +108,4 @@ public final class SlotActionDispatcher {
             completion(nil)
         }
     }
-
-    public func open(leafAction: LeafSlotAction, completion: @escaping (String?) -> Void) {
-        open(leafAction.asSlotAction, completion: completion)
-    }
 }

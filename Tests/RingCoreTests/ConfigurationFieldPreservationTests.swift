@@ -114,16 +114,6 @@ final class ConfigurationFieldPreservationTests: XCTestCase {
         XCTAssertEqual(normalized.appLanguage, raw.appLanguage)
     }
 
-    func testSlotReorderingPreservesAllNonDefaultPreferencesAndHiddenTail() {
-        let config = makeNonDefaultConfiguration()
-        let moved = SlotReordering.moveSlot(in: config, from: 0, to: 1)
-
-        assertPreferencesMatch(moved, config)
-        XCTAssertEqual(moved.slots[0].action, config.slots[1].action)
-        XCTAssertEqual(moved.slots[1].action, config.slots[0].action)
-        XCTAssertEqual(moved.slots[6].action, config.slots[6].action)
-    }
-
     func testRingPreviewSlotSwapPreservesAllNonDefaultPreferencesAndHiddenTail() {
         let config = makeNonDefaultConfiguration()
         let swapped = RingPreviewSlotSwap.swap(in: config, source: 0, destination: 2)

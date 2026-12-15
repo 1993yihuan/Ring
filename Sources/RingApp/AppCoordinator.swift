@@ -590,7 +590,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     }
 
     func handleHealedReference(_ healed: HealedSlotReference) {
-        let updated = SlotPathHealer.applying(healed, in: session.config)
+        let updated = SlotPathHealer.applying([healed], in: session.config)
         guard updated != session.config else { return }
         persistAndApplyHealedConfiguration(updated, brokenSlotIDs: brokenSlotIDs)
         scheduleBackgroundPathHealing()

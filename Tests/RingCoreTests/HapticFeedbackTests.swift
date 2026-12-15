@@ -63,7 +63,7 @@ final class HapticFeedbackConfigurationTests: XCTestCase {
             let normalized = initial.normalized()
             XCTAssertEqual(normalized.hapticFeedbackEnabled, enabled)
 
-            let reordered = SlotReordering.moveSlot(in: initial, from: 0, to: 1)
+            let reordered = RingPreviewSlotSwap.swap(in: initial, source: 0, destination: 1)
             XCTAssertEqual(reordered.hapticFeedbackEnabled, enabled)
             XCTAssertEqual(reordered.entranceDurationMilliseconds, 320)
             XCTAssertEqual(reordered.visibleSlotCount, 6)
@@ -110,11 +110,11 @@ final class RingHapticFeedbackStateTests: XCTestCase {
         let slots = makeSlots()
 
         XCTAssertNil(state.highlightedConfiguredSlot)
-        XCTAssertFalse(state.handlePointerUpdate(decision: nil, slots: slots, isRingVisible: true, isEnabled: true))
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: nil, action: .cancel),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: nil, slots: slots, isRingVisible: true, isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: nil,
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
         XCTAssertNil(state.highlightedConfiguredSlot)
     }
 
@@ -123,63 +123,59 @@ final class RingHapticFeedbackStateTests: XCTestCase {
         let slots = makeSlots()
 
         // 1. First entry into configured slot 0 -> trigger once
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 0, action: .launch(0)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(0),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
         XCTAssertEqual(state.highlightedConfiguredSlot, 0)
 
-        // 2. Same slot movement (including unlaunchable decision on the same slot) -> no trigger
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 0, action: .cancel),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 0, action: .launch(0)),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        // 2. Same slot movement -> no trigger
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(0),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
 
         // 3. Switch to another configured slot 2 -> trigger once
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .launch(2)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
         XCTAssertEqual(state.highlightedConfiguredSlot, 2)
 
         // 4. Move to empty slot 1 -> no trigger, state resets to nil
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 1, action: .cancel),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(1),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
         XCTAssertNil(state.highlightedConfiguredSlot)
 
         // 5. Re-enter configured slot 2 after empty slot -> trigger once
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .launch(2)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
         XCTAssertEqual(state.highlightedConfiguredSlot, 2)
 
         // 6. Move to center zone -> no trigger, state resets to nil
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: nil, action: .cancel),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: nil,
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
         XCTAssertNil(state.highlightedConfiguredSlot)
 
         // 7. Re-enter same slot 2 -> trigger once
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .launch(2)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
 
         // 8. Leave overlay / reset -> resets to nil; re-entry triggers once
         state.reset()
         XCTAssertNil(state.highlightedConfiguredSlot)
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .launch(2)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
     }
 
     func testAngularClickGapAndIconPointsInSameConfiguredSlotDoNotDoubleTrigger() {
@@ -214,10 +210,10 @@ final class RingHapticFeedbackStateTests: XCTestCase {
         XCTAssertEqual(outerDecision.action, .launch(0))
 
         var state = RingHapticFeedbackState()
-        XCTAssertTrue(state.handlePointerUpdate(decision: iconDecision, slots: slots, isRingVisible: true, isEnabled: true))
-        XCTAssertFalse(state.handlePointerUpdate(decision: gapDecision, slots: slots, isRingVisible: true, isEnabled: true))
-        XCTAssertFalse(state.handlePointerUpdate(decision: iconDecision, slots: slots, isRingVisible: true, isEnabled: true))
-        XCTAssertFalse(state.handlePointerUpdate(decision: outerDecision, slots: slots, isRingVisible: true, isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: iconDecision.slot.map { .mainSlot($0) }, slots: slots, isRingVisible: true, isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: gapDecision.slot.map { .mainSlot($0) }, slots: slots, isRingVisible: true, isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: iconDecision.slot.map { .mainSlot($0) }, slots: slots, isRingVisible: true, isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: outerDecision.slot.map { .mainSlot($0) }, slots: slots, isRingVisible: true, isEnabled: true))
     }
 
     func testSeamlessTrajectoryAndSilentInitialSyncTriggerHapticsCorrectly() {
@@ -240,19 +236,20 @@ final class RingHapticFeedbackStateTests: XCTestCase {
 
         var state = RingHapticFeedbackState()
         // Sync initial slot silently on open (isEnabled: false) -> no opening pulse
-        XCTAssertFalse(state.handlePointerUpdate(decision: initialDecision,
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: false))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: initialDecision.slot.map { .mainSlot($0) },
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: false))
         XCTAssertEqual(state.highlightedConfiguredSlot, 3)
 
         // Staying inside slot 3 after open does not pulse
         let slot3Center = CGPoint(x: geometry.panelFrame.minX + geometry.iconFrames[3].midX,
                                   y: geometry.panelFrame.minY + geometry.iconFrames[3].midY)
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointer.holdSelection(slot3Center, geometry: geometry, filled: filled),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        let stayDecision = RingPointer.holdSelection(slot3Center, geometry: geometry, filled: filled)
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: stayDecision.slot.map { .mainSlot($0) },
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
 
         // Crossing gap from slot 3 (270°) to slot 0 (0°) pulses once on crossing the 315° boundary
         let center = RingPointer.ringCenter(of: geometry)
@@ -264,7 +261,10 @@ final class RingHapticFeedbackStateTests: XCTestCase {
                              y: center.y + bandMidRadius * CGFloat(cos(rad)))
             let d = RingPointer.holdSelection(pt, geometry: geometry, filled: filled)
             XCTAssertNotNil(d.slot)
-            if state.handlePointerUpdate(decision: d, slots: slots, isRingVisible: true, isEnabled: true) {
+            if state.handleSubArcPointerUpdate(target: d.slot.map { .mainSlot($0) },
+                                               slots: slots,
+                                               isRingVisible: true,
+                                               isEnabled: true) {
                 pulses += 1
             }
         }
@@ -277,39 +277,39 @@ final class RingHapticFeedbackStateTests: XCTestCase {
         let slots = makeSlots()
 
         // While disabled, enter slot 0 and switch to slot 2: no feedback, yet state tracks 2.
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 0, action: .launch(0)),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: false))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(0),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: false))
         XCTAssertEqual(state.highlightedConfiguredSlot, 0)
 
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .launch(2)),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: false))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: false))
         XCTAssertEqual(state.highlightedConfiguredSlot, 2)
 
         // User turns haptic feedback ON while still dwelling on slot 2 -> must NOT pulse retroactively
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .launch(2)),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
 
         // Switching to slot 3 triggers once
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 3, action: .launch(3)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(3),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
 
         // Or leaving to center and returning to slot 3 triggers once
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: nil, action: .cancel),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 3, action: .launch(3)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: nil,
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(3),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
     }
 
     func testHiddenRingAndRapidSwitchingAndOutOfBoundsBehavior() {
@@ -317,33 +317,33 @@ final class RingHapticFeedbackStateTests: XCTestCase {
         let slots = makeSlots()
 
         // Hidden ring never triggers and resets prior highlight
-        XCTAssertTrue(state.handlePointerUpdate(decision: RingPointerDecision(slot: 0, action: .launch(0)),
-                                                slots: slots,
-                                                isRingVisible: true,
-                                                isEnabled: true))
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .launch(2)),
-                                                 slots: slots,
-                                                 isRingVisible: false,
-                                                 isEnabled: true))
+        XCTAssertTrue(state.handleSubArcPointerUpdate(target: .mainSlot(0),
+                                                      slots: slots,
+                                                      isRingVisible: true,
+                                                      isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                       slots: slots,
+                                                       isRingVisible: false,
+                                                       isEnabled: true))
         XCTAssertNil(state.highlightedConfiguredSlot)
 
         // Rapid continuous switching across configured slots triggers once per distinct slot entry
         var triggerCount = 0
         for slot in [0, 2, 3, 0, 3] {
-            if state.handlePointerUpdate(decision: RingPointerDecision(slot: slot, action: .launch(slot)),
-                                         slots: slots,
-                                         isRingVisible: true,
-                                         isEnabled: true) {
+            if state.handleSubArcPointerUpdate(target: .mainSlot(slot),
+                                               slots: slots,
+                                               isRingVisible: true,
+                                               isEnabled: true) {
                 triggerCount += 1
             }
         }
         XCTAssertEqual(triggerCount, 5)
 
         // Out-of-bounds slot index is ignored and clears tracked state
-        XCTAssertFalse(state.handlePointerUpdate(decision: RingPointerDecision(slot: 99, action: .cancel),
-                                                 slots: slots,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        XCTAssertFalse(state.handleSubArcPointerUpdate(target: .mainSlot(99),
+                                                       slots: slots,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
         XCTAssertNil(state.highlightedConfiguredSlot)
     }
 

@@ -218,8 +218,8 @@ struct ConcentricFolderModelTests {
         tracker.recordActivation(notes)
         tracker.recordActivation(safari)
 
-        let returned = tracker.returnTarget(forLeaf: .app(sampleAppA), frontmost: safari, isEnabled: true)
+        let returned = tracker.returnTarget(for: .app(sampleAppA), frontmost: safari, isEnabled: true)
         #expect(returned == notes)
-        #expect(tracker.returnTarget(forLeaf: .webURL(sampleWeb), frontmost: safari, isEnabled: true) == nil)
+        #expect(tracker.returnTarget(for: .webURL(sampleWeb), frontmost: safari, isEnabled: true) == nil)
     }
 }

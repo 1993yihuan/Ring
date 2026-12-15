@@ -496,17 +496,15 @@ final class SlotCountTests: XCTestCase {
         XCTAssertEqual(session.slots.count, 4)
     }
 
-    func testSetActionAndMoveSlotStayInsideTheVisiblePrefix() {
+    func testMoveSlotStaysInsideTheVisiblePrefix() {
         let session = RingSession(config: configuration(visible: 3, filled: [0: "A", 1: "B", 2: "C"]))
-        session.setAction(.app(app("H")), at: 6)
-        XCTAssertNil(session.config.slots[6].action, "隐藏位不可通过 setAction 修改")
 
         let hiddenBefore = session.config.slots[6]
-        let moved = SlotReordering.moveSlot(in: session.config, from: 0, to: 5)
+        let moved = RingPreviewSlotSwap.swap(in: session.config, source: 0, destination: 5)
         XCTAssertEqual(moved, session.config, "隐藏位参与的重排必须整体无效")
         XCTAssertEqual(moved.slots[6], hiddenBefore)
 
-        let swapped = SlotReordering.moveSlot(in: session.config, from: 0, to: 2)
+        let swapped = RingPreviewSlotSwap.swap(in: session.config, source: 0, destination: 2)
         XCTAssertEqual(swapped.visibleSlotCount, 3)
         XCTAssertEqual(swapped.slots[0].displayName, "C")
         XCTAssertEqual(swapped.slots[2].displayName, "A")

@@ -10,11 +10,6 @@ public enum HealedSlotReference: Equatable, Sendable {
 /// Pure configuration transformer that applies healed app/file references across all
 /// persisted slots (including hidden trailing slots, web preferred browsers, and folder items).
 public enum SlotPathHealer {
-    public static func applying(_ healed: HealedSlotReference,
-                                in configuration: LauncherConfiguration) -> LauncherConfiguration {
-        applying([healed], in: configuration)
-    }
-
     public static func applying(_ healedList: [HealedSlotReference],
                                 in configuration: LauncherConfiguration) -> LauncherConfiguration {
         guard !healedList.isEmpty else { return configuration }

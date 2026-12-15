@@ -61,11 +61,9 @@ final class DockAndMenuBarTests: XCTestCase {
     }
 
     func testLifecyclePolicyMatchesRegularDockPersistentBehavior() {
-        XCTAssertEqual(AppLifecyclePolicy.activationPolicy, .regular)
         XCTAssertEqual(AppLifecyclePolicy.activationPolicy(showDockIcon: true), .regular)
         XCTAssertEqual(AppLifecyclePolicy.activationPolicy(showDockIcon: false), .accessory)
         XCTAssertFalse(AppLifecyclePolicy.terminatesAfterLastWindowClosed)
-        XCTAssertFalse(AppLifecyclePolicy.opensSettingsOnLaunch)
         XCTAssertTrue(AppLifecyclePolicy.shouldOpenSettingsOnReopen(hasVisibleWindows: false))
         XCTAssertTrue(AppLifecyclePolicy.shouldOpenSettingsOnReopen(hasVisibleWindows: true))
     }
@@ -133,7 +131,6 @@ final class DockAndMenuBarTests: XCTestCase {
 
         let roundTripped = try LauncherConfiguration.decoded(from: try hidden.encoded())
         XCTAssertFalse(roundTripped.showMenuBarIcon)
-        XCTAssertFalse(SlotReordering.moveSlot(in: hidden, from: 0, to: 1).showMenuBarIcon)
         XCTAssertFalse(RingPreviewSlotSwap.swap(in: hidden, source: 0, destination: 1).showMenuBarIcon)
 
         let scratchDir = testScratchDirectory()

@@ -200,22 +200,6 @@ public final class TriggerController: ObservableObject {
         return true
     }
 
-    /// Validates exactly what the file would validate, then applies it.
-    @discardableResult
-    public func record(_ combination: HotKeyCombination) -> Bool {
-        do {
-            try combination.validate()
-        } catch {
-            lastError = "\(error)"
-            return false
-        }
-        lastError = nil
-        select(.combination(combination))
-        guard lastError == nil else { return false }
-        lastRecorded = combination
-        return true
-    }
-
     /// The pair of the live combination came down. True means: open the ring now. A repeat of the
     /// same held pair is the key's auto-repeat, not a new session.
     public func hotKeyPressed() -> Bool {

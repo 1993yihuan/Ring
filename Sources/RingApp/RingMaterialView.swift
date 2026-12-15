@@ -282,20 +282,7 @@ final class RingMaterialView: NSView {
         wash.removeAnimation(forKey: Self.highlightRotateKey)
     }
 
-    /// Current visible rotation angle in radians (sampled from presentation layer if running, otherwise model).
-    var currentWashRotationAngle: Double {
-        if let presentation = wash.presentation(),
-           let num = presentation.value(forKeyPath: "transform.rotation.z") as? NSNumber {
-            return num.doubleValue
-        }
-        if let num = wash.value(forKeyPath: "transform.rotation.z") as? NSNumber {
-            return num.doubleValue
-        }
-        return currentHighlightAngle
-    }
-
     var washLayer: CAShapeLayer { wash }
-    var washHostLayer: CALayer { washHost }
     var hasPreparedStateForTesting: Bool { preparedIsDark != nil }
 
     /// The pad is the selected slot's own sector of the band, narrow at the hole and wide at

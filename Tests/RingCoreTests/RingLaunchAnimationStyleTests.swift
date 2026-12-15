@@ -108,7 +108,7 @@ final class RingLaunchGentleAnimationTests: XCTestCase {
         XCTAssertEqual(normalized.entranceDurationMilliseconds, 260)
         XCTAssertFalse(normalized.hapticFeedbackEnabled)
 
-        let reordered = SlotReordering.moveSlot(in: normalized, from: 0, to: 1)
+        let reordered = RingPreviewSlotSwap.swap(in: normalized, source: 0, destination: 1)
         XCTAssertEqual(reordered.slots[0].action, .app(app2))
         XCTAssertEqual(reordered.slots[1].action, .app(app1))
         XCTAssertEqual(reordered.slots[6].action, .app(hiddenApp))

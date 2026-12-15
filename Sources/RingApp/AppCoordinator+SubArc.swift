@@ -346,7 +346,7 @@ extension AppCoordinator {
     }
 
     private func resolvedReturnTarget(for leafAction: LeafSlotAction) -> RunningAppIdentity? {
-        previousAppTracker.returnTarget(forLeaf: leafAction,
+        previousAppTracker.returnTarget(for: leafAction.asSlotAction,
                                         frontmost: activeFrontmostIdentity,
                                         isEnabled: session.config.returnToPreviousAppEnabled)
     }

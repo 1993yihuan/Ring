@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import XCTest
 @testable import RingCore
@@ -54,7 +53,6 @@ final class PreviousAppReturnTests: XCTestCase {
 
         disabled.slots[0].action = .app(appA)
         disabled.slots[1].action = .app(appB)
-        XCTAssertFalse(SlotReordering.moveSlot(in: disabled, from: 0, to: 1).returnToPreviousAppEnabled)
         XCTAssertFalse(RingPreviewSlotSwap.swap(in: disabled, source: 0, destination: 1).returnToPreviousAppEnabled)
     }
 

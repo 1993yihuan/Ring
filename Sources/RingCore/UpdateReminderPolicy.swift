@@ -173,10 +173,6 @@ public struct UpdateReminderPresentation: Equatable, Sendable {
         self.shouldShowPromptWindow = shouldShowPromptWindow
         self.skippedVersion = skippedVersion
     }
-
-    public var badgeVersion: SemanticVersion? {
-        availableCandidate?.version
-    }
 }
 
 /// Pure policy decisions for background update checks, badges, prompt cooldowns, and release notes.
@@ -332,18 +328,6 @@ public enum UpdateReminderPolicy {
         return copy
     }
 
-    public static func recordingManualSuccess(state: UpdateReminderState,
-                                              outcome: UpdateCheckOutcome,
-                                              etag: String?,
-                                              currentVersion: SemanticVersion?,
-                                              now: Date) -> UpdateReminderState {
-        recordingBackgroundSuccess(state: state,
-                                   outcome: outcome,
-                                   etag: etag,
-                                   currentVersion: currentVersion,
-                                   now: now)
-    }
-
     public static func recordingRemindLater(state: UpdateReminderState,
                                             version: SemanticVersion,
                                             now: Date) -> UpdateReminderState {
@@ -368,11 +352,6 @@ public enum UpdateReminderPolicy {
         var copy = state
         copy.skippedVersion = nil
         return copy
-    }
-
-    /// Extracts the Chinese `## 新增与改进` section when present, falling back to a trimmed summary.
-    public static func extractChineseReleaseSummary(from body: String, maxFallbackLines: Int = 8) -> String {
-        extractReleaseSummary(from: body, language: .zhHans, maxFallbackLines: maxFallbackLines)
     }
 
     /// Extracts the localized release-notes section (`## 新增与改进` for zh-Hans,

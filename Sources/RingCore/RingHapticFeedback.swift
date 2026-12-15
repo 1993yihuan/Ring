@@ -29,28 +29,6 @@ public struct RingHapticFeedbackState: Equatable, Sendable {
         highlightedTarget = nil
     }
 
-    /// Updates tracked slot state from a pointer-driven decision and returns whether to trigger feedback.
-    ///
-    /// Tracks `highlightedConfiguredSlot` even while `isEnabled` is `false` so enabling the toggle
-    /// while dwelling on a slot never emits a delayed or retroactive pulse.
-    @discardableResult
-    public mutating func handlePointerUpdate(decision: RingPointerDecision?,
-                                             slots: [Slot],
-                                             isRingVisible: Bool,
-                                             isEnabled: Bool) -> Bool {
-        let mainSlot: Int?
-        if let slot = decision?.slot,
-           slots.indices.contains(slot),
-           slots[slot].isFilled {
-            mainSlot = slot
-        } else {
-            mainSlot = nil
-        }
-        return updateTarget(mainSlot.map { .mainSlot($0) },
-                            isRingVisible: isRingVisible,
-                            isEnabled: isEnabled)
-    }
-
     /// Updates tracked haptic target when pointer movement navigates between main-ring slots and
     /// expanded concentric outer-arc items.
     @discardableResult

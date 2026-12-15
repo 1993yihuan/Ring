@@ -107,10 +107,6 @@ extension SlotIconProvider {
         return image
     }
 
-    func lockScreenIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
-        systemActionIcon(for: .lockScreen, size: size)
-    }
-
     func systemActionIcon(for kind: SystemActionKind, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
         let key = "badge:sys:\(kind.rawValue):\(Int(side.rounded()))" as NSString

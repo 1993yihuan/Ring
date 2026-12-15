@@ -1,5 +1,4 @@
 import AppKit
-import QuartzCore
 import XCTest
 @testable import RingApp
 @testable import RingCore

@@ -197,12 +197,6 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         return Self.activateDirectly(app)
     }
 
-    /// True while the app has not yet finished launching or is a regular app without a visible
-    /// window (indicating a recent launch may still be completing UI initialization).
-    func isTargetStillInitializing(_ target: LaunchTargetIdentity) -> Bool {
-        makeInitializationChecker()(target)
-    }
-
     /// Returns a per-pass checker that lazily snapshots running apps and on-screen window PIDs at
     /// most once per refresh cycle, eliminating repeated WindowServer IPC during multi-target checks.
     func makeInitializationChecker() -> (LaunchTargetIdentity) -> Bool {

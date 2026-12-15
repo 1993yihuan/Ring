@@ -260,11 +260,8 @@ final class SettingsWindowGeometryTests: XCTestCase {
         XCTAssertEqual(SettingsWindowGeometry.sidebarWidth, 210)
         XCTAssertEqual(SettingsWindowGeometry.contentSize(fitting: laptop), CGSize(width: 880, height: 600))
         XCTAssertEqual(SettingsWindowGeometry.minimumSize(fitting: laptop), CGSize(width: 800, height: 560))
-        XCTAssertEqual(SettingsWindowGeometry.detailMinimumSize(fitting: laptop), CGSize(width: 590, height: 560))
         XCTAssertEqual(SettingsWindowGeometry.contentSize(fitting: laptop).width
                         - SettingsWindowGeometry.sidebarWidth, 670)
-        XCTAssertEqual(SettingsWindowGeometry.minimumSize(fitting: laptop).width
-                        - SettingsWindowGeometry.sidebarWidth, SettingsWindowGeometry.detailMinimumWidth)
     }
 
     /// A short screen cannot hold 600 pt of content plus a title bar: the window must give
@@ -276,7 +273,6 @@ final class SettingsWindowGeometryTests: XCTestCase {
         // 高度按屏幕压到 520；宽度仍放得下 侧栏 + 详情。
         XCTAssertEqual(content, CGSize(width: 880, height: 520))
         XCTAssertEqual(minimum, CGSize(width: 800, height: 520))
-        XCTAssertEqual(SettingsWindowGeometry.detailMinimumSize(fitting: short), CGSize(width: 590, height: 520))
         XCTAssertLessThanOrEqual(content.height, minimum.height == 0 ? 0 : short.height - 2 * SettingsWindowGeometry.screenInset)
         XCTAssertLessThanOrEqual(minimum.width, content.width)
         XCTAssertLessThanOrEqual(minimum.height, content.height)
@@ -286,28 +282,10 @@ final class SettingsWindowGeometryTests: XCTestCase {
         let tiny = CGRect(x: 0, y: 0, width: 800, height: 500)
         let content = SettingsWindowGeometry.contentSize(fitting: tiny)
         let minimum = SettingsWindowGeometry.minimumSize(fitting: tiny)
-        // 屏宽 800 放不下 800+40：窗口被压到 720，详情列随之只有 510，页面自己滚动。
+        // 屏宽 800 放不下 800+40：窗口被压到 720。
         XCTAssertEqual(content, CGSize(width: 720, height: 420))
         XCTAssertEqual(minimum, CGSize(width: 720, height: 420))
-        XCTAssertEqual(SettingsWindowGeometry.detailMinimumSize(fitting: tiny), CGSize(width: 510, height: 420))
         XCTAssertLessThanOrEqual(minimum.height, content.height)
-        XCTAssertLessThanOrEqual(SettingsWindowGeometry.sidebarWidth
-                                    + SettingsWindowGeometry.detailMinimumSize(fitting: tiny).width,
-                                 minimum.width)
-    }
-
-    /// A screen narrower than the sidebar plus the page floor: the window is what is left, so
-    /// the detail has to give way with it instead of demanding more than the screen holds.
-    func testAScreenNarrowerThanSidebarPlusFloorStillFits() {
-        for width in [620, 700, 760] as [CGFloat] {
-            let narrow = CGRect(x: 0, y: 0, width: width, height: 600)
-            let minimum = SettingsWindowGeometry.minimumSize(fitting: narrow)
-            let detail = SettingsWindowGeometry.detailMinimumSize(fitting: narrow)
-            XCTAssertLessThanOrEqual(minimum.width, width - 2 * SettingsWindowGeometry.screenInset)
-            XCTAssertEqual(SettingsWindowGeometry.sidebarWidth + detail.width, minimum.width,
-                           "侧栏 + 详情下限必须正好落在窗口最小宽度里（屏宽 \(width)）")
-            XCTAssertGreaterThan(detail.width, 0)
-        }
     }
 
     /// The window is centred when it fits, and pulled inside when the system centred it
@@ -525,7 +503,7 @@ final class EntranceDurationConfigurationTests: XCTestCase {
         XCTAssertEqual(reloaded.slots.map(\.id), saved.slots.map(\.id))
         XCTAssertEqual(reloaded.slots[6].displayName, "G", "隐藏尾部的槽位不能被丢")
 
-        let moved = SlotReordering.moveSlot(in: reloaded, from: 0, to: 1)
+        let moved = RingPreviewSlotSwap.swap(in: reloaded, source: 0, destination: 1)
         XCTAssertEqual(moved.entranceDurationMilliseconds, 275)
         XCTAssertEqual(moved.slots[1].displayName, "A")
         XCTAssertEqual(moved.slots[6].displayName, "G")

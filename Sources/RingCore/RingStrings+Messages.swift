@@ -22,11 +22,7 @@ public enum RingMessageStringKey: String, RingLocalizableKey {
     case configEmptyCustomSymbol
     case configInvalidCustomImageFileName
 
-    // ControlledProcess
-    case processLaunchFailed
-    case processTimedOut
-    case processCancelled
-    case processUnresponsive
+    // LoginItemController / shared suffix
     case suffixWithDetail
 
     // FolderItemEditor
@@ -240,14 +236,6 @@ public enum RingMessageStringKey: String, RingLocalizableKey {
         case .configInvalidCustomImageFileName:
             return LocalizedPair(zh: "自定义图标文件名无效", en: "Invalid custom icon file name")
 
-        case .processLaunchFailed:
-            return LocalizedPair(zh: "无法启动子进程：{0}", en: "Failed to start process: {0}")
-        case .processTimedOut:
-            return LocalizedPair(zh: "子进程超时，已终止{0}", en: "Process timed out and was terminated{0}")
-        case .processCancelled:
-            return LocalizedPair(zh: "子进程已取消{0}", en: "Process was cancelled{0}")
-        case .processUnresponsive:
-            return LocalizedPair(zh: "子进程没有响应终止信号{0}", en: "Process did not respond to termination signal{0}")
         case .suffixWithDetail:
             return LocalizedPair(zh: "：{0}", en: ": {0}")
 

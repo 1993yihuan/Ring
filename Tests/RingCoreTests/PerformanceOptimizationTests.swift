@@ -190,10 +190,12 @@ final class PerformanceOptimizationTests: XCTestCase {
         let session = RingSession(config: config)
         XCTAssertEqual(session.filledSlots, [true, false, true, false])
 
-        session.setAction(.app(app), at: 1)
+        config.slots[1].action = .app(app)
+        session.update(config: config)
         XCTAssertEqual(session.filledSlots, [true, true, true, false])
 
-        session.setAction(nil, at: 0)
+        config.slots[0].action = nil
+        session.update(config: config)
         XCTAssertEqual(session.filledSlots, [false, true, true, false])
 
         var nextConfig = LauncherConfiguration.empty(visibleSlotCount: 3)

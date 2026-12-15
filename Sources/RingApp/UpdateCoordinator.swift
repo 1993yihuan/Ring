@@ -237,7 +237,7 @@ final class UpdateCoordinator: ObservableObject {
             let currentVersion = self.updateModel.currentVersion
             switch result {
             case .success(let (outcome, etag)):
-                self.state = UpdateReminderPolicy.recordingManualSuccess(
+                self.state = UpdateReminderPolicy.recordingBackgroundSuccess(
                     state: self.state,
                     outcome: outcome,
                     etag: etag,

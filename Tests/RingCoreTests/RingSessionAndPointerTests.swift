@@ -18,7 +18,7 @@ final class RingSessionTests: XCTestCase {
         }
         XCTAssertEqual(request.action.displayName, "A")
         XCTAssertEqual(session.click(slot: 1), .busy)
-        session.launchFinished()
+        XCTAssertTrue(session.launchFinished(generation: session.launchGeneration))
         XCTAssertFalse(session.isVisible)
         XCTAssertEqual(session.launchCount, 1)
     }
@@ -56,7 +56,7 @@ final class RingSessionTests: XCTestCase {
         let session = RingSession(config: filledConfiguration())
         _ = session.trigger()
         _ = session.click(slot: 0)
-        session.launchFinished(error: "启动失败：缺失")
+        XCTAssertTrue(session.launchFinished(generation: session.launchGeneration, error: "启动失败：缺失"))
         XCTAssertEqual(session.lastError, "启动失败：缺失")
         XCTAssertFalse(session.isVisible)
     }
@@ -83,13 +83,13 @@ final class RingSessionTests: XCTestCase {
         XCTAssertTrue(session.isVisible)
         XCTAssertEqual(session.triggerCount, 2)
 
-        // Late completion (success, error, or untokenized) for A cannot hide the new visible ring.
+        // Late completion (success or error) for A cannot hide the new visible ring.
         XCTAssertFalse(session.launchFinished(generation: genA, error: nil))
         XCTAssertTrue(session.isVisible)
         XCTAssertFalse(session.launchFinished(generation: genA, error: "A 启动超时"))
         XCTAssertTrue(session.isVisible)
         XCTAssertNil(session.lastError)
-        session.launchFinished()
+        XCTAssertFalse(session.launchFinished(generation: session.launchGeneration, error: nil))
         XCTAssertTrue(session.isVisible)
 
         // User selects B; B launches normally while A is ignored even if it fails afterwards.
@@ -163,7 +163,7 @@ final class RingSessionTests: XCTestCase {
     }
 
     func testMovingAppKeepsEmptySlotBehind() {
-        let moved = SlotReordering.moveSlot(in: filledConfiguration(), from: 0, to: 5)
+        let moved = RingPreviewSlotSwap.swap(in: filledConfiguration(), source: 0, destination: 5)
         XCTAssertEqual(moved.slots[5].displayName, "A")
         XCTAssertNil(moved.slots[0].action)
         XCTAssertEqual(moved.slots[1].displayName, "B")
@@ -172,7 +172,7 @@ final class RingSessionTests: XCTestCase {
 
     func testMovingOutOfRangeIsNoOp() {
         let original = filledConfiguration()
-        XCTAssertEqual(SlotReordering.moveSlot(in: original, from: 0, to: 99).slots, original.slots)
+        XCTAssertEqual(RingPreviewSlotSwap.swap(in: original, source: 0, destination: 99).slots, original.slots)
     }
 }
 
@@ -286,7 +286,6 @@ final class RingPointerTests: XCTestCase {
         let decision = RingPointer.decide(gap, activeScreenFrame: screen, geometry: ring, filled: allFilled)
         XCTAssertEqual(decision.slot, 1)
         XCTAssertEqual(decision.action, .launch(1))
-        XCTAssertTrue(decision.launches)
     }
 
     /// Crossing the drawn circle edge keeps the exact same slot and launch action seamlessly.
@@ -308,7 +307,6 @@ final class RingPointerTests: XCTestCase {
         let cornerInsideSquare = CGPoint(x: ring.panelFrame.minX + plate.minX + 1,
                                          y: ring.panelFrame.minY + plate.minY + 1)
         XCTAssertTrue(plate.contains(CGPoint(x: plate.minX + 1, y: plate.minY + 1)), "取点必须在包围方内")
-        XCTAssertFalse(RingPointer.isInsideDrawnRing(cornerInsideSquare, geometry: ring), "包围方角点在圆外")
         let decision = RingPointer.decide(cornerInsideSquare, activeScreenFrame: screen, geometry: ring, filled: allFilled)
         guard case .launch = decision.action else { return XCTFail("方内圆外应角度启动，实际 \(decision.action)") }
         XCTAssertEqual(decision.slot, RingPointer.slot(at: cornerInsideSquare,
@@ -316,28 +314,11 @@ final class RingPointerTests: XCTestCase {
                                                        slotCount: 8))
     }
 
-    /// The radial boundary includes the drawn edge and excludes a point just outside it.
-    func testCircleBoundaryIsInclusiveAtTheEdge() {
-        let ring = geometry()
-        let radius = ring.plateRect.width / 2
-        let centre = RingPointer.ringCenter(of: ring)
-        // The rule is radial distance ≤ radius. A point *exactly* on the edge is a
-        // measure-zero set whose side is decided by the panel→local coordinate rounding,
-        // so the test pins the two sides at ±1e-6 instead of pretending to decide equality.
-        let justInside = CGPoint(x: centre.x + radius - 1e-6, y: centre.y)
-        let justOutside = CGPoint(x: centre.x + radius + 1e-6, y: centre.y)
-        XCTAssertTrue(RingPointer.isInsideDrawnRing(justInside, geometry: ring))
-        XCTAssertFalse(RingPointer.isInsideDrawnRing(justOutside, geometry: ring))
-        XCTAssertTrue(RingPointer.isInsideDrawnRing(CGPoint(x: centre.x, y: centre.y - radius + 1e-6), geometry: ring))
-        XCTAssertFalse(RingPointer.isInsideDrawnRing(CGPoint(x: centre.x, y: centre.y - radius - 1e-6), geometry: ring))
-    }
-
     /// The transparent corners of the square panel are outside the ring: they launch by
     /// angle, which is why the boundary is the circle and not the panel rectangle.
     func testPanelCornerOutsideTheCircleLaunchesByAngle() {
         let ring = geometry()
         let corner = CGPoint(x: ring.panelFrame.minX + 2, y: ring.panelFrame.minY + 2)
-        XCTAssertFalse(RingPointer.isInsideDrawnRing(corner, geometry: ring))
         let decision = RingPointer.decide(corner, activeScreenFrame: screen, geometry: ring, filled: allFilled)
         XCTAssertEqual(decision.slot, RingPointer.slot(at: corner, center: RingPointer.ringCenter(of: ring), slotCount: 8))
         guard case .launch = decision.action else { return XCTFail("透明角落应启动，实际 \(decision.action)") }

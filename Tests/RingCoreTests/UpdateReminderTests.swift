@@ -59,7 +59,7 @@ final class UpdateReminderTests: XCTestCase {
 
         // Manual or background success after failure clears failure backoff and resets 24h timer.
         let recoveredAt = failedAt.addingTimeInterval(120)
-        let recovered = UpdateReminderPolicy.recordingManualSuccess(
+        let recovered = UpdateReminderPolicy.recordingBackgroundSuccess(
             state: failed,
             outcome: .upToDate(current: SemanticVersion(major: 0, minor: 3, patch: 12)),
             etag: "\"etag-2\"",
@@ -295,7 +295,7 @@ final class UpdateReminderTests: XCTestCase {
         下载与安装：请查看说明。
         """
         XCTAssertEqual(
-            UpdateReminderPolicy.extractChineseReleaseSummary(from: bilingual),
+            UpdateReminderPolicy.extractReleaseSummary(from: bilingual, language: .zhHans),
             "- 修复设置同步问题。\n- 加强并发与构建校验。"
         )
 
@@ -308,11 +308,11 @@ final class UpdateReminderTests: XCTestCase {
         Footer line
         """
         XCTAssertEqual(
-            UpdateReminderPolicy.extractChineseReleaseSummary(from: englishOnly, maxFallbackLines: 2),
+            UpdateReminderPolicy.extractReleaseSummary(from: englishOnly, language: .zhHans, maxFallbackLines: 2),
             "- First improvement\n- Second improvement"
         )
 
-        XCTAssertEqual(UpdateReminderPolicy.extractChineseReleaseSummary(from: "   \n\t\n "), "")
+        XCTAssertEqual(UpdateReminderPolicy.extractReleaseSummary(from: "   \n\t\n ", language: .zhHans), "")
     }
 
     func testBadgedStatusItemIconRendersRedDotWhileUnbadgedRemainsTemplate() throws {

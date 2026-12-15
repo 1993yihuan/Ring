@@ -114,9 +114,7 @@ public enum StatusItemIcon {
 /// Application-level activation and window lifecycle policy shared between `AppCoordinator`
 /// and automated unit tests.
 public enum AppLifecyclePolicy {
-    public static let activationPolicy: NSApplication.ActivationPolicy = .regular
     public static let terminatesAfterLastWindowClosed: Bool = false
-    public static let opensSettingsOnLaunch: Bool = false
 
     public static func activationPolicy(showDockIcon: Bool) -> NSApplication.ActivationPolicy {
         showDockIcon ? .regular : .accessory

@@ -15,14 +15,6 @@ public struct AppleShortcutCandidate: Sendable, Equatable, Identifiable {
         self.name = trimmedName
         self.identifier = (trimmedID?.isEmpty == false) ? trimmedID : nil
     }
-
-    public func toShortcutReference(customDisplayName: String? = nil,
-                                    customIcon: CustomSlotIcon? = nil) -> ShortcutReference {
-        ShortcutReference(shortcutName: name,
-                          shortcutIdentifier: identifier,
-                          displayName: customDisplayName,
-                          customIcon: customIcon)
-    }
 }
 
 /// Pure parser for `/usr/bin/shortcuts list --show-identifiers` stdout lines.

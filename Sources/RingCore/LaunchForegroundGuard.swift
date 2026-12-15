@@ -157,10 +157,6 @@ public struct LaunchForegroundGuard: Sendable, Equatable {
         activeGuard != nil
     }
 
-    public var currentGuardedTarget: LaunchTargetIdentity? {
-        activeGuard?.currentTarget
-    }
-
     /// Re-summoning Ring immediately disarms any active foreground guard so user intent stays in control.
     public mutating func ringDidOpen() {
         activeGuard = nil

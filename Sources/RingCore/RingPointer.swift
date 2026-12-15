@@ -24,11 +24,6 @@ public struct RingPointerDecision: Sendable, Equatable {
         self.slot = slot
         self.action = action
     }
-
-    public var launches: Bool {
-        if case .launch = action { return true }
-        return false
-    }
 }
 
 /// Which input surface may drive the ring's highlight.
@@ -121,27 +116,6 @@ public enum RingPointer {
         let slot = RingPointer.slot(at: point, center: ringCenter(of: geometry), slotCount: filled.count)
         guard filled.indices.contains(slot) else { return RingPointerDecision(slot: nil, action: .cancel) }
         return RingPointerDecision(slot: slot, action: filled[slot] ? .launch(slot) : .cancel)
-    }
-
-    /// Click selection while the hold gesture is open: delegates strictly to `holdSelection`
-    /// so left-clicking matches hover highlighting and key-release selection ("what you see
-    /// is what you get") across the entire 360° ring, outer sectors, center dead zone, and empty slots.
-    public static func holdClickSelection(_ point: CGPoint,
-                                          geometry: RingGeometry,
-                                          filled: [Bool]) -> RingPointerDecision {
-        holdSelection(point, geometry: geometry, filled: filled)
-    }
-
-    /// The single boundary definition for "is this point part of the ring we drew".
-    /// The plate is drawn as a circle (an oval inside `plateRect`), so the test is radial:
-    /// `plateRect` is only its bounding square, and that square's corners are outside the
-    /// ring.
-    public static func isInsideDrawnRing(_ point: CGPoint, geometry: RingGeometry) -> Bool {
-        let local = geometry.pointInPanel(point)
-        let plate = geometry.plateRect
-        let dx = local.x - plate.midX
-        let dy = local.y - plate.midY
-        return (dx * dx + dy * dy).squareRoot() <= plate.width / 2
     }
 
     /// Screen-scoped selection for `.angularClick`: off-screen points belong to `.otherScreen`,

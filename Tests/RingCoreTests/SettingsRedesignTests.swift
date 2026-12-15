@@ -22,15 +22,12 @@ final class SettingsRedesignTests: XCTestCase {
 
     func testWindowGeometryMatchesApprovedPrototypeSpecification() {
         // Prototype standard: 880x600 preferred, sidebar width 210pt, default detail width 670pt
-        // Minimum standard: 800x560 minimum content size, detail minimum width 590pt (800 - 210 = 590)
+        // Minimum standard: 800x560 minimum content size
         XCTAssertEqual(SettingsWindowGeometry.sidebarWidth, 210)
         XCTAssertEqual(SettingsWindowGeometry.preferredContentSize.width, 880)
         XCTAssertEqual(SettingsWindowGeometry.preferredContentSize.height, 600)
-        XCTAssertEqual(SettingsWindowGeometry.detailMinimumWidth, 590)
         XCTAssertEqual(SettingsWindowGeometry.minimumContentSize.width, 800)
         XCTAssertEqual(SettingsWindowGeometry.minimumContentSize.height, 560)
-        XCTAssertEqual(SettingsWindowGeometry.minimumContentSize.width - SettingsWindowGeometry.sidebarWidth,
-                       SettingsWindowGeometry.detailMinimumWidth)
 
         // Roomy laptop screen (1792x1090)
         let laptop = CGRect(x: 0, y: 0, width: 1792, height: 1090)
@@ -38,8 +35,6 @@ final class SettingsRedesignTests: XCTestCase {
         XCTAssertEqual(contentSize, CGSize(width: 880, height: 600))
         let minSize = SettingsWindowGeometry.minimumSize(fitting: laptop)
         XCTAssertEqual(minSize, CGSize(width: 800, height: 560))
-        let detailMin = SettingsWindowGeometry.detailMinimumSize(fitting: laptop)
-        XCTAssertEqual(detailMin, CGSize(width: 590, height: 560))
 
         // Center origin calculation
         let windowFrame = CGRect(origin: .zero, size: contentSize)
@@ -55,9 +50,6 @@ final class SettingsRedesignTests: XCTestCase {
         XCTAssertEqual(content, CGSize(width: 720, height: 420))
         let minSize = SettingsWindowGeometry.minimumSize(fitting: small)
         XCTAssertEqual(minSize, CGSize(width: 720, height: 420))
-        let detailMin = SettingsWindowGeometry.detailMinimumSize(fitting: small)
-        XCTAssertEqual(detailMin, CGSize(width: 510, height: 420))
-        XCTAssertEqual(SettingsWindowGeometry.sidebarWidth + detailMin.width, minSize.width)
     }
 
     // MARK: - 2. Slot Tail Preservation and Dynamic Count (3..8)

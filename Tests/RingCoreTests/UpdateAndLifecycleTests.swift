@@ -179,55 +179,6 @@ final class UpdatePolicyTests: XCTestCase {
     }
 }
 
-final class ControlledProcessTests: XCTestCase {
-    func testAQuickCommandReturnsItsOutput() {
-        switch ControlledProcess.run(executable: "/bin/echo", arguments: ["hello"], timeout: 5) {
-        case .success(let outcome):
-            XCTAssertEqual(outcome.status, 0)
-            XCTAssertEqual(outcome.output, "hello")
-        case .failure(let error):
-            XCTFail("echo should succeed: \(error)")
-        }
-    }
-
-    func testATimeoutTerminatesTheChildAndLeavesNoOrphan() {
-        let started = Date()
-        switch ControlledProcess.run(executable: "/bin/sleep", arguments: ["7.3"], timeout: 0.3) {
-        case .success:
-            XCTFail("sleep 7.3 must not succeed under a 0.3s deadline")
-        case .failure(let error):
-            guard case .timedOut = error else {
-                return XCTFail("expected a timeout, got \(error)")
-            }
-        }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
-        let leftover = Process()
-        leftover.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        leftover.arguments = ["-f", "sleep 7.3"]
-        let pipe = Pipe()
-        leftover.standardOutput = pipe
-        try? leftover.run()
-        leftover.waitUntilExit()
-        let matches = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        XCTAssertEqual(matches.trimmingCharacters(in: .whitespacesAndNewlines), "")
-    }
-
-    func testCancellationStopsTheChild() {
-        let started = Date()
-        switch ControlledProcess.run(executable: "/bin/sleep", arguments: ["7.4"], timeout: 30,
-                                     cancellation: { true }) {
-        case .success:
-            XCTFail("a cancelled run must not succeed")
-        case .failure(let error):
-            guard case .cancelled = error else {
-                return XCTFail("expected cancellation, got \(error)")
-            }
-        }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
-    }
-}
-
-
 final class BundleOnDiskTests: XCTestCase {
     private var scratch: URL!
 

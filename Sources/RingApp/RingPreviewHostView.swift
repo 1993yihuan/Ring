@@ -85,15 +85,6 @@ final class RingPreviewHostView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var canBecomeKeyView: Bool { true }
 
-    func setFocusedSlotIndex(_ index: Int?) {
-        if let index, slots.indices.contains(index) {
-            focusedSlotIndex = index
-        } else {
-            focusedSlotIndex = nil
-        }
-        updateFocusAndHub()
-    }
-
     private func setupLayers() {
         wantsLayer = true
         layer?.masksToBounds = false
@@ -544,14 +535,6 @@ final class RingPreviewHostView: NSView {
         let angleDeg = (360.0 / Double(count)) * Double(index) - 90.0
         let rad = angleDeg * .pi / 180.0
         return NSPoint(x: cx + radius * CGFloat(cos(rad)), y: cy + radius * CGFloat(sin(rad)))
-    }
-
-    var centerHubInnerShadowLayerForTesting: CAShapeLayer {
-        centerHubInnerShadowLayer
-    }
-
-    var slotLayerMasksToBoundsForTesting: Bool {
-        slotsContainerLayer.sublayers?.first?.masksToBounds ?? false
     }
 
     func slotHitRect(for index: Int) -> CGRect {

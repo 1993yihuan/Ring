@@ -1,4 +1,3 @@
-import AppKit
 import Carbon.HIToolbox
 import Foundation
 import RingCore
@@ -41,9 +40,6 @@ final class HotKeyMonitor: HotKeyRegistrar {
     private var candidateID: UInt32 = 0
     private var candidateCombination: HotKeyCombination?
     private var nextID: UInt32 = 1
-
-    var isRegistered: Bool { activeRef != nil }
-    var combination: HotKeyCombination? { activeCombination }
 
     func prepareHotKey(_ combination: HotKeyCombination) throws {
         // Carbon refuses a combination twice (-9878, measured across ids, signatures and

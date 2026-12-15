@@ -157,61 +157,6 @@ final class QuickAppPickerTests: XCTestCase {
         XCTAssertEqual(updated, config)
     }
 
-    func testFiveVisibleSlotsAndFifthSlotIsEmptyTargetingSameSlotIDFromBothEntries() {
-        let app1 = AppReference(bundleIdentifier: "b1", displayName: "App1", path: "/Applications/App1.app")
-        let app2 = AppReference(bundleIdentifier: "b2", displayName: "App2", path: "/Applications/App2.app")
-        let app3 = AppReference(bundleIdentifier: "b3", displayName: "App3", path: "/Applications/App3.app")
-        let app4 = AppReference(bundleIdentifier: "b4", displayName: "App4", path: "/Applications/App4.app")
-
-        let slot1 = Slot(id: UUID(), action: .app(app1))
-        let slot2 = Slot(id: UUID(), action: .app(app2))
-        let slot3 = Slot(id: UUID(), action: .app(app3))
-        let slot4 = Slot(id: UUID(), action: .app(app4))
-        let emptySlotID = UUID()
-        let slot5 = Slot(id: emptySlotID, action: nil)
-
-        let config = LauncherConfiguration(slots: [slot1, slot2, slot3, slot4, slot5], visibleSlotCount: 5).normalized()
-        let visibleSlots = config.visibleSlots
-        XCTAssertEqual(visibleSlots.count, 5)
-        XCTAssertFalse(visibleSlots[4].isFilled)
-        XCTAssertEqual(visibleSlots[4].id, emptySlotID)
-
-        // Entry 1: Right column "Add..." clicked on row 5 (index 4)
-        let rightColumnIndex = 4
-        let rightColumnCapturedSlotID = visibleSlots[rightColumnIndex].id
-        XCTAssertEqual(rightColumnCapturedSlotID, emptySlotID)
-
-        // Entry 2: Left preview clicked on slot 5's "+" hit frame
-        let side: CGFloat = 280
-        let squareFrame = CGRect(x: 20, y: 20, width: side, height: side)
-        let geometry = RingLayout.geometry(slotCount: 5, side: side, panelOrigin: .zero)
-
-        // Test click on slots 0..3 (filled) -> hit tester returns nil
-        for index in 0..<4 {
-            let frame = geometry.iconFrames[index]
-            let clickPoint = CGPoint(x: squareFrame.minX + frame.midX, y: squareFrame.minY + frame.midY)
-            let hit = QuickAppPreviewHitTester.emptySlotIndex(at: clickPoint,
-                                                             squareFrame: squareFrame,
-                                                             geometry: geometry,
-                                                             slots: visibleSlots)
-            XCTAssertNil(hit, "非空槽 \(index + 1) 不应作为空槽响应")
-        }
-
-        // Test click on slot 4 (index 4, 5th slot) -> hit tester returns 4
-        let emptyFrame = geometry.iconFrames[4]
-        let emptyClickPoint = CGPoint(x: squareFrame.minX + emptyFrame.midX, y: squareFrame.minY + emptyFrame.midY)
-        let hitFifthSlot = QuickAppPreviewHitTester.emptySlotIndex(at: emptyClickPoint,
-                                                                 squareFrame: squareFrame,
-                                                                 geometry: geometry,
-                                                                 slots: visibleSlots)
-        XCTAssertEqual(hitFifthSlot, 4, "第 5 个空槽「＋」应精准命中")
-        let leftPreviewCapturedSlotID = visibleSlots[hitFifthSlot!].id
-        XCTAssertEqual(leftPreviewCapturedSlotID, emptySlotID)
-
-        // Both entries target the exact same slot ID and index
-        XCTAssertEqual(rightColumnCapturedSlotID, leftPreviewCapturedSlotID)
-    }
-
     func testReplacePreservesSlotPosition() {
         let app1 = AppReference(bundleIdentifier: "b1", displayName: "Keep1", path: "/Applications/Keep1.app")
         let app2 = AppReference(bundleIdentifier: "b2", displayName: "OldApp", path: "/Applications/OldApp.app")
@@ -232,42 +177,6 @@ final class QuickAppPickerTests: XCTestCase {
         XCTAssertEqual(updated.slots[1].displayName, "NewApp")
         XCTAssertEqual(updated.slots[1].id, replaceSlotID)
         XCTAssertEqual(updated.slots[2].displayName, "Keep3")
-    }
-
-    func testKeyboardNavigationUpDownAndReturn() {
-        var state = QuickAppSelectionState(selectedIndex: 0)
-        let candidates = [
-            QuickAppCandidate(name: "AppA", path: "/a.app"),
-            QuickAppCandidate(name: "AppB", path: "/b.app"),
-            QuickAppCandidate(name: "AppC", path: "/c.app")
-        ]
-
-        XCTAssertEqual(state.currentCandidate(in: candidates)?.name, "AppA")
-
-        // Down arrow
-        state.moveDown(count: candidates.count)
-        XCTAssertEqual(state.selectedIndex, 1)
-        XCTAssertEqual(state.currentCandidate(in: candidates)?.name, "AppB")
-
-        state.moveDown(count: candidates.count)
-        XCTAssertEqual(state.selectedIndex, 2)
-        XCTAssertEqual(state.currentCandidate(in: candidates)?.name, "AppC")
-
-        // Clamping at lower bound
-        state.moveDown(count: candidates.count)
-        XCTAssertEqual(state.selectedIndex, 2)
-
-        // Up arrow
-        state.moveUp(count: candidates.count)
-        XCTAssertEqual(state.selectedIndex, 1)
-        XCTAssertEqual(state.currentCandidate(in: candidates)?.name, "AppB")
-
-        state.moveUp(count: candidates.count)
-        XCTAssertEqual(state.selectedIndex, 0)
-
-        // Clamping at upper bound
-        state.moveUp(count: candidates.count)
-        XCTAssertEqual(state.selectedIndex, 0)
     }
 
     func testSaveAndReloadRoundTrip() throws {

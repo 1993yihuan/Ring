@@ -346,7 +346,7 @@ struct AppleShortcutAndSystemActionTests {
         #expect(mock.executedSystemActions == nonLockKinds)
 
         let shortcutRef = ShortcutReference(shortcutName: "测试指令", shortcutIdentifier: "UUID-1", displayName: "测试")
-        dispatcher.open(leafAction: .shortcut(shortcutRef)) { results.append($0) }
+        dispatcher.open(.shortcut(shortcutRef)) { results.append($0) }
         #expect(mock.launchedShortcuts == [shortcutRef])
         #expect(results == Array(repeating: nil, count: 7))
 

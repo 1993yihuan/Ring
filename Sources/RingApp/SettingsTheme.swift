@@ -123,7 +123,6 @@ enum HTMLSpecs {
         dark: RGBA(1, 1, 1, 0.09)
     )
     static let cardCorner: CGFloat = 12
-    static let cardHeight: CGFloat = 60
     static let cardShadowColor = dynamicColor(
         name: "RingCardShadow",
         light: RGBA(0, 0, 0, 0.03),
@@ -233,11 +232,6 @@ enum HTMLSpecs {
     static let sectorInnerRadius: CGFloat = 76
     static let sectorOuterRadius: CGFloat = 160
     static let slotRadiusPercent: CGFloat = 0.362 // 324 * 0.362 = 117.288pt
-    static let sectorLineColor = dynamicColor(
-        name: "RingSectorLine",
-        light: RGBA(0, 0, 0, 0.06),
-        dark: RGBA(1, 1, 1, 0.08)
-    )
 
     // 底栏 (footer) - 精准对齐 HTML computed #F9F9FA
     static let footerHeight: CGFloat = 54

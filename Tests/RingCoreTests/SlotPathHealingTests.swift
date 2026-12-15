@@ -134,7 +134,7 @@ struct SlotPathHealingTests {
         config.slots[0].action = .file(refA)
         config.slots[1].action = .file(refB)
 
-        let updated = SlotPathHealer.applying(.file(original: refA, updated: healedA), in: config)
+        let updated = SlotPathHealer.applying([.file(original: refA, updated: healedA)], in: config)
         if case .file(let first)? = updated.slots[0].action,
            case .file(let second)? = updated.slots[1].action {
             #expect(first.path == "/tmp/a-moved.txt")

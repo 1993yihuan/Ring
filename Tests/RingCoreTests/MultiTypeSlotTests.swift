@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import XCTest
 @testable import RingCore
@@ -271,7 +270,7 @@ final class MultiTypeSlotTests: XCTestCase {
         // Move file (2) -> empty slot? First clear slot 0 via SlotActionWriter
         let cleared = SlotActionWriter.apply(action: nil, toSlotID: swapped.slots[0].id, in: swapped)
         XCTAssertFalse(cleared.slots[0].isFilled)
-        let moved = SlotReordering.moveSlot(in: cleared, from: 2, to: 0)
+        let moved = RingPreviewSlotSwap.swap(in: cleared, source: 2, destination: 0)
         XCTAssertEqual(moved.slots[0].action, fileAction)
         XCTAssertFalse(moved.slots[2].isFilled)
         XCTAssertEqual(moved.slots[6].action, hiddenWebAction)
@@ -288,22 +287,22 @@ final class MultiTypeSlotTests: XCTestCase {
         // Haptic feedback triggers across mixed configured slots (file=0, lock=1, empty=2, web=3)
         var haptic = RingHapticFeedbackState()
         let visible4 = moved.visibleSlots
-        XCTAssertTrue(haptic.handlePointerUpdate(decision: RingPointerDecision(slot: 0, action: .launch(0)),
-                                                 slots: visible4,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
-        XCTAssertTrue(haptic.handlePointerUpdate(decision: RingPointerDecision(slot: 1, action: .launch(1)),
-                                                 slots: visible4,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
-        XCTAssertFalse(haptic.handlePointerUpdate(decision: RingPointerDecision(slot: 2, action: .cancel),
-                                                  slots: visible4,
-                                                  isRingVisible: true,
-                                                  isEnabled: true))
-        XCTAssertTrue(haptic.handlePointerUpdate(decision: RingPointerDecision(slot: 3, action: .launch(3)),
-                                                 slots: visible4,
-                                                 isRingVisible: true,
-                                                 isEnabled: true))
+        XCTAssertTrue(haptic.handleSubArcPointerUpdate(target: .mainSlot(0),
+                                                       slots: visible4,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
+        XCTAssertTrue(haptic.handleSubArcPointerUpdate(target: .mainSlot(1),
+                                                       slots: visible4,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
+        XCTAssertFalse(haptic.handleSubArcPointerUpdate(target: .mainSlot(2),
+                                                        slots: visible4,
+                                                        isRingVisible: true,
+                                                        isEnabled: true))
+        XCTAssertTrue(haptic.handleSubArcPointerUpdate(target: .mainSlot(3),
+                                                       slots: visible4,
+                                                       isRingVisible: true,
+                                                       isEnabled: true))
     }
 
     // MARK: - 5. Launcher Dispatch & Lock Screen Strategy Fallback (Mocked, Never Locks Real Host)

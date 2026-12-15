@@ -130,37 +130,4 @@ public final class RingSession {
         lastError = message
         return true
     }
-
-    public func launchFinished(error message: String? = nil) {
-        guard case .launching = phase else { return }
-        phase = .hidden
-        lastError = message
-    }
-
-    public func setAction(_ action: SlotAction?, at index: Int) {
-        guard index >= 0, index < config.visibleSlotCount, config.slots.indices.contains(index) else { return }
-        config.slots[index].action = action
-        filledSlots[index] = (action != nil)
-    }
-}
-
-public enum SlotReordering {
-    /// Swaps two *visible* slot actions, keeping slot ids put. Hidden slots are never
-    /// involved and every configuration preference is carried through.
-    public static func moveSlot(in config: LauncherConfiguration, from source: Int, to destination: Int) -> LauncherConfiguration {
-        let normalized = config.normalized()
-        var slots = normalized.slots
-        guard source >= 0, destination >= 0,
-              source < normalized.visibleSlotCount, destination < normalized.visibleSlotCount,
-              slots.indices.contains(source), slots.indices.contains(destination),
-              source != destination else {
-            return normalized
-        }
-        let moved = slots[source].action
-        slots[source].action = slots[destination].action
-        slots[destination].action = moved
-        var copy = normalized
-        copy.slots = slots
-        return copy
-    }
 }

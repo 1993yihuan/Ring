@@ -317,7 +317,7 @@ final class HoldToLaunchTests: XCTestCase {
         }
     }
 
-    func testHoldClickSelectionMatchesHoldSelectionWYSIWYGAcrossAllZones() {
+    func testHoldSelectionWYSIWYGAcrossAllZones() {
         let filled = [true, false, true, false, true, false, true, false]
         for count in LauncherConfiguration.visibleSlotRange {
             let ring = try! XCTUnwrap(RingLayout.geometry(slotCount: count,
@@ -329,8 +329,7 @@ final class HoldToLaunchTests: XCTestCase {
 
             for (index, frame) in ring.iconFrames.enumerated() {
                 let iconCentre = world(CGPoint(x: frame.midX, y: frame.midY), in: ring)
-                let clickCentre = RingPointer.holdClickSelection(iconCentre, geometry: ring, filled: activeFilled)
-                XCTAssertEqual(clickCentre, RingPointer.holdSelection(iconCentre, geometry: ring, filled: activeFilled))
+                let clickCentre = RingPointer.holdSelection(iconCentre, geometry: ring, filled: activeFilled)
                 if activeFilled[index] {
                     XCTAssertEqual(clickCentre, RingPointerDecision(slot: index, action: .launch(index)))
                 } else {
@@ -339,24 +338,28 @@ final class HoldToLaunchTests: XCTestCase {
 
                 let radius = frame.width / 2
                 let justInside = world(CGPoint(x: frame.midX + radius - 1e-3, y: frame.midY), in: ring)
-                XCTAssertEqual(RingPointer.holdClickSelection(justInside, geometry: ring, filled: activeFilled),
-                               RingPointer.holdSelection(justInside, geometry: ring, filled: activeFilled))
+                let expectedDecision = RingPointerDecision(slot: index, action: activeFilled[index] ? .launch(index) : .cancel)
+                XCTAssertEqual(RingPointer.holdSelection(justInside, geometry: ring, filled: activeFilled), expectedDecision)
 
                 let corner = world(CGPoint(x: frame.maxX, y: frame.maxY), in: ring)
-                XCTAssertEqual(RingPointer.holdClickSelection(corner, geometry: ring, filled: activeFilled),
-                               RingPointer.holdSelection(corner, geometry: ring, filled: activeFilled))
+                if RingPointer.isInsideCenterDeadZone(corner, geometry: ring) {
+                    XCTAssertEqual(RingPointer.holdSelection(corner, geometry: ring, filled: activeFilled),
+                                   RingPointerDecision(slot: nil, action: .cancel))
+                } else {
+                    let cornerSlot = RingPointer.slot(at: corner, center: centre, slotCount: count)
+                    XCTAssertEqual(RingPointer.holdSelection(corner, geometry: ring, filled: activeFilled),
+                                   RingPointerDecision(slot: cornerSlot, action: activeFilled[cornerSlot] ? .launch(cornerSlot) : .cancel))
+                }
             }
 
             // Ring centre dead zone cancels; in-ring gap selects sector 1 (empty) and cancels.
-            XCTAssertEqual(RingPointer.holdClickSelection(centre, geometry: ring, filled: activeFilled),
+            XCTAssertEqual(RingPointer.holdSelection(centre, geometry: ring, filled: activeFilled),
                            RingPointerDecision(slot: nil, action: .cancel))
             let gap = inRingBlank(ring)
             let expectedGapSlot = RingPointer.slot(at: gap, center: centre, slotCount: count)
-            XCTAssertEqual(RingPointer.holdClickSelection(gap, geometry: ring, filled: activeFilled),
+            XCTAssertEqual(RingPointer.holdSelection(gap, geometry: ring, filled: activeFilled),
                            RingPointerDecision(slot: expectedGapSlot,
                                                action: activeFilled[expectedGapSlot] ? .launch(expectedGapSlot) : .cancel))
-            XCTAssertEqual(RingPointer.holdClickSelection(gap, geometry: ring, filled: activeFilled),
-                           RingPointer.holdSelection(gap, geometry: ring, filled: activeFilled))
 
             // Outside drawn ring: matches slot sector (launches configured slot 0, cancels empty slot 1).
             let outerRadius = ring.plateRect.width / 2 + 80
@@ -364,9 +367,7 @@ final class HoldToLaunchTests: XCTestCase {
                 let angle = (Double.pi / 2) - (2 * Double.pi / Double(count)) * Double(sector)
                 let outerPoint = CGPoint(x: centre.x + cos(angle) * outerRadius,
                                          y: centre.y + sin(angle) * outerRadius)
-                XCTAssertFalse(RingPointer.isInsideDrawnRing(outerPoint, geometry: ring))
-                let clickDecision = RingPointer.holdClickSelection(outerPoint, geometry: ring, filled: activeFilled)
-                XCTAssertEqual(clickDecision, RingPointer.holdSelection(outerPoint, geometry: ring, filled: activeFilled))
+                let clickDecision = RingPointer.holdSelection(outerPoint, geometry: ring, filled: activeFilled)
                 XCTAssertEqual(clickDecision,
                                RingPointerDecision(slot: sector, action: activeFilled[sector] ? .launch(sector) : .cancel))
             }
@@ -407,7 +408,6 @@ final class HoldToLaunchTests: XCTestCase {
                     let holdDecision = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
                     XCTAssertNotNil(holdDecision.slot, "N=\(count) r=\(radius) deg=\(deg) 不应为 nil")
                     XCTAssertEqual(holdDecision, RingPointerDecision(slot: expected, action: .launch(expected)))
-                    XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), holdDecision)
                     if RingLayout.frameContains(screen, pt) {
                         XCTAssertEqual(RingPointer.decide(pt, activeScreenFrame: screen, geometry: ring, filled: filled),
                                        holdDecision)
@@ -429,7 +429,6 @@ final class HoldToLaunchTests: XCTestCase {
                         let decision = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
                         XCTAssertEqual(decision, RingPointerDecision(slot: expected, action: .launch(expected)),
                                        "N=\(count) r=\(radius) boundary=\(boundary) delta=\(delta)")
-                        XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), decision)
                     }
                 }
             }
@@ -444,7 +443,6 @@ final class HoldToLaunchTests: XCTestCase {
                 let expected = RingPointer.slot(at: pt, center: centre, slotCount: count)
                 let decision = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
                 XCTAssertEqual(decision, RingPointerDecision(slot: expected, action: .launch(expected)))
-                XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), decision)
             }
         }
     }
@@ -465,16 +463,12 @@ final class HoldToLaunchTests: XCTestCase {
 
             XCTAssertTrue(RingPointer.isInsideCenterDeadZone(inside, geometry: ring), "\(deg)° 内侧应在死区")
             XCTAssertEqual(hold(inside, ring: ring), RingPointerDecision(slot: nil, action: .cancel))
-            XCTAssertEqual(RingPointer.holdClickSelection(inside, geometry: ring, filled: allFilled),
-                           RingPointerDecision(slot: nil, action: .cancel))
             XCTAssertEqual(RingPointer.decide(inside, activeScreenFrame: screen, geometry: ring, filled: allFilled),
                            RingPointerDecision(slot: nil, action: .cancel))
 
             XCTAssertFalse(RingPointer.isInsideCenterDeadZone(outside, geometry: ring), "\(deg)° 外侧应离开死区")
             let expected = RingPointer.slot(at: outside, center: centre, slotCount: 8)
             XCTAssertEqual(hold(outside, ring: ring), RingPointerDecision(slot: expected, action: .launch(expected)))
-            XCTAssertEqual(RingPointer.holdClickSelection(outside, geometry: ring, filled: allFilled),
-                           RingPointerDecision(slot: expected, action: .launch(expected)))
             XCTAssertEqual(RingPointer.decide(outside, activeScreenFrame: screen, geometry: ring, filled: allFilled),
                            RingPointerDecision(slot: expected, action: .launch(expected)))
         }
@@ -545,8 +539,10 @@ final class HoldToLaunchTests: XCTestCase {
                                      y: startPt.y + (endPt.y - startPt.y) * t)
                     let d = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
                     XCTAssertNotNil(d.slot, "N=\(count) 轨迹出现 nil 断层：\(pt)")
-                    XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), d)
-                    if hapticState.handlePointerUpdate(decision: d, slots: slots, isRingVisible: true, isEnabled: true) {
+                    if hapticState.handleSubArcPointerUpdate(target: d.slot.map { .mainSlot($0) },
+                                                             slots: slots,
+                                                             isRingVisible: true,
+                                                             isEnabled: true) {
                         pulses += 1
                     }
                 }
@@ -560,8 +556,10 @@ final class HoldToLaunchTests: XCTestCase {
                                  y: centre.y + iconRadius * CGFloat(cos(rad)))
                 let d = RingPointer.holdSelection(pt, geometry: ring, filled: filled)
                 XCTAssertNotNil(d.slot)
-                XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), d)
-                if hapticState.handlePointerUpdate(decision: d, slots: slots, isRingVisible: true, isEnabled: true) {
+                if hapticState.handleSubArcPointerUpdate(target: d.slot.map { .mainSlot($0) },
+                                                         slots: slots,
+                                                         isRingVisible: true,
+                                                         isEnabled: true) {
                     pulses += 1
                 }
             }
@@ -605,9 +603,11 @@ final class HoldToLaunchTests: XCTestCase {
                              y: centre.y + radius * CGFloat(cos(rad)))
             let expected = RingPointerDecision(slot: 1, action: .cancel)
             XCTAssertEqual(hold(pt, ring: ring, filled: filled), expected)
-            XCTAssertEqual(RingPointer.holdClickSelection(pt, geometry: ring, filled: filled), expected)
             XCTAssertEqual(RingPointer.decide(pt, activeScreenFrame: screen, geometry: ring, filled: filled), expected)
-            XCTAssertFalse(haptic.handlePointerUpdate(decision: expected, slots: slots, isRingVisible: true, isEnabled: true))
+            XCTAssertFalse(haptic.handleSubArcPointerUpdate(target: expected.slot.map { .mainSlot($0) },
+                                                            slots: slots,
+                                                            isRingVisible: true,
+                                                            isEnabled: true))
             XCTAssertNil(haptic.highlightedConfiguredSlot)
         }
     }

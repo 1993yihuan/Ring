@@ -2,6 +2,18 @@ import XCTest
 @testable import RingCore
 
 final class TriggerControllerTests: XCTestCase {
+    @discardableResult
+    private func record(_ combination: HotKeyCombination, on controller: TriggerController) -> Bool {
+        controller.record(
+            keyCode: combination.keyCode,
+            keyLabel: combination.keyLabel,
+            command: combination.modifier == .command,
+            control: combination.modifier == .control,
+            option: combination.modifier == .option,
+            shift: combination.modifier == .shift
+        )
+    }
+
     func testFirstRunWatchesTheOptionKeys() {
         let (controller, sink, _) = makeController(directory: testScratchDirectory())
         XCTAssertEqual(controller.binding, .standard)
@@ -19,7 +31,7 @@ final class TriggerControllerTests: XCTestCase {
         let registrar = FakeRegistrar()
         let (controller, sink, _) = makeController(directory: directory, registrar: registrar)
 
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
 
         XCTAssertEqual(controller.binding, .combination(commandK))
         XCTAssertEqual(registrar.live, commandK)
@@ -49,7 +61,7 @@ final class TriggerControllerTests: XCTestCase {
         try FileManager.default.removeItem(at: store.fileURL)
         try FileManager.default.createDirectory(at: store.fileURL, withIntermediateDirectories: false)
 
-        XCTAssertFalse(controller.record(controlJ))
+        XCTAssertFalse(record(controlJ, on: controller))
 
         XCTAssertEqual(controller.binding, .combination(commandK))
         XCTAssertEqual(controller.activeBinding, .combination(commandK))
@@ -67,7 +79,7 @@ final class TriggerControllerTests: XCTestCase {
         let registrar = FakeRegistrar()
         let (controller, sink, _) = makeController(directory: blocked, registrar: registrar)
 
-        XCTAssertFalse(controller.record(commandK))
+        XCTAssertFalse(record(commandK, on: controller))
 
         XCTAssertEqual(controller.binding, .standard)
         XCTAssertEqual(controller.activeBinding, .standard)
@@ -139,7 +151,7 @@ final class TriggerControllerTests: XCTestCase {
         let before = try Data(contentsOf: store.fileURL)
 
         registrar.refusals = 1
-        controller.record(controlJ)
+        record(controlJ, on: controller)
 
         XCTAssertEqual(controller.binding, .combination(commandK))
         XCTAssertEqual(registrar.live, commandK)
@@ -152,8 +164,8 @@ final class TriggerControllerTests: XCTestCase {
         let registrar = FakeRegistrar()
         let (controller, _, _) = makeController(directory: testScratchDirectory(), registrar: registrar)
 
-        XCTAssertTrue(controller.record(commandK))
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
+        XCTAssertTrue(record(commandK, on: controller))
 
         XCTAssertEqual(registrar.registrations, [commandK])
         XCTAssertNil(controller.lastError)
@@ -216,7 +228,7 @@ final class TriggerControllerTests: XCTestCase {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
 
         controller.beginRecording()
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         controller.endRecording(awaitingRelease: true)
 
         XCTAssertEqual(controller.combinationProbe, commandK)   // proof has to come from somewhere
@@ -233,7 +245,7 @@ final class TriggerControllerTests: XCTestCase {
     func testASampleOnlyProvesTheReleaseWhenAKeyIsUp() {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         controller.beginRecording()
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         controller.endRecording(awaitingRelease: true)
 
         XCTAssertFalse(controller.hotKeySample(held: true))
@@ -249,7 +261,7 @@ final class TriggerControllerTests: XCTestCase {
     func testAnObservedReleaseAtRecordingEndDoesNotWait() {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         controller.beginRecording()
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         controller.endRecording(awaitingRelease: false)
 
         XCTAssertNil(controller.combinationProbe)
@@ -265,7 +277,7 @@ final class TriggerControllerTests: XCTestCase {
                                            registrar: FakeRegistrar(),
                                            sink: sink)
         controller.beginRecording()
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         controller.endRecording(awaitingRelease: true)
 
         XCTAssertNil(controller.combinationProbe)
@@ -277,7 +289,7 @@ final class TriggerControllerTests: XCTestCase {
         let registrar = FakeRegistrar()
         let (controller, _, _) = makeController(directory: testScratchDirectory(), registrar: registrar)
         controller.beginRecording()
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         controller.endRecording(awaitingRelease: true)
         XCTAssertEqual(controller.combinationProbe, commandK)
 
@@ -297,7 +309,7 @@ final class TriggerControllerTests: XCTestCase {
     /// finishes it exactly once, and the sampler is off again immediately afterwards.
     func testTheHoldOpensOnceFinishesOnceAndStopsSampling() {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
 
         XCTAssertTrue(controller.hotKeyPressed())
         XCTAssertEqual(controller.combinationProbe, commandK)
@@ -315,7 +327,7 @@ final class TriggerControllerTests: XCTestCase {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         var finishes = 0
         controller.onFinish = { finishes += 1 }
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
 
         XCTAssertTrue(controller.hotKeyPressed())
         controller.hotKeyReleased()
@@ -333,7 +345,7 @@ final class TriggerControllerTests: XCTestCase {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         var finishes = 0
         controller.onFinish = { finishes += 1 }
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         XCTAssertTrue(controller.hotKeyPressed())
 
         XCTAssertTrue(controller.hotKeySample(held: false))
@@ -349,7 +361,7 @@ final class TriggerControllerTests: XCTestCase {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         var finishes = 0
         controller.onFinish = { finishes += 1 }
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         XCTAssertTrue(controller.hotKeyPressed())
 
         controller.hotKeyCancelled()
@@ -370,7 +382,7 @@ final class TriggerControllerTests: XCTestCase {
         var launchState = RingLaunchState()
 
         let (controller, _, _) = makeController(directory: testScratchDirectory())
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
 
         var selectedSlot = 0
         var activeLaunchGenerations: [UInt64] = []
@@ -427,7 +439,7 @@ final class TriggerControllerTests: XCTestCase {
         let directory = testScratchDirectory()
         let registrar = FakeRegistrar()
         let (controller, sink, _) = makeController(directory: directory, registrar: registrar)
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
 
         controller.resetToDefault()
 
@@ -448,7 +460,7 @@ final class TriggerControllerTests: XCTestCase {
         controller.hotKeyReleased()          // nothing recorded yet: no release to report
         XCTAssertEqual(releases, 0)
 
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         controller.hotKeyReleased()          // the combination that is live went up
         XCTAssertEqual(releases, 1)
     }
@@ -459,7 +471,7 @@ final class TriggerControllerTests: XCTestCase {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         var finishes = 0
         controller.onFinish = { finishes += 1 }
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         XCTAssertTrue(controller.hotKeyPressed())
 
         controller.reapply()
@@ -475,7 +487,7 @@ final class TriggerControllerTests: XCTestCase {
     func testReapplyingIntoAFallbackDropsTheSession() {
         let registrar = FakeRegistrar()
         let (controller, _, _) = makeController(directory: testScratchDirectory(), registrar: registrar)
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         XCTAssertTrue(controller.hotKeyPressed())
 
         registrar.refusals = 1      // the re-registration during reapply
@@ -491,7 +503,7 @@ final class TriggerControllerTests: XCTestCase {
     func testWakeDropsTheSessionAndRenewsTheRegistration() {
         let registrar = FakeRegistrar()
         let (controller, _, _) = makeController(directory: testScratchDirectory(), registrar: registrar)
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         XCTAssertTrue(controller.hotKeyPressed())
 
         controller.handleSystemWake()
@@ -508,7 +520,7 @@ final class TriggerControllerTests: XCTestCase {
         let directory = testScratchDirectory()
         let registrar = FakeRegistrar()
         let (controller, sink, _) = makeController(directory: directory, registrar: registrar)
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
 
         registrar.refusals = 2      // the renew, and the repair attempt after it
         controller.handleSystemWake()
@@ -528,7 +540,7 @@ final class TriggerControllerTests: XCTestCase {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         var finishes = 0
         controller.onFinish = { finishes += 1 }
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
         XCTAssertTrue(controller.hotKeyPressed())
 
         controller.hotKeyCancelled(awaitingRelease: true)
@@ -581,7 +593,7 @@ final class TriggerControllerTests: XCTestCase {
         let (controller, _, _) = makeController(directory: testScratchDirectory())
         var finishes = 0
         controller.onFinish = { finishes += 1 }
-        XCTAssertTrue(controller.record(commandK))
+        XCTAssertTrue(record(commandK, on: controller))
 
         XCTAssertTrue(controller.hotKeyPressed())
         XCTAssertTrue(ringSession.trigger())

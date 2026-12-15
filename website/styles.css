@@ -19,8 +19,6 @@
   --paper-top: #fcfaf6;
   --ivory: #fbf9f5;
   --sand: #efeae1;
-  --sand-deep: #e8e2d7;
-  --well: #e7e2da;
   --ink: #171716;
   --ink-soft: #43403d;
   --fine: #5c5956;
@@ -35,7 +33,6 @@
   --cyan-deep: #38abc0;
   --nav-x: 20px;
   --ring: min(84vw, 336px);
-  --shadow-card: 0 14px 30px rgba(48, 42, 36, 0.055), 0 2px 7px rgba(48, 42, 36, 0.035);
   --shadow-pill: 0 6px 16px rgba(48, 42, 36, 0.06), 0 1px 3px rgba(48, 42, 36, 0.04);
   color-scheme: light;
 }

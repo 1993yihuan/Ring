@@ -43,9 +43,6 @@ final class LiveUpdateService: UpdateServicing, Sendable {
         }
     }
 
-    /// Where downloads and staging live; exposed so a test can prove it is not the shared temp.
-    var workRootURL: URL { workRoot }
-
     func fetchReleases(ifNoneMatch etag: String?,
                        completion: @escaping @Sendable (Result<UpdateClient.ReleasesFetchResponse, UpdateFailure>) -> Void) {
         client.fetchReleases(ifNoneMatch: etag, completion: completion)

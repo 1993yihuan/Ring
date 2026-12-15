@@ -149,7 +149,7 @@ final class RingHighlightAnimationTests: XCTestCase {
 
         let decision = RingPointer.holdSelection(screenPoint, geometry: geometry, filled: filled)
         XCTAssertEqual(decision.slot, 1, "命中必须即时返回实际位置槽位")
-        XCTAssertTrue(decision.launches, "已填充槽位决策应当可启动")
+        XCTAssertEqual(decision.action, .launch(1), "已填充槽位决策应当可启动")
 
         // 空槽（slot 3）
         let slot3Frame = geometry.iconFrames[3]
@@ -158,6 +158,6 @@ final class RingHighlightAnimationTests: XCTestCase {
                                    y: geometry.panelFrame.minY + slot3Center.y)
         let decision3 = RingPointer.holdSelection(screenPoint3, geometry: geometry, filled: filled)
         XCTAssertEqual(decision3.slot, 3, "空槽依然即时返回实际位置槽位")
-        XCTAssertFalse(decision3.launches, "空槽不触发启动")
+        XCTAssertEqual(decision3.action, .cancel, "空槽不触发启动")
     }
 }

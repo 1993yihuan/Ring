@@ -18,19 +18,6 @@ final class UpdateClient: Sendable {
 
     /// The release list, not "/latest": the policy filters drafts and pre-releases itself, so the
     /// rule lives in one testable place instead of depending on an endpoint's semantics.
-    func fetchReleases(completion: @escaping @Sendable (Result<[ReleaseInfo], UpdateFailure>) -> Void) {
-        fetchReleases(ifNoneMatch: nil) { result in
-            switch result {
-            case .failure(let failure):
-                completion(.failure(failure))
-            case .success(.modified(let releases, _)):
-                completion(.success(releases))
-            case .success(.notModified):
-                completion(.failure(.downloadFailed(RingLocalization.text(.updateNoReleasesReturned))))
-            }
-        }
-    }
-
     func fetchReleases(ifNoneMatch etag: String?,
                        completion: @escaping @Sendable (Result<ReleasesFetchResponse, UpdateFailure>) -> Void) {
         var request = URLRequest(url: UpdatePolicy.releasesURL)

@@ -274,14 +274,4 @@ enum UpdateInstaller {
         let lines = output.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
         return lines.last ?? RingLocalization.text(.installerNoOutput)
     }
-
-    /// The outcome a finished install left behind: "installed" or the failure kind, plus the words
-    /// the helper showed. A later version of Ring can read this; the dialog covers the versions
-    /// that predate it.
-    static func lastResult(at file: URL) -> (outcome: String, message: String)? {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard lines.count >= 1, !lines[0].isEmpty else { return nil }
-        return (lines[0], lines.count > 1 ? lines[1] : "")
-    }
 }
