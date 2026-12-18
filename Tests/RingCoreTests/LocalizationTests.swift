@@ -150,4 +150,13 @@ struct LocalizationTests {
         #expect(enScript.contains("Updated and launched the new version"))
         #expect(!enScript.contains("已更新并启动新版本"))
     }
+
+    @Test func aboutOpenGitHubCopyRespectsLanguage() {
+        RingLocalization.withLanguage(.zhHans) {
+            #expect(RingLocalization.text(.aboutOpenGitHub) == "访问 GitHub 仓库")
+        }
+        RingLocalization.withLanguage(.en) {
+            #expect(RingLocalization.text(.aboutOpenGitHub) == "Open GitHub Repository")
+        }
+    }
 }

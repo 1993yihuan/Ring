@@ -119,6 +119,7 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
     case aboutAutoCheckSubtitle
     case aboutSkippedVersion
     case aboutRestoreReminder
+    case aboutOpenGitHub
     case updateReleaseNotesHeading
     case updatePromptHeading
     case updateSkipVersion
@@ -352,6 +353,8 @@ public enum RingSettingsStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "已跳过版本 v{0}", en: "Skipped version v{0}")
         case .aboutRestoreReminder:
             return LocalizedPair(zh: "恢复提醒", en: "Restore Reminder")
+        case .aboutOpenGitHub:
+            return LocalizedPair(zh: "访问 GitHub 仓库", en: "Open GitHub Repository")
         case .updateReleaseNotesHeading:
             return LocalizedPair(zh: "更新内容", en: "Release Notes")
         case .updatePromptHeading:

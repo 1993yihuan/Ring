@@ -155,6 +155,7 @@ public enum UpdateFailure: Error, Sendable, Equatable, CustomStringConvertible {
 }
 
 public enum UpdatePolicy {
+    public static let repositoryURL = URL(string: "https://github.com/1993yihuan/Ring")!
     public static let releasesURL = URL(string: "https://api.github.com/repos/1993yihuan/Ring/releases?per_page=30")!
     public static let expectedBundleIdentifier = "com.jusda.ring.demo"
 

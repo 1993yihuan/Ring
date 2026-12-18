@@ -124,6 +124,12 @@ final class UpdatePolicyTests: XCTestCase {
         }
     }
 
+    func testRepositoryURLPointsToRingGitHubRepository() {
+        XCTAssertEqual(UpdatePolicy.repositoryURL.absoluteString, "https://github.com/1993yihuan/Ring")
+        XCTAssertEqual(UpdatePolicy.repositoryURL.scheme, "https")
+        XCTAssertEqual(UpdatePolicy.repositoryURL.host, "github.com")
+    }
+
     func testAnEmptyReleaseListSaysSo() {
         guard case .failure(let failure) = UpdatePolicy.select(current: SemanticVersion(major: 0, minor: 1, patch: 6),
                                                                releases: [], architecture: .arm64) else {

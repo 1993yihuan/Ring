@@ -18,11 +18,21 @@ struct AboutSettingsPage: View {
     @ObservedObject private var localization = AppLocalization.shared
     let version: String?
     var updateCoordinator: UpdateCoordinator?
+    private let openURL: @MainActor (URL) -> Void
 
-    init(update: UpdateModel, version: String? = nil, updateCoordinator: UpdateCoordinator? = nil) {
+    init(update: UpdateModel,
+         version: String? = nil,
+         updateCoordinator: UpdateCoordinator? = nil,
+         openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.update = update
         self.version = version
         self.updateCoordinator = updateCoordinator
+        self.openURL = openURL
+    }
+
+    @MainActor
+    func openGitHubRepository() {
+        openURL(UpdatePolicy.repositoryURL)
     }
 
     private var currentVersionText: String {
@@ -48,6 +58,13 @@ struct AboutSettingsPage: View {
                             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
                         .buttonStyle(AboutButtonStyle())
+                        Button(action: openGitHubRepository) {
+                            GitHubMarkShape()
+                                .frame(width: 16, height: 16)
+                        }
+                        .buttonStyle(AboutButtonStyle(iconOnly: true))
+                        .help(RingLocalization.text(.aboutOpenGitHub))
+                        .accessibilityLabel(RingLocalization.text(.aboutOpenGitHub))
                     }
                     .padding(.top, 24)
 
@@ -198,13 +215,15 @@ private struct AboutReminderControlsView: View {
 
 struct AboutButtonStyle: ButtonStyle {
     var prominent = false
+    var iconOnly = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(prominent ? Color.white : HTMLSpecs.textColor)
-            .padding(.horizontal, 16)
-            .frame(height: 32)
+            .padding(.horizontal, iconOnly ? 0 : 16)
+            .frame(width: iconOnly ? 32 : nil, height: 32)
+            .contentShape(RoundedRectangle(cornerRadius: 8))
             .background(prominent ? HTMLSpecs.accentBlue : HTMLSpecs.elevatedSurface, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 if !prominent {
@@ -213,5 +232,60 @@ struct AboutButtonStyle: ButtonStyle {
                 }
             }
             .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
+/// 标准 GitHub Invertocat 矢量轮廓（16×16 基准坐标系，等比例居中缩放并自动继承前景颜色）。
+struct GitHubMarkShape: Shape {
+    private static let segments: [(c1: CGPoint, c2: CGPoint, end: CGPoint)] = [
+        (CGPoint(x: 12.420, y: 0.000), CGPoint(x: 16.000, y: 3.580), CGPoint(x: 16.000, y: 8.000)),
+        (CGPoint(x: 16.000, y: 11.436), CGPoint(x: 13.808, y: 14.496), CGPoint(x: 10.550, y: 15.590)),
+        (CGPoint(x: 10.150, y: 15.670), CGPoint(x: 10.000, y: 15.420), CGPoint(x: 10.000, y: 15.210)),
+        (CGPoint(x: 10.000, y: 14.940), CGPoint(x: 10.010, y: 14.080), CGPoint(x: 10.010, y: 13.010)),
+        (CGPoint(x: 10.010, y: 12.260), CGPoint(x: 9.760, y: 11.780), CGPoint(x: 9.470, y: 11.530)),
+        (CGPoint(x: 11.250, y: 11.330), CGPoint(x: 13.120, y: 10.650), CGPoint(x: 13.120, y: 7.580)),
+        (CGPoint(x: 13.120, y: 6.700), CGPoint(x: 12.810, y: 5.990), CGPoint(x: 12.300, y: 5.430)),
+        (CGPoint(x: 12.380, y: 5.230), CGPoint(x: 12.660, y: 4.410), CGPoint(x: 12.220, y: 3.310)),
+        (CGPoint(x: 12.220, y: 3.310), CGPoint(x: 11.550, y: 3.090), CGPoint(x: 10.020, y: 4.130)),
+        (CGPoint(x: 9.380, y: 3.950), CGPoint(x: 8.700, y: 3.860), CGPoint(x: 8.020, y: 3.860)),
+        (CGPoint(x: 7.340, y: 3.860), CGPoint(x: 6.660, y: 3.950), CGPoint(x: 6.020, y: 4.130)),
+        (CGPoint(x: 4.490, y: 3.100), CGPoint(x: 3.820, y: 3.310), CGPoint(x: 3.820, y: 3.310)),
+        (CGPoint(x: 3.380, y: 4.410), CGPoint(x: 3.660, y: 5.230), CGPoint(x: 3.740, y: 5.430)),
+        (CGPoint(x: 3.230, y: 5.990), CGPoint(x: 2.920, y: 6.710), CGPoint(x: 2.920, y: 7.580)),
+        (CGPoint(x: 2.920, y: 10.640), CGPoint(x: 4.780, y: 11.330), CGPoint(x: 6.560, y: 11.530)),
+        (CGPoint(x: 6.330, y: 11.730), CGPoint(x: 6.120, y: 12.080), CGPoint(x: 6.050, y: 12.600)),
+        (CGPoint(x: 5.590, y: 12.810), CGPoint(x: 4.440, y: 13.150), CGPoint(x: 3.720, y: 11.940)),
+        (CGPoint(x: 3.570, y: 11.700), CGPoint(x: 3.120, y: 11.110), CGPoint(x: 2.490, y: 11.120)),
+        (CGPoint(x: 1.820, y: 11.130), CGPoint(x: 2.220, y: 11.500), CGPoint(x: 2.500, y: 11.650)),
+        (CGPoint(x: 2.840, y: 11.840), CGPoint(x: 3.230, y: 12.550), CGPoint(x: 3.320, y: 12.780)),
+        (CGPoint(x: 3.480, y: 13.230), CGPoint(x: 4.000, y: 14.090), CGPoint(x: 6.010, y: 13.720)),
+        (CGPoint(x: 6.010, y: 14.390), CGPoint(x: 6.020, y: 15.020), CGPoint(x: 6.020, y: 15.210)),
+        (CGPoint(x: 6.020, y: 15.420), CGPoint(x: 5.870, y: 15.660), CGPoint(x: 5.470, y: 15.590)),
+        (CGPoint(x: 2.203, y: 14.501), CGPoint(x: 0.000, y: 11.443), CGPoint(x: 0.000, y: 8.000)),
+        (CGPoint(x: 0.000, y: 3.580), CGPoint(x: 3.580, y: 0.000), CGPoint(x: 8.000, y: 0.000))
+    ]
+
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        guard side > 0 else { return Path() }
+
+        let scale = side / 16.0
+        let originX = rect.minX + (rect.width - side) * 0.5
+        let originY = rect.minY + (rect.height - side) * 0.5
+        func map(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: originX + p.x * scale, y: originY + p.y * scale)
+        }
+
+        var path = Path()
+        path.move(to: map(CGPoint(x: 8.0, y: 0.0)))
+        for segment in Self.segments {
+            path.addCurve(
+                to: map(segment.end),
+                control1: map(segment.c1),
+                control2: map(segment.c2)
+            )
+        }
+        path.closeSubpath()
+        return path
     }
 }
