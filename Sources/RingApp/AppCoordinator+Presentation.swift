@@ -5,10 +5,162 @@ import RingCore
 extension AppCoordinator {
     // MARK: - Ring panel
 
+    func scheduleIdleOffscreenPrewarm() {
+        let queue = iconProvider?.prewarmQueue
+        let scheduleMain: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.performIdleOffscreenPrewarm()
+            }
+        }
+        if let queue {
+            queue.async(execute: scheduleMain)
+        } else {
+            scheduleMain()
+        }
+    }
+
+    func performIdleOffscreenPrewarm() {
+        guard !session.isVisible, ringView == nil else { return }
+        let screens = NSScreen.screens
+        let frames = screens.map(\.frame)
+        let visibleFrames = screens.map(\.visibleFrame)
+        let metrics = RingMetrics(scale: session.config.ringSize.scale)
+        let fallbackMouse = currentGeometry()?.mouse
+            ?? (NSScreen.main ?? screens.first).map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+            ?? CGPoint(x: 720, y: 450)
+        guard let geometry = RingLayout.geometry(
+            slotCount: session.slots.count,
+            mouse: fallbackMouse,
+            screens: frames,
+            visibleFrames: visibleFrames,
+            metrics: metrics
+        ) else {
+            return
+        }
+
+        let resolver = iconProvider ?? SlotIconProvider(
+            dataDirectory: dataDirectory ?? FileManager.default.homeDirectoryForCurrentUser
+        )
+        let isDark = effectiveRingIsDark
+        let items = session.slots.map { slot in
+            RingView.Item(
+                name: slot.displayName,
+                icon: slot.action.map {
+                    resolver.icon(for: $0,
+                                  size: CGSize(width: 64, height: 64),
+                                  allowStale: true,
+                                  isDark: isDark)
+                },
+                isFilled: slot.isFilled,
+                hoverIcon: nil,
+                hoverTitle: nil,
+                badge: nil
+            )
+        }
+
+        let view = RingView(frame: .zero)
+        ringView = view
+        panel.setFrame(geometry.panelFrame, display: false)
+        if panel.contentView !== panelContainer {
+            panelContainer.wantsLayer = true
+            panelContainer.layer?.masksToBounds = false
+            panelContainer.addSubview(materialView)
+            view.autoresizingMask = [.width, .height]
+            panelContainer.addSubview(view)
+            panel.contentView = panelContainer
+        }
+        panelContainer.frame = NSRect(origin: .zero, size: geometry.panelFrame.size)
+        panelContainer.layer?.masksToBounds = false
+        materialView.frame = panelContainer.bounds
+        view.frame = panelContainer.bounds
+        materialView.reduceMotion = reduceMotion
+        materialView.selectedSlot = nil
+        materialView.prepare(geometry: geometry)
+        view.present(
+            geometry: geometry,
+            items: items,
+            mode: .holdToLaunch,
+            showCenterLabel: session.config.showCenterLabelOnHover,
+            decision: nil,
+            iconProvider: resolver
+        )
+
+        var additionalTexts: [RingCenterText] = []
+        let showCenterLabel = session.config.showCenterLabelOnHover
+        for slot in session.slots {
+            if case .folder(let folder) = slot.action {
+                additionalTexts.append(RingCenter.folderText(
+                    name: folder.displayName,
+                    itemCount: folder.items.count,
+                    showCenterLabel: showCenterLabel
+                ))
+                for item in folder.items {
+                    additionalTexts.append(RingCenter.subArcItemText(
+                        name: item.displayName,
+                        mode: .holdToLaunch,
+                        showCenterLabel: showCenterLabel
+                    ))
+                    additionalTexts.append(RingCenter.subArcItemText(
+                        name: item.displayName,
+                        mode: .angularClick,
+                        showCenterLabel: showCenterLabel
+                    ))
+                }
+            }
+        }
+        view.prewarmCenterTextCache(additionalTexts: additionalTexts)
+
+        if let firstFolderIndex = session.slots.firstIndex(where: {
+            if case .folder(let folder) = $0.action { return !folder.items.isEmpty }
+            return false
+        }), case .folder(let folder)? = session.slots[firstFolderIndex].action {
+            let unit = RingPresentation.unit(plateRect: geometry.plateRect)
+            let ringCenter = RingPointer.ringCenter(of: geometry)
+            let visibleFrame = (NSScreen.main ?? screens.first)?.visibleFrame
+            if let subGeometry = RingSubArcLayout.computeLayout(
+                ringCenter: ringCenter,
+                unit: unit,
+                parentSlotIndex: firstFolderIndex,
+                visibleSlotCount: session.slots.count,
+                itemCount: folder.items.count,
+                visibleFrame: visibleFrame
+            ) {
+                let subFrame = subGeometry.boundingRect(margin: 36 * subGeometry.unit)
+                let sView = subArcView ?? RingSubArcView(frame: .zero)
+                subArcView = sView
+                if subArcPanel.contentView !== sView {
+                    subArcPanel.contentView = sView
+                }
+                subArcPanel.setFrame(subFrame, display: false)
+                sView.frame = NSRect(origin: .zero, size: subFrame.size)
+                let subItems = folder.items.map { item in
+                    RingSubArcView.Item(
+                        name: item.displayName,
+                        icon: resolver.icon(for: item.action,
+                                            size: CGSize(width: 64, height: 64),
+                                            allowStale: true,
+                                            isDark: isDark),
+                        hoverIcon: nil,
+                        badge: nil
+                    )
+                }
+                sView.prepare(
+                    geometry: subGeometry,
+                    panelOrigin: subFrame.origin,
+                    items: subItems,
+                    focusedIndex: nil,
+                    iconProvider: resolver,
+                    reduceMotion: reduceMotion
+                )
+            }
+        }
+    }
+
     func showRing(mode: RingInputMode) {
         guard session.trigger() else { return }
         foregroundGuard.ringDidOpen()
         syncForegroundGuardRefreshTimer()
+        launcher.prewarmOnScreenWindowPIDs()
         hapticTracker.reset()
         // The mode belongs to this visible ring, so it is set only once the ring is really
         // up. A refused trigger (ring already visible) returns above and changes nothing.
@@ -57,9 +209,14 @@ extension AppCoordinator {
         )
         let returnTargets = resolvedReturnTargets(for: session.slots)
         activeReturnTargets = returnTargets
-        let badgeSnapshot = session.config.showAppBadges
-            ? RunningAppBadgeReader.readSnapshot(for: session.slots)
-            : .empty
+        let badgeSnapshot: SlotBadgeSnapshot
+        if session.config.showAppBadges {
+            badgeMonitor.updateTargets(for: session.slots, showBadges: true, triggerRefresh: false)
+            badgeSnapshot = badgeMonitor.currentSnapshot
+            badgeMonitor.requestRefresh()
+        } else {
+            badgeSnapshot = .empty
+        }
         activeBadgeSnapshot = badgeSnapshot
         let returnIcon: NSImage? = returnTargets.contains(where: { $0 != nil })
             ? resolver.returnToPreviousAppIcon(size: CGSize(width: 64, height: 64))

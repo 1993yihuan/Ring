@@ -11,7 +11,7 @@ struct RunningAppInfo: Sendable, Equatable {
 }
 
 /// Zero-permission in-process LaunchServices reader for `StatusLabel` dock/app badges.
-private struct LaunchServicesStatusLabelProbe: Sendable {
+struct LaunchServicesStatusLabelProbe: Sendable {
     typealias CreateASNWithPid = @convention(c) (CFAllocator?, pid_t) -> Unmanaged<AnyObject>?
     typealias CopyApplicationInformation = @convention(c) (Int32, AnyObject, CFArray?) -> Unmanaged<CFDictionary>?
 
@@ -145,7 +145,27 @@ enum RunningAppBadgeReader {
         return SlotBadgeSnapshot(entries: entries)
     }
 
-    private static func configuredAppTargets(in slots: [Slot]) -> (bundleIDs: Set<String>, bundlePaths: Set<String>) {
+    static func collectSnapshotFromMatchedApps(
+        _ apps: [RunningAppInfo],
+        statusLabelProvider: (pid_t) -> String?
+    ) -> SlotBadgeSnapshot {
+        var entries: [RunningAppBadgeEntry] = []
+        entries.reserveCapacity(apps.count)
+        for app in apps where app.processIdentifier > 0 {
+            guard let rawLabel = statusLabelProvider(app.processIdentifier),
+                  let badge = SlotBadge.parse(rawLabel: rawLabel) else {
+                continue
+            }
+            entries.append(RunningAppBadgeEntry(
+                bundleIdentifier: app.bundleIdentifier,
+                bundlePath: app.bundlePath,
+                badge: badge
+            ))
+        }
+        return SlotBadgeSnapshot(entries: entries)
+    }
+
+    static func configuredAppTargets(in slots: [Slot]) -> (bundleIDs: Set<String>, bundlePaths: Set<String>) {
         var bundleIDs = Set<String>()
         var bundlePaths = Set<String>()
 

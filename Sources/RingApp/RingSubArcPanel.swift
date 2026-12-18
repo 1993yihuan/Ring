@@ -77,6 +77,8 @@ final class RingSubArcView: NSView {
     private let washHost = CALayer()
     private let washMask = CAShapeLayer()
     private let wash = CAShapeLayer()
+    private let washMiddle = CAShapeLayer()
+    private let washLast = CAShapeLayer()
     private let outerBezel = CAShapeLayer()
     private let innerHighlight = CAShapeLayer()
     private let iconHost = CALayer()
@@ -90,6 +92,7 @@ final class RingSubArcView: NSView {
     private var grainScale: CGFloat = 0
     private var preparedPlateSignature: SubArcLocalGeometrySignature?
     private var preparedIconSignatures: [ObjectIdentifier?] = []
+    private var washMiddleBaseCenterAngle: CGFloat = 0
     private weak var iconProvider: SlotIconProvider?
     private var _focusedItemIndex: Int?
     var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -134,7 +137,7 @@ final class RingSubArcView: NSView {
 
     private var allLayers: [CALayer] {
         [contentRoot, staticPlateLayer, farShadow, nearShadow, material, materialMask, tint, grain,
-         washHost, washMask, wash, outerBezel, innerHighlight, iconHost]
+         washHost, washMask, wash, washMiddle, washLast, outerBezel, innerHighlight, iconHost]
     }
 
     private var isDark: Bool {
@@ -175,6 +178,11 @@ final class RingSubArcView: NSView {
         washHost.opacity = 0
         contentRoot.addSublayer(washHost)
         washHost.addSublayer(wash)
+        washHost.addSublayer(washMiddle)
+        washHost.addSublayer(washLast)
+        wash.isHidden = true
+        washMiddle.isHidden = true
+        washLast.isHidden = true
 
         contentRoot.addSublayer(iconHost)
         applyTheme(RingMaterialTheme.resolved(isDark: isDark))
@@ -195,6 +203,8 @@ final class RingSubArcView: NSView {
         RingMaterialTheme.configureTintLayer(tint, theme: theme)
         grain.opacity = theme.grainOpacity
         wash.fillColor = theme.washFill.cgColor
+        washMiddle.fillColor = theme.washFill.cgColor
+        washLast.fillColor = theme.washFill.cgColor
         outerBezel.strokeColor = theme.bezel.cgColor
         innerHighlight.strokeColor = theme.subArcInnerHighlight.cgColor
     }
@@ -353,7 +363,7 @@ final class RingSubArcView: NSView {
             washMask.path = localPlatePath
             washMask.fillColor = NSColor.black.cgColor
             washMask.strokeColor = nil
-            wash.frame = washHost.bounds
+            prepareStaticWashLayers(geometry: geometry, localCenter: localCenter, unit: unit)
 
             outerBezel.frame = bounds
             outerBezel.path = localPlatePath
@@ -521,8 +531,21 @@ final class RingSubArcView: NSView {
 
     var staticPlateLayerForTesting: CALayer { staticPlateLayer }
     var washHostLayerForTesting: CALayer { washHost }
+    var washLayersForTesting: [CAShapeLayer] { [wash, washMiddle, washLast] }
     var iconHostLayerForTesting: CALayer { iconHost }
     var hasPreparedPlateSignatureForTesting: Bool { preparedPlateSignature != nil }
+
+    func updateBadges(_ badges: [SlotBadge?]) {
+        guard items.count == badges.count, let geometry else { return }
+        items = zip(items, badges).map { item, badge in
+            Item(name: item.name,
+                 icon: item.icon,
+                 hoverIcon: item.hoverIcon,
+                 badge: badge)
+        }
+        let scale = window?.backingScaleFactor ?? 2
+        syncAllBadges(iconSide: geometry.childIconSize, scale: scale, isDark: isDark)
+    }
 
     private func syncReusedHoverIcons() {
         CATransaction.begin()
@@ -597,20 +620,90 @@ final class RingSubArcView: NSView {
         return cg
     }
 
+    private func prepareStaticWashLayers(geometry: RingSubArcGeometry, localCenter: CGPoint, unit: CGFloat) {
+        let hostBounds = washHost.bounds
+        let innerRadius = max(geometry.innerRadius - unit, 1)
+        let outerRadius = geometry.outerRadius + unit
+        let bleedAngle: CGFloat = 2 * .pi / 180
+        let count = geometry.items.count
+
+        wash.frame = hostBounds
+        washLast.frame = hostBounds
+        washMiddle.transform = CATransform3DIdentity
+        washMiddle.bounds = hostBounds
+        let anchor = CGPoint(x: hostBounds.width > 0 ? localCenter.x / hostBounds.width : 0.5,
+                             y: hostBounds.height > 0 ? localCenter.y / hostBounds.height : 0.5)
+        washMiddle.anchorPoint = anchor
+        washMiddle.position = localCenter
+
+        if let firstItem = geometry.items.first {
+            let isSingle = (count == 1)
+            let start = firstItem.sectorStartAngleRadians - (isSingle ? bleedAngle : 0)
+            let end = firstItem.sectorEndAngleRadians + bleedAngle
+            let center = (start + end) / 2
+            wash.path = RingPresentation.selectionSectorPath(
+                centre: localCenter,
+                direction: CGPoint(x: cos(center), y: sin(center)),
+                innerRadius: innerRadius,
+                outerRadius: outerRadius,
+                halfAngle: (end - start) / 2,
+                cornerRadius: 0
+            )
+        } else {
+            wash.path = nil
+        }
+
+        if count >= 2, let lastItem = geometry.items.last {
+            let start = lastItem.sectorStartAngleRadians - bleedAngle
+            let end = lastItem.sectorEndAngleRadians
+            let center = (start + end) / 2
+            washLast.path = RingPresentation.selectionSectorPath(
+                centre: localCenter,
+                direction: CGPoint(x: cos(center), y: sin(center)),
+                innerRadius: innerRadius,
+                outerRadius: outerRadius,
+                halfAngle: (end - start) / 2,
+                cornerRadius: 0
+            )
+        } else {
+            washLast.path = nil
+        }
+
+        if count >= 3 {
+            let baseItem = geometry.items[1]
+            let center = (baseItem.sectorStartAngleRadians + baseItem.sectorEndAngleRadians) / 2
+            washMiddleBaseCenterAngle = center
+            washMiddle.path = RingPresentation.selectionSectorPath(
+                centre: localCenter,
+                direction: CGPoint(x: cos(center), y: sin(center)),
+                innerRadius: innerRadius,
+                outerRadius: outerRadius,
+                halfAngle: (baseItem.sectorEndAngleRadians - baseItem.sectorStartAngleRadians) / 2,
+                cornerRadius: 0
+            )
+        } else {
+            washMiddleBaseCenterAngle = 0
+            washMiddle.path = nil
+        }
+    }
+
     private func layoutWash(animate: Bool) {
         guard let geometry else { return }
-        washHost.removeAnimation(forKey: Self.washFadeKey)
+        let hasFade = washHost.animation(forKey: Self.washFadeKey) != nil
+        let currentOpacity = hasFade ? (washHost.presentation()?.opacity ?? washHost.opacity) : washHost.opacity
+        if hasFade {
+            washHost.removeAnimation(forKey: Self.washFadeKey)
+        }
 
         guard let focusedItemIndex = _focusedItemIndex,
               geometry.items.indices.contains(focusedItemIndex) else {
-            let fromOpacity = washHost.presentation()?.opacity ?? washHost.opacity
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             washHost.opacity = 0
             CATransaction.commit()
-            if animate && !reduceMotion {
+            if animate && !reduceMotion && currentOpacity > 0.001 {
                 let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = fromOpacity
+                fade.fromValue = currentOpacity
                 fade.toValue = 0
                 fade.duration = 0.08
                 fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -619,35 +712,30 @@ final class RingSubArcView: NSView {
             return
         }
 
-        let localCenter = CGPoint(x: geometry.ringCenter.x - panelOrigin.x,
-                                  y: geometry.ringCenter.y - panelOrigin.y)
-        let unit = geometry.unit
-        let item = geometry.items[focusedItemIndex]
-        let bleedAngle: CGFloat = 2 * .pi / 180
-        let isFirst = (focusedItemIndex == 0)
-        let isLast = (focusedItemIndex == geometry.items.count - 1)
-        let washStart = item.sectorStartAngleRadians - (isLast ? bleedAngle : 0)
-        let washEnd = item.sectorEndAngleRadians + (isFirst ? bleedAngle : 0)
-        let washCenter = (washStart + washEnd) / 2
-        let washHalfAngle = (washEnd - washStart) / 2
-
-        let path = RingPresentation.selectionSectorPath(
-            centre: localCenter,
-            direction: CGPoint(x: cos(washCenter), y: sin(washCenter)),
-            innerRadius: max(geometry.innerRadius - unit, 1),
-            outerRadius: geometry.outerRadius + unit,
-            halfAngle: washHalfAngle,
-            cornerRadius: 0)
-
-        let fromOpacity = washHost.presentation()?.opacity ?? washHost.opacity
+        let count = geometry.items.count
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        wash.path = path
+        if focusedItemIndex == 0 {
+            wash.isHidden = false
+            washMiddle.isHidden = true
+            washLast.isHidden = true
+        } else if count >= 2 && focusedItemIndex == count - 1 {
+            wash.isHidden = true
+            washMiddle.isHidden = true
+            washLast.isHidden = false
+        } else {
+            let item = geometry.items[focusedItemIndex]
+            let itemCenter = (item.sectorStartAngleRadians + item.sectorEndAngleRadians) / 2
+            wash.isHidden = true
+            washLast.isHidden = true
+            washMiddle.isHidden = false
+            washMiddle.setValue(itemCenter - washMiddleBaseCenterAngle, forKeyPath: "transform.rotation.z")
+        }
         washHost.opacity = 1
         CATransaction.commit()
-        if animate && !reduceMotion && fromOpacity < 0.99 {
+        if animate && !reduceMotion && currentOpacity < 0.99 {
             let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = fromOpacity
+            fade.fromValue = currentOpacity
             fade.toValue = 1
             fade.duration = 0.08
             fade.timingFunction = CAMediaTimingFunction(name: .easeOut)

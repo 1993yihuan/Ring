@@ -16,6 +16,7 @@ struct SystemHapticFeedbackPerformer: RingHapticFeedbackPerforming {
 final class AppCoordinator: NSObject, NSApplicationDelegate {
     let monitor = OptionPollingMonitor()
     let launcher = Launcher()
+    let badgeMonitor = RunningAppBadgeMonitor()
     /// The trigger: the saved choice, the sampler's target and the registered chord.
     var trigger: TriggerController?
     private let hotKey = HotKeyMonitor()
@@ -26,6 +27,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     let panel = RingPanel()
     let overlay = RingOverlayPanel()
     var overlayView: RingOverlayView?
+    var overlayShrinkTask: Task<Void, Never>?
     let subArcPanel = RingSubArcPanel()
     var subArcView: RingSubArcView?
     var subArcState = RingSubArcState.collapsed
@@ -163,6 +165,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         monitor.diagnosticFile = dataDirectory.appendingPathComponent("listen-diagnostics.log")
 
         self.iconProvider?.prewarm(slots: session.slots, isDark: effectiveRingIsDark)
+        badgeMonitor.onSnapshotChange = { [weak self] snapshot in
+            self?.applyUpdatedBadgeSnapshot(snapshot)
+        }
+        badgeMonitor.updateTargets(for: session.slots, showBadges: session.config.showAppBadges)
         WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
             dataDirectory: dataDirectory,
             configuration: session.config
@@ -181,9 +187,15 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
         syncStatusItemVisibility(show: session.config.showMenuBarIcon)
         installMonitor()
+        scheduleIdleOffscreenPrewarm()
         if let frontmost = NSWorkspace.shared.frontmostApplication.map(RunningAppIdentity.init(runningApplication:)) {
             previousAppTracker.recordActivation(frontmost)
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(workspaceDidLaunchApplication(_:)),
+            name: NSWorkspace.didLaunchApplicationNotification,
+            object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(workspaceDidActivateApplication(_:)),
@@ -224,6 +236,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     /// Restart a stopped sampler on activation without asking for permission.
     func applicationDidBecomeActive(_ notification: Notification) {
+        SystemAppearanceCache.shared.refresh()
         reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         materialView.reduceMotion = reduceMotion
         subArcView?.reduceMotion = reduceMotion
@@ -255,10 +268,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         startupHealTask?.cancel()
         startupHealTask = nil
+        overlayShrinkTask?.cancel()
+        overlayShrinkTask = nil
         settingsController.invalidate()
         updateCoordinator?.stop()
         foregroundGuardRefreshTimer?.invalidate()
         foregroundGuardRefreshTimer = nil
+        badgeMonitor.stop()
         monitor.stop()
         trigger?.stopListening()
         removeStatusItem()
@@ -312,10 +328,26 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         updateCoordinator?.handleSystemDidWake()
     }
 
+    @objc private func workspaceDidLaunchApplication(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+            return
+        }
+        badgeMonitor.handleApplicationLaunched(RunningAppInfo(
+            processIdentifier: app.processIdentifier,
+            bundleIdentifier: app.bundleIdentifier,
+            bundlePath: app.bundleURL?.path
+        ))
+    }
+
     @objc private func workspaceDidActivateApplication(_ notification: Notification) {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
+        badgeMonitor.handleApplicationActivated(RunningAppInfo(
+            processIdentifier: app.processIdentifier,
+            bundleIdentifier: app.bundleIdentifier,
+            bundlePath: app.bundleURL?.path
+        ))
         let identity = RunningAppIdentity(runningApplication: app)
         let decision = foregroundGuard.handleApplicationActivated(identity,
                                                                 at: now(),
@@ -337,6 +369,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
+        badgeMonitor.handleApplicationTerminated(processIdentifier: app.processIdentifier)
         previousAppTracker.recordTermination(processIdentifier: app.processIdentifier)
     }
 
@@ -501,6 +534,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         } else if cachePlan.needsPrewarm {
             iconProvider?.prewarm(slots: cachePlan.slotsToPrewarm, isDark: effectiveRingIsDark)
         }
+        badgeMonitor.updateTargets(for: session.slots, showBadges: session.config.showAppBadges)
         if previousConfig.slots != session.config.slots, let dataDirectory {
             WebMetadataFetcher.pruneOrphanedFaviconsInBackground(
                 dataDirectory: dataDirectory,
@@ -540,7 +574,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     var effectiveRingIsDark: Bool {
         switch session.config.appearanceMode {
         case .system:
-            return SystemAppearance.currentIsDark()
+            return SystemAppearanceCache.shared.isDark
         case .light:
             return false
         case .dark:
@@ -566,6 +600,27 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         settingsController.updateLocalizedTitle()
         updateCoordinator?.updatePromptWindowTitle()
         refreshMonitorStatus()
+    }
+
+    func applyUpdatedBadgeSnapshot(_ snapshot: SlotBadgeSnapshot) {
+        guard session.isVisible else { return }
+        activeBadgeSnapshot = snapshot
+        let showBadges = session.config.showAppBadges
+        let mainBadges = session.slots.map { slot in
+            showBadges ? slot.action.flatMap { snapshot.badge(for: $0) } : nil
+        }
+        ringView?.updateBadges(mainBadges)
+
+        if subArcPanel.isVisible,
+           let folderSlot = subArcState.expandedFolderSlot,
+           session.slots.indices.contains(folderSlot),
+           case .folder(let folder)? = session.slots[folderSlot].action {
+            subArcCachedBadgeSnapshot = snapshot
+            let subBadges = folder.items.map { item in
+                showBadges ? snapshot.badge(for: item.action) : nil
+            }
+            subArcView?.updateBadges(subBadges)
+        }
     }
 
     @objc func quit() {

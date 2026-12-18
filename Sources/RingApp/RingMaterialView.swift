@@ -38,8 +38,39 @@ final class RingMaterialView: NSView {
     private var preparedSlotCount: Int = 0
     private var preparedScale: CGFloat = 0
     private var preparedIsDark: Bool?
+    private struct RotateAnimationTrack {
+        let from: Double
+        let to: Double
+        let startTime: CFTimeInterval
+        let duration: CFTimeInterval
+
+        func value(at now: CFTimeInterval) -> Double {
+            guard duration > 0 else { return to }
+            let t = min(max((now - startTime) / duration, 0), 1)
+            let eased = 1 - pow(1 - t, 2.2)
+            return from + (to - from) * eased
+        }
+    }
+
+    private struct OpacityAnimationTrack {
+        let from: Float
+        let to: Float
+        let startTime: CFTimeInterval
+        let duration: CFTimeInterval
+
+        func value(at now: CFTimeInterval) -> Float {
+            guard duration > 0 else { return to }
+            let t = min(max((now - startTime) / duration, 0), 1)
+            let eased = Float(1 - pow(1 - t, 2.2))
+            return from + (to - from) * eased
+        }
+    }
+
     private var lastSelectedSlot: Int?
     private var currentHighlightAngle: Double = 0
+    private var currentWashOpacity: Float = 0
+    private var rotateAnimationTrack: RotateAnimationTrack?
+    private var fadeAnimationTrack: OpacityAnimationTrack?
     var reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     private var hasRegisteredAccessibilityObserver = false
     private static let highlightFadeKey = "ring.highlight.opacity"
@@ -280,6 +311,8 @@ final class RingMaterialView: NSView {
     func finishHighlight() {
         washHost.removeAnimation(forKey: Self.highlightFadeKey)
         wash.removeAnimation(forKey: Self.highlightRotateKey)
+        rotateAnimationTrack = nil
+        fadeAnimationTrack = nil
     }
 
     var washLayer: CAShapeLayer { wash }
@@ -302,42 +335,42 @@ final class RingMaterialView: NSView {
         if !animate || duration <= 0 {
             washHost.removeAnimation(forKey: Self.highlightFadeKey)
             wash.removeAnimation(forKey: Self.highlightRotateKey)
+            rotateAnimationTrack = nil
+            fadeAnimationTrack = nil
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            washHost.opacity = slot == nil ? 0 : 1
+            let nextOpacity: Float = slot == nil ? 0 : 1
+            currentWashOpacity = nextOpacity
+            washHost.opacity = nextOpacity
             if let slot {
                 let targetAngle = RingLaunchAnimation.slotAngle(slot: slot, count: count)
                 currentHighlightAngle = targetAngle
-                wash.setValue(targetAngle, forKeyPath: "transform.rotation.z")
+                wash.transform = CATransform3DMakeRotation(targetAngle, 0, 0, 1)
             } else {
                 currentHighlightAngle = 0
-                wash.setValue(0, forKeyPath: "transform.rotation.z")
+                wash.transform = CATransform3DIdentity
             }
             CATransaction.commit()
             return
         }
 
+        let now = CACurrentMediaTime()
+        let activeOpacity = fadeAnimationTrack?.value(at: now) ?? currentWashOpacity
+
         // Animated transitions (duration > 0):
         if let slot {
             if let _ = oldSlot {
                 // Moving between selected slots: rotate continuously along the shortest arc.
-                let currentAngle: Double
-                if let presentation = wash.presentation(),
-                   let num = presentation.value(forKeyPath: "transform.rotation.z") as? NSNumber {
-                    currentAngle = num.doubleValue
-                } else if let num = wash.value(forKeyPath: "transform.rotation.z") as? NSNumber {
-                    currentAngle = num.doubleValue
-                } else {
-                    currentAngle = currentHighlightAngle
-                }
-
+                let currentAngle = rotateAnimationTrack?.value(at: now) ?? currentHighlightAngle
                 let targetAngle = RingLaunchAnimation.shortestArcTarget(from: currentAngle, targetSlot: slot, count: count)
                 currentHighlightAngle = targetAngle
+                currentWashOpacity = 1
+                rotateAnimationTrack = RotateAnimationTrack(from: currentAngle, to: targetAngle, startTime: now, duration: duration)
 
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 washHost.opacity = 1
-                wash.setValue(targetAngle, forKeyPath: "transform.rotation.z")
+                wash.transform = CATransform3DMakeRotation(targetAngle, 0, 0, 1)
                 CATransaction.commit()
 
                 let rotateAnim = CABasicAnimation(keyPath: "transform.rotation.z")
@@ -347,36 +380,37 @@ final class RingMaterialView: NSView {
                 rotateAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 wash.add(rotateAnim, forKey: Self.highlightRotateKey)
 
-                // If washHost was fading, bring it fully to 1
-                let currentOpacity = washHost.presentation()?.opacity ?? washHost.opacity
-                if currentOpacity < 0.99 {
+                if activeOpacity < 0.99 {
+                    fadeAnimationTrack = OpacityAnimationTrack(from: activeOpacity, to: 1, startTime: now, duration: duration)
                     let fade = CABasicAnimation(keyPath: "opacity")
-                    fade.fromValue = currentOpacity
+                    fade.fromValue = activeOpacity
                     fade.toValue = 1
                     fade.duration = duration
                     fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
                     washHost.add(fade, forKey: Self.highlightFadeKey)
-                } else {
+                } else if fadeAnimationTrack != nil {
+                    fadeAnimationTrack = nil
                     washHost.removeAnimation(forKey: Self.highlightFadeKey)
                 }
             } else {
                 // Appearing from nil: place at target slot and fade in opacity
                 wash.removeAnimation(forKey: Self.highlightRotateKey)
                 washHost.removeAnimation(forKey: Self.highlightFadeKey)
+                rotateAnimationTrack = nil
 
                 let targetAngle = RingLaunchAnimation.slotAngle(slot: slot, count: count)
                 currentHighlightAngle = targetAngle
-
-                let fromOpacity = washHost.presentation()?.opacity ?? 0
+                currentWashOpacity = 1
+                fadeAnimationTrack = OpacityAnimationTrack(from: activeOpacity, to: 1, startTime: now, duration: duration)
 
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                wash.setValue(targetAngle, forKeyPath: "transform.rotation.z")
+                wash.transform = CATransform3DMakeRotation(targetAngle, 0, 0, 1)
                 washHost.opacity = 1
                 CATransaction.commit()
 
                 let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = fromOpacity
+                fade.fromValue = activeOpacity
                 fade.toValue = 1
                 fade.duration = duration
                 fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -385,7 +419,8 @@ final class RingMaterialView: NSView {
         } else {
             // Clearing to nil (pointer moved to centre or outside): fade out opacity
             washHost.removeAnimation(forKey: Self.highlightFadeKey)
-            let fromOpacity = washHost.presentation()?.opacity ?? washHost.opacity
+            currentWashOpacity = 0
+            fadeAnimationTrack = OpacityAnimationTrack(from: activeOpacity, to: 0, startTime: now, duration: duration)
 
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -393,7 +428,7 @@ final class RingMaterialView: NSView {
             CATransaction.commit()
 
             let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = fromOpacity
+            fade.fromValue = activeOpacity
             fade.toValue = 0
             fade.duration = duration
             fade.timingFunction = CAMediaTimingFunction(name: .easeOut)

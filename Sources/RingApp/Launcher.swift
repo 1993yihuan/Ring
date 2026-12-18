@@ -11,8 +11,28 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         let validatedAt: TimeInterval
     }
 
+    private struct CachedWindowPIDsSnapshot {
+        let pids: Set<pid_t>
+        let fetchedAt: TimeInterval
+    }
+
     private static let loginFrameworkPath = "/System/Library/PrivateFrameworks/login.framework/Versions/A/login"
     private static let defaultHandlerTTL: TimeInterval = 30
+    private static let onScreenWindowCacheTTL: TimeInterval = 2.0
+    private let windowProbeQueue = DispatchQueue(label: "com.jusda.ring.window-probe", qos: .userInitiated)
+    private let windowPIDsProvider: @Sendable () -> Set<pid_t>
+    private let nowProvider: @Sendable () -> TimeInterval
+    private var cachedWindowPIDsSnapshot: CachedWindowPIDsSnapshot?
+    private var isWindowProbeInFlight = false
+    private var pendingWindowProbe = false
+
+    init(
+        windowPIDsProvider: (@Sendable () -> Set<pid_t>)? = nil,
+        nowProvider: (@Sendable () -> TimeInterval)? = nil
+    ) {
+        self.windowPIDsProvider = windowPIDsProvider ?? { Launcher.onScreenRegularWindowPIDs() }
+        self.nowProvider = nowProvider ?? { ProcessInfo.processInfo.systemUptime }
+    }
     private lazy var dispatcher = SlotActionDispatcher(appLauncher: self,
                                                        webURLLauncher: self,
                                                        fileLauncher: self,
@@ -197,9 +217,57 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         return Self.activateDirectly(app)
     }
 
+    func prewarmOnScreenWindowPIDs() {
+        guard !isWindowProbeInFlight else {
+            pendingWindowProbe = true
+            return
+        }
+        isWindowProbeInFlight = true
+        let provider = windowPIDsProvider
+        let nowFn = nowProvider
+        windowProbeQueue.async { [weak self] in
+            let pids = provider()
+            let fetchedAt = nowFn()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.cachedWindowPIDsSnapshot = CachedWindowPIDsSnapshot(pids: pids, fetchedAt: fetchedAt)
+                self.isWindowProbeInFlight = false
+                if self.pendingWindowProbe {
+                    self.pendingWindowProbe = false
+                    self.prewarmOnScreenWindowPIDs()
+                }
+            }
+        }
+    }
+
+    func waitForWindowProbeForTesting() {
+        windowProbeQueue.sync {}
+    }
+
+    var hasFreshOnScreenWindowCacheForTesting: Bool {
+        guard let snapshot = cachedWindowPIDsSnapshot else { return false }
+        return TimedStampPolicy.isValid(
+            validatedAt: snapshot.fetchedAt,
+            now: nowProvider(),
+            ttl: Self.onScreenWindowCacheTTL
+        )
+    }
+
+    func resolveOnScreenWindowPIDs(preferCached: Bool) -> Set<pid_t> {
+        let now = nowProvider()
+        if preferCached,
+           let snapshot = cachedWindowPIDsSnapshot,
+           TimedStampPolicy.isValid(validatedAt: snapshot.fetchedAt, now: now, ttl: Self.onScreenWindowCacheTTL) {
+            return snapshot.pids
+        }
+        let pids = windowPIDsProvider()
+        cachedWindowPIDsSnapshot = CachedWindowPIDsSnapshot(pids: pids, fetchedAt: nowProvider())
+        return pids
+    }
+
     /// Returns a per-pass checker that lazily snapshots running apps and on-screen window PIDs at
     /// most once per refresh cycle, eliminating repeated WindowServer IPC during multi-target checks.
-    func makeInitializationChecker() -> (LaunchTargetIdentity) -> Bool {
+    func makeInitializationChecker(preferCachedWindowPIDs: Bool = false) -> (LaunchTargetIdentity) -> Bool {
         var cachedWindowPIDs: Set<pid_t>?
         var cachedRunningApps: [NSRunningApplication]?
         return { [weak self] target in
@@ -218,7 +286,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
             if let existing = cachedWindowPIDs {
                 pids = existing
             } else {
-                let fetched = Self.onScreenRegularWindowPIDs()
+                let fetched = self.resolveOnScreenWindowPIDs(preferCached: preferCachedWindowPIDs)
                 cachedWindowPIDs = fetched
                 pids = fetched
             }
@@ -236,7 +304,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         }
 
         if app.isFinishedLaunching,
-           app.isHidden || Self.hasOnScreenWindow(pid: app.processIdentifier) {
+           app.isHidden || resolveOnScreenWindowPIDs(preferCached: true).contains(app.processIdentifier) {
             if app.isHidden { _ = app.unhide() }
             if Self.activateDirectly(app) {
                 completion(Self.validIdentity(for: app), nil)
@@ -339,7 +407,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         return nil
     }
 
-    private static func onScreenRegularWindowPIDs() -> Set<pid_t> {
+    nonisolated private static func onScreenRegularWindowPIDs() -> Set<pid_t> {
         var pids = Set<pid_t>()
         forEachOnScreenRegularWindowPID { ownerPID in
             pids.insert(ownerPID)
@@ -348,7 +416,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         return pids
     }
 
-    private static func hasOnScreenWindow(pid: pid_t) -> Bool {
+    nonisolated private static func hasOnScreenWindow(pid: pid_t) -> Bool {
         var found = false
         forEachOnScreenRegularWindowPID { ownerPID in
             if ownerPID == pid {
@@ -360,7 +428,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         return found
     }
 
-    private static func forEachOnScreenRegularWindowPID(_ visitor: (pid_t) -> Bool) {
+    nonisolated private static func forEachOnScreenRegularWindowPID(_ visitor: (pid_t) -> Bool) {
         guard let windowList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
@@ -412,7 +480,7 @@ final class Launcher: @preconcurrency AppLaunching, @preconcurrency WebURLLaunch
         let runningApp = runningApplication(matching: target)
         if let runningApp,
            runningApp.isFinishedLaunching,
-           runningApp.isHidden || (runningApp.activationPolicy == .regular && Self.hasOnScreenWindow(pid: runningApp.processIdentifier)) {
+           runningApp.isHidden || (runningApp.activationPolicy == .regular && resolveOnScreenWindowPIDs(preferCached: true).contains(runningApp.processIdentifier)) {
             if runningApp.isHidden { _ = runningApp.unhide() }
             if Self.activateDirectly(runningApp) {
                 pendingResolvedTarget = Self.validIdentity(for: runningApp)

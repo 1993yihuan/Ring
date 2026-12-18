@@ -104,10 +104,13 @@ final class RingView: NSView {
             // it. The centre copy follows the whole decision, because in the click mode the
             // same slot reads "click cancels" inside the ring's gap and "click launches" on
             // the icon.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             if oldValue?.slot != decision?.slot {
                 updateHover(from: oldValue?.slot, to: decision?.slot)
             }
             syncCenterText()
+            CATransaction.commit()
         }
     }
 
@@ -197,6 +200,7 @@ final class RingView: NSView {
     }
 
     @objc private func systemInterfaceThemeDidChange() {
+        SystemAppearanceCache.shared.refresh()
         guard window?.isVisible == true else { return }
         layoutCenterView()
     }
@@ -305,6 +309,11 @@ final class RingView: NSView {
         layoutCenterView()
         applyAllHoverStates()
         syncCenterText()
+        if window?.isVisible == true {
+            DispatchQueue.main.async { [weak self] in
+                self?.prewarmCenterTextCache()
+            }
+        }
     }
 
     // MARK: - Drawn centre
@@ -317,8 +326,61 @@ final class RingView: NSView {
     /// center copy contrast must follow the macOS system appearance rather than Ring's
     /// forced appearance override.
     private var isSystemDarkForCenterText: Bool {
-        SystemAppearance.currentIsDark()
+        SystemAppearanceCache.shared.isDark
     }
+
+    func updateBadges(_ badges: [SlotBadge?]) {
+        guard items.count == badges.count else { return }
+        items = zip(items, badges).map { item, badge in
+            Item(name: item.name,
+                 icon: item.icon,
+                 isFilled: item.isFilled,
+                 hoverIcon: item.hoverIcon,
+                 hoverTitle: item.hoverTitle,
+                 badge: badge)
+        }
+        syncAllBadges()
+    }
+
+    func prewarmCenterTextCache(additionalTexts: [RingCenterText] = []) {
+        guard let geometry else { return }
+        layoutCenterView()
+        let unit = RingPresentation.unit(plateRect: geometry.plateRect)
+        let width = max(2 * RingPresentation.holeRadius * unit - 8 * unit, 60 * unit)
+        let scale = max(window?.backingScaleFactor ?? 2, 1)
+        let isDark = isSystemDarkForCenterText
+
+        var texts: [RingCenterText] = []
+        texts.reserveCapacity(itemNames.count * 2 + 2 + additionalTexts.count)
+        for index in itemNames.indices {
+            let launchDecision = RingPointerDecision(slot: index, action: .launch(index))
+            texts.append(RingCenter.text(for: launchDecision,
+                                         names: itemNames,
+                                         filled: itemFilled,
+                                         mode: mode,
+                                         showCenterLabel: showCenterLabel,
+                                         hoverNames: itemHoverTitles))
+            if itemHoverTitles.indices.contains(index), itemHoverTitles[index] != nil {
+                texts.append(RingCenter.text(for: launchDecision,
+                                             names: itemNames,
+                                             filled: itemFilled,
+                                             mode: mode,
+                                             showCenterLabel: showCenterLabel,
+                                             hoverNames: nil))
+            }
+        }
+        texts.append(RingCenter.text(for: .emptySlot, showCenterLabel: showCenterLabel))
+        texts.append(contentsOf: additionalTexts)
+
+        centerView.prewarm(texts: texts,
+                           unit: unit,
+                           textWidth: width,
+                           boundsSize: centerView.bounds.size,
+                           isDark: isDark,
+                           scale: scale)
+    }
+
+    var centerViewForTesting: RingCenterView { centerView }
 
     private func layoutCenterView() {
         guard let geometry else { return }

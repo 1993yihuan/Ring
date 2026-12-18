@@ -8,6 +8,8 @@ extension AppCoordinator {
     /// The ring's screen becomes the input surface. It draws nothing: the visible ring
     /// keeps the geometry RingLayout gave it, and the panel never activates Ring.
     func presentOverlay(on screenFrame: CGRect) {
+        overlayShrinkTask?.cancel()
+        overlayShrinkTask = nil
         let view = overlayView ?? RingOverlayView()
         view.reset()
         view.onMove = { [weak self] point in self?.pointerMoved(to: point, from: .overlay) }
@@ -20,9 +22,14 @@ extension AppCoordinator {
         if overlay.contentView !== view {
             overlay.contentView = view
         }
-        overlay.setFrame(screenFrame, display: false)
+        if overlay.frame != screenFrame {
+            overlay.setFrame(screenFrame, display: false)
+        }
         overlayView = view
-        view.frame = NSRect(origin: .zero, size: screenFrame.size)
+        let targetBoundsSize = screenFrame.size
+        if view.frame.size != targetBoundsSize {
+            view.frame = NSRect(origin: .zero, size: targetBoundsSize)
+        }
         overlay.orderFrontRegardless()
     }
 
@@ -106,9 +113,20 @@ extension AppCoordinator {
         monitor.forwardsPointerMoves = false
     }
 
-    private func dismissOverlay() {
+    func dismissOverlay() {
         overlay.orderOut(nil)
-        overlay.setFrame(NSRect(x: 0, y: 0, width: 1, height: 1), display: false)
+        overlayShrinkTask?.cancel()
+        overlayShrinkTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.overlayShrinkTask = nil
+            guard !self.session.isVisible,
+                  !self.keepingOverlayForRelease,
+                  !self.overlay.isVisible else {
+                return
+            }
+            self.overlay.setFrame(NSRect(x: 0, y: 0, width: 1, height: 1), display: false)
+        }
     }
 
     private func pointerClicked(at point: CGPoint) {
@@ -183,7 +201,7 @@ extension AppCoordinator {
         foregroundGuard.beginLaunch(generation: launchGeneration,
                                     target: launchTarget,
                                     at: now(),
-                                    isStillInitializing: launcher.makeInitializationChecker())
+                                    isStillInitializing: launcher.makeInitializationChecker(preferCachedWindowPIDs: true))
         syncForegroundGuardRefreshTimer()
         let completeLaunch: (LaunchTargetIdentity?, String?) -> Void = { [weak self] resolvedTarget, error in
             guard let self else { return }

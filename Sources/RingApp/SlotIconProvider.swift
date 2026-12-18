@@ -147,26 +147,90 @@ final class SlotIconProvider: @unchecked Sendable {
         folderCacheKeys.removeAll()
     }
 
-    func storePathIconLocked(path: String, stamp: FileStamp, image: NSImage, validatedAt: TimeInterval) {
+    func storePathIconLocked(path: String, stamp: FileStamp, image: NSImage, cgImage: CGImage? = nil, validatedAt: TimeInterval) {
         pathIconCache.setObject(CachedFileIcon(stamp: stamp, image: image, validatedAt: validatedAt), forKey: path as NSString)
+        if let cgImage {
+            cgImageCache.setObject(CachedCGImageBox(cgImage), forKey: image)
+        }
+    }
+
+    func storeGeneratedIconLocked(image: NSImage, cgImage: CGImage? = nil, forKey key: NSString, isFolder: Bool = false) {
+        generatedIconCache.setObject(image, forKey: key)
+        if isFolder {
+            folderCacheKeys.insert(key)
+        }
+        if let cgImage {
+            cgImageCache.setObject(CachedCGImageBox(cgImage), forKey: image)
+        }
     }
 
     func prewarm(slots: [Slot], size: CGSize = CGSize(width: 64, height: 64), isDark: Bool = false) {
         let actions = slots.compactMap(\.action)
+        var leafActions: [SlotAction] = []
+        var folderActions: [SlotFolder] = []
+        var seenLeafKeys = Set<String>()
+        var seenSystemKinds = Set<SystemActionKind>()
+        var needsShortcut = false
+
+        func appendLeafIfNew(_ action: SlotAction) {
+            switch action {
+            case .app(let app):
+                if seenLeafKeys.insert("app:\(app.path)").inserted {
+                    leafActions.append(action)
+                }
+            case .file(let file):
+                if seenLeafKeys.insert("file:\(file.path):\(isDark)").inserted {
+                    leafActions.append(action)
+                }
+            case .webURL(let web):
+                if seenLeafKeys.insert("web:\(web.urlString):\(web.cachedIconFileName ?? ""):\(isDark)").inserted {
+                    leafActions.append(action)
+                }
+            case .systemAction(let kind):
+                if seenSystemKinds.insert(kind).inserted {
+                    leafActions.append(action)
+                }
+            case .shortcut(let shortcut):
+                needsShortcut = true
+                if seenLeafKeys.insert("shortcut:\(shortcut.shortcutName):\(isDark)").inserted {
+                    leafActions.append(action)
+                }
+            case .folder:
+                break
+            }
+        }
+
+        for action in actions {
+            if case .folder(let folder) = action {
+                folderActions.append(folder)
+                for item in folder.items {
+                    appendLeafIfNew(item.action.asSlotAction)
+                }
+            } else {
+                appendLeafIfNew(action)
+            }
+        }
+
+        let immutableLeafActions = leafActions
+        let immutableFolderActions = folderActions
+        let shouldPrewarmShortcut = needsShortcut
+
         prewarmQueue.async { [weak self] in
             guard let self else { return }
-            for kind in SystemActionKind.allCases {
-                _ = self.cgImage(for: self.systemActionIcon(for: kind, size: size))
-            }
-            _ = self.cgImage(for: self.shortcutIcon(size: size))
             _ = self.cgImage(for: self.returnToPreviousAppIcon(size: size))
-            for action in actions {
-                _ = self.cgImage(for: self.icon(for: action, size: size, isDark: isDark))
-                if case .folder(let folder) = action {
-                    for item in folder.items {
-                        _ = self.cgImage(for: self.icon(for: item.action, size: size, isDark: isDark))
-                    }
+            if shouldPrewarmShortcut {
+                _ = self.cgImage(for: self.shortcutIcon(size: size))
+            }
+            if immutableLeafActions.count > 1 {
+                DispatchQueue.concurrentPerform(iterations: immutableLeafActions.count) { index in
+                    let action = immutableLeafActions[index]
+                    _ = self.cgImage(for: self.icon(for: action, size: size, isDark: isDark))
                 }
+            } else if let onlyAction = immutableLeafActions.first {
+                _ = self.cgImage(for: self.icon(for: onlyAction, size: size, isDark: isDark))
+            }
+            for folder in immutableFolderActions {
+                _ = self.cgImage(for: self.icon(for: folder, size: size, isDark: isDark))
             }
         }
     }
@@ -437,11 +501,23 @@ final class SlotIconProvider: @unchecked Sendable {
         }
         cacheLock.unlock()
 
-        let image = NSWorkspace.shared.icon(forFile: path)
+        let resolved: (image: NSImage, cgImage: CGImage?)
+        if let diskCached = loadDiskCachedPathIcon(path: path, checkBundleInfoPlist: checkBundleInfoPlist, expectedStamp: stamp) {
+            resolved = (diskCached.image, diskCached.cgImage)
+        } else {
+            resolved = loadAndPersistWorkspaceIcon(atPath: path, checkBundleInfoPlist: checkBundleInfoPlist, stamp: stamp)
+        }
+
         cacheLock.lock()
-        pathIconCache.setObject(CachedFileIcon(stamp: stamp, image: image, validatedAt: currentTime), forKey: key)
+        if let cached = pathIconCache.object(forKey: key), cached.stamp == stamp {
+            cached.validatedAt = currentTime
+            let existingImage = cached.image
+            cacheLock.unlock()
+            return existingImage
+        }
+        storePathIconLocked(path: path, stamp: stamp, image: resolved.image, cgImage: resolved.cgImage, validatedAt: currentTime)
         cacheLock.unlock()
-        return image
+        return resolved.image
     }
 
     func revalidateStaleFolderChildrenIfNeeded(_ items: [FolderItem]) {
@@ -554,7 +630,13 @@ final class SlotIconProvider: @unchecked Sendable {
             keyString: path,
             dedupKey: dedupKey,
             stampCheck: { Self.fileStamp(atPath: path, checkBundleInfoPlist: checkBundleInfoPlist) },
-            loadImage: { NSWorkspace.shared.icon(forFile: path) }
+            loadImage: { [weak self] stamp in
+                guard let self else { return nil }
+                if let diskCached = self.loadDiskCachedPathIcon(path: path, checkBundleInfoPlist: checkBundleInfoPlist, expectedStamp: stamp) {
+                    return diskCached.image
+                }
+                return self.loadAndPersistWorkspaceIcon(atPath: path, checkBundleInfoPlist: checkBundleInfoPlist, stamp: stamp).image
+            }
         )
     }
 
@@ -565,7 +647,7 @@ final class SlotIconProvider: @unchecked Sendable {
             keyString: fileName,
             dedupKey: fileName,
             stampCheck: { Self.fileStamp(atPath: fileURL.path, checkBundleInfoPlist: false) },
-            loadImage: {
+            loadImage: { _ in
                 guard let image = NSImage(contentsOf: fileURL), image.isValid else { return nil }
                 return image
             }
@@ -579,7 +661,7 @@ final class SlotIconProvider: @unchecked Sendable {
             keyString: fileName,
             dedupKey: fileName,
             stampCheck: { Self.fileStamp(atPath: fileURL.path, checkBundleInfoPlist: false) },
-            loadImage: {
+            loadImage: { _ in
                 guard let image = NSImage(contentsOf: fileURL),
                       image.isValid,
                       image.size.width > 0,
@@ -596,7 +678,7 @@ final class SlotIconProvider: @unchecked Sendable {
         keyString: String,
         dedupKey: String,
         stampCheck: @escaping @Sendable () -> FileStamp?,
-        loadImage: @escaping @Sendable () -> NSImage?
+        loadImage: @escaping @Sendable (FileStamp) -> NSImage?
     ) {
         cacheLock.lock()
         guard insertInFlightRevalidationLocked(kind: kind, dedupKey: dedupKey) else {
@@ -634,7 +716,7 @@ final class SlotIconProvider: @unchecked Sendable {
             }
             self.cacheLock.unlock()
 
-            guard let freshImage = loadImage() else {
+            guard let freshImage = loadImage(stamp) else {
                 self.cacheLock.lock()
                 if self.cacheGeneration == generation {
                     self.cacheLocked(for: kind).removeObject(forKey: key)

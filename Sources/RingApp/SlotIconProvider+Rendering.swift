@@ -12,7 +12,8 @@ extension SlotIconProvider {
         }
         let side = max(min(size.width, size.height), 16)
         let previewItems = Array(folder.items.prefix(4))
-        let key = FolderIconCacheKey.folderSignature(items: previewItems, side: Int(side.rounded()), isDark: isDark) as NSString
+        let keyString = FolderIconCacheKey.folderSignature(items: previewItems, side: Int(side.rounded()), isDark: isDark)
+        let key = keyString as NSString
 
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
@@ -23,6 +24,15 @@ extension SlotIconProvider {
             return cached
         }
         cacheLock.unlock()
+
+        let folderStamp = (Int(side.rounded()) == 64) ? folderChildrenStamp(for: previewItems) : nil
+        if let folderStamp,
+           let diskCached = loadDiskCachedGeneratedIcon(cacheKey: keyString, expectedStamp: folderStamp) {
+            cacheLock.lock()
+            storeGeneratedIconLocked(image: diskCached.image, cgImage: diskCached.cgImage, forKey: key, isFolder: true)
+            cacheLock.unlock()
+            return diskCached.image
+        }
 
         let cellSide = max((side - side * 0.28 - side * 0.08) / 2, 8)
         let miniIcons = previewItems.map {
@@ -100,22 +110,30 @@ extension SlotIconProvider {
             return true
         }
 
+        let persistedCG = folderStamp.flatMap { persistGeneratedIconToDisk(image: image, cacheKey: keyString, stamp: $0) }
         cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
-        folderCacheKeys.insert(key)
+        storeGeneratedIconLocked(image: image, cgImage: persistedCG, forKey: key, isFolder: true)
         cacheLock.unlock()
         return image
     }
 
     func systemActionIcon(for kind: SystemActionKind, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
-        let key = "badge:sys:\(kind.rawValue):\(Int(side.rounded()))" as NSString
+        let sideInt = Int(side.rounded())
+        let keyString = "badge:sys:\(kind.rawValue):\(sideInt)"
+        let key = keyString as NSString
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
             cacheLock.unlock()
             return cached
         }
         cacheLock.unlock()
+        if sideInt == 64, let diskCached = loadDiskCachedGeneratedIcon(cacheKey: keyString) {
+            cacheLock.lock()
+            storeGeneratedIconLocked(image: diskCached.image, cgImage: diskCached.cgImage, forKey: key)
+            cacheLock.unlock()
+            return diskCached.image
+        }
 
         let style: (symbol: String, top: NSColor, bottom: NSColor, borderAlpha: CGFloat, ratio: CGFloat) = switch kind {
         case .lockScreen:
@@ -159,21 +177,30 @@ extension SlotIconProvider {
             pointSizeRatio: style.ratio,
             size: size
         )
+        let persistedCG = (sideInt == 64) ? persistGeneratedIconToDisk(image: image, cacheKey: keyString) : nil
         cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
+        storeGeneratedIconLocked(image: image, cgImage: persistedCG, forKey: key)
         cacheLock.unlock()
         return image
     }
 
     func shortcutIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
-        let key = "badge:shortcut:\(Int(side.rounded()))" as NSString
+        let sideInt = Int(side.rounded())
+        let keyString = "badge:shortcut:\(sideInt)"
+        let key = keyString as NSString
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
             cacheLock.unlock()
             return cached
         }
         cacheLock.unlock()
+        if sideInt == 64, let diskCached = loadDiskCachedGeneratedIcon(cacheKey: keyString) {
+            cacheLock.lock()
+            storeGeneratedIconLocked(image: diskCached.image, cgImage: diskCached.cgImage, forKey: key)
+            cacheLock.unlock()
+            return diskCached.image
+        }
 
         let image = badgeSymbolIcon(
             symbolName: "square.stack.3d.up.fill",
@@ -184,21 +211,30 @@ extension SlotIconProvider {
             pointSizeRatio: 0.43,
             size: size
         )
+        let persistedCG = (sideInt == 64) ? persistGeneratedIconToDisk(image: image, cacheKey: keyString) : nil
         cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
+        storeGeneratedIconLocked(image: image, cgImage: persistedCG, forKey: key)
         cacheLock.unlock()
         return image
     }
 
     func returnToPreviousAppIcon(size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
-        let key = "badge:return:\(Int(side.rounded()))" as NSString
+        let sideInt = Int(side.rounded())
+        let keyString = "badge:return:\(sideInt)"
+        let key = keyString as NSString
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
             cacheLock.unlock()
             return cached
         }
         cacheLock.unlock()
+        if sideInt == 64, let diskCached = loadDiskCachedGeneratedIcon(cacheKey: keyString) {
+            cacheLock.lock()
+            storeGeneratedIconLocked(image: diskCached.image, cgImage: diskCached.cgImage, forKey: key)
+            cacheLock.unlock()
+            return diskCached.image
+        }
 
         let image = badgeSymbolIcon(
             symbolName: "arrow.uturn.backward",
@@ -209,8 +245,9 @@ extension SlotIconProvider {
             pointSizeRatio: 0.40,
             size: size
         )
+        let persistedCG = (sideInt == 64) ? persistGeneratedIconToDisk(image: image, cacheKey: keyString) : nil
         cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
+        storeGeneratedIconLocked(image: image, cgImage: persistedCG, forKey: key)
         cacheLock.unlock()
         return image
     }
@@ -258,10 +295,12 @@ extension SlotIconProvider {
 
     func fallbackIcon(name: String, size: CGSize = CGSize(width: 64, height: 64)) -> NSImage {
         let side = max(min(size.width, size.height), 16)
+        let sideInt = Int(side.rounded())
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = cleanName.isEmpty ? "?" : String(cleanName.prefix(1)).uppercased()
         let hueIndex = cleanName.utf8.reduce(0) { ($0 * 31 + Int($1)) % 100 }
-        let key = "fallback:\(Int(side.rounded())):\(label):\(hueIndex)" as NSString
+        let keyString = "fallback:\(sideInt):\(label):\(hueIndex)"
+        let key = keyString as NSString
 
         cacheLock.lock()
         if let cached = generatedIconCache.object(forKey: key) {
@@ -269,6 +308,12 @@ extension SlotIconProvider {
             return cached
         }
         cacheLock.unlock()
+        if sideInt == 64, let diskCached = loadDiskCachedGeneratedIcon(cacheKey: keyString) {
+            cacheLock.lock()
+            storeGeneratedIconLocked(image: diskCached.image, cgImage: diskCached.cgImage, forKey: key)
+            cacheLock.unlock()
+            return diskCached.image
+        }
 
         let targetSize = NSSize(width: side, height: side)
         let image = NSImage(size: targetSize, flipped: false) { rect in
@@ -293,8 +338,9 @@ extension SlotIconProvider {
             return true
         }
 
+        let persistedCG = (sideInt == 64) ? persistGeneratedIconToDisk(image: image, cacheKey: keyString) : nil
         cacheLock.lock()
-        generatedIconCache.setObject(image, forKey: key)
+        storeGeneratedIconLocked(image: image, cgImage: persistedCG, forKey: key)
         cacheLock.unlock()
         return image
     }
