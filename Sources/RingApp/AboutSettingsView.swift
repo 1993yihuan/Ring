@@ -206,6 +206,7 @@ private struct AboutReminderControlsView: View {
                             coordinator.restoreSkippedVersion()
                         }
                         .controlSize(.small)
+                        .pointingHandCursor()
                     }
                 }
             }
@@ -232,6 +233,7 @@ struct AboutButtonStyle: ButtonStyle {
                 }
             }
             .opacity(configuration.isPressed ? 0.85 : 1)
+            .pointingHandCursor()
     }
 }
 

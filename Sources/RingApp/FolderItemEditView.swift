@@ -107,6 +107,7 @@ struct FolderAppCandidatePicker: View {
                             .foregroundStyle(HTMLSpecs.textTertiary)
                     }
                     .buttonStyle(.plain)
+                    .pointingHandCursor()
                 }
 
                 if !allCandidates.isEmpty {
@@ -121,6 +122,7 @@ struct FolderAppCandidatePicker: View {
                 .buttonStyle(.plain)
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(HTMLSpecs.accentBlue)
+                .pointingHandCursor()
                 .help(RingLocalization.text(.folderItemCustomAppHelp))
             }
             .padding(.horizontal, 8)
@@ -146,6 +148,7 @@ struct FolderAppCandidatePicker: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .font(.system(size: 11))
+                    .pointingHandCursor()
                 }
                 .padding(.vertical, 8)
                 .padding(.horizontal, 8)
@@ -183,6 +186,7 @@ struct FolderAppCandidatePicker: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .pointingHandCursor()
                     }
                 }
             }
@@ -311,6 +315,7 @@ struct FolderItemEditSectionView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .pointingHandCursor()
                 }
             }
 
@@ -334,12 +339,14 @@ struct FolderItemEditSectionView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .pointingHandCursor()
 
                         Button(RingLocalization.text(.folderItemSaveChanges)) {
                             onSaveWebURL()
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .pointingHandCursor()
                         .disabled(editWebDraftBinding.wrappedValue.form.resolvedNormalizedURL == nil)
                     }
                 }
@@ -396,12 +403,14 @@ struct FolderItemEditSectionView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .pointingHandCursor()
 
                         Button(RingLocalization.text(.folderItemSaveChanges)) {
                             onSaveShortcut()
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .pointingHandCursor()
                         .disabled(!editShortcutDraftBinding.wrappedValue.isValid)
                     }
                 }
@@ -462,6 +471,7 @@ struct FolderItemEditSectionView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .pointingHandCursor()
             }
 
             if let pendingApp {
@@ -517,12 +527,14 @@ struct FolderItemEditSectionView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .pointingHandCursor()
 
                 Button(RingLocalization.text(.folderItemSaveChanges)) {
                     onSaveFile()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .pointingHandCursor()
                 .disabled(!editor.canSaveFileEdit)
             }
         }

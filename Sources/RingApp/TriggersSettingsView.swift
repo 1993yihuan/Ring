@@ -54,6 +54,7 @@ struct TriggersSettingsPage: View {
                 HStack(alignment: .center, spacing: 12) {
                     Button(RingLocalization.text(.triggersResetDefault)) { trigger.resetToDefault() }
                         .controlSize(.small)
+                        .pointingHandCursor()
                         .disabled(recording)
                     Text(RingLocalization.text(.triggersSaveHint))
                         .font(.system(size: 11.5))
@@ -117,6 +118,7 @@ struct TriggersSettingsPage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointingHandCursor()
         .onHover { inside in
             if inside {
                 hoveredChoice = kind
@@ -154,6 +156,7 @@ struct TriggersSettingsPage: View {
                         if recording { endRecording(released: false) } else { beginRecording() }
                     }
                     .controlSize(.small)
+                    .pointingHandCursor()
                 }
                 Text(RingLocalization.text(.triggersCombinationSubtitle))
                     .font(.system(size: 12))

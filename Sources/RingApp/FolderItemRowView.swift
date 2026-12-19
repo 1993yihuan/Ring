@@ -141,6 +141,7 @@ struct FolderItemRowView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(isEditing ? HTMLSpecs.accentBlue : HTMLSpecs.textTertiary)
+                .pointingHandCursor(enabled: draggedItemID == nil)
                 .help(RingLocalization.text(.folderRowEditHelp))
             }
 
@@ -154,6 +155,7 @@ struct FolderItemRowView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(HTMLSpecs.textTertiary)
+            .pointingHandCursor(enabled: draggedItemID == nil)
             .help(RingLocalization.text(.folderRowDeleteHelp))
         }
         .padding(.horizontal, 8)
@@ -171,6 +173,7 @@ struct FolderItemRowView: View {
                 x: 0,
                 y: isDragging ? 3 : 0)
         .contentShape(Rectangle())
+        .interactiveCursor(isDragging ? .closedHand : .openHand, enabled: canReorder, placement: .background)
         .onHover { inside in
             if inside {
                 hoveredItemID = item.id

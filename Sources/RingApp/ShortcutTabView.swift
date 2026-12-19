@@ -126,6 +126,7 @@ struct ShortcutTabView: View {
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(HTMLSpecs.textBodyMuted)
+                .pointingHandCursor()
             }
             .padding(.horizontal, 16)
             .frame(height: 44)
@@ -184,6 +185,7 @@ struct ShortcutTabView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .pointingHandCursor()
                 .onHover { isChooseFileHovered = $0 }
             }
 
@@ -218,6 +220,7 @@ struct ShortcutTabView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .pointingHandCursor()
                         .disabled(fileDisplayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
 

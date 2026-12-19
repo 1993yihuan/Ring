@@ -161,6 +161,7 @@ struct CustomIconPickerView: View {
                     Capsule()
                         .fill(HTMLSpecs.badgeBackground)
                 )
+                .pointingHandCursor()
             }
 
             if let onDone {
@@ -170,6 +171,7 @@ struct CustomIconPickerView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .font(.system(size: 11))
+                .pointingHandCursor()
             }
         }
     }
@@ -209,6 +211,7 @@ struct CustomIconPickerView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .pointingHandCursor()
                     .help(color.displayName)
                     .accessibilityLabel(color.displayName)
                 }
@@ -239,6 +242,7 @@ struct CustomIconPickerView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .pointingHandCursor()
                     .help(preset.label)
                     .accessibilityLabel(preset.label)
                 }
@@ -263,6 +267,7 @@ struct CustomIconPickerView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .pointingHandCursor()
 
                 if case .image = customIcon {
                     Text(RingLocalization.text(.customIconImageApplied))
@@ -377,6 +382,7 @@ struct CustomIconDisclosureBlock: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(HTMLSpecs.textSecondary)
+                    .pointingHandCursor()
                 }
 
                 Button {
@@ -397,6 +403,7 @@ struct CustomIconDisclosureBlock: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .pointingHandCursor()
             }
 
             if isExpanded {

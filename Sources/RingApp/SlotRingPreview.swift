@@ -154,6 +154,7 @@ struct SlotRingPreview: View {
                         foregroundColor: HTMLSpecs.accentBlue,
                         normalFill: HTMLSpecs.accentBlue.opacity(0.10),
                         hoverFill: HTMLSpecs.accentBlue.opacity(0.18),
+                        isCursorEnabled: !isPreviewAnimating,
                         accessibilityLabel: RingLocalization.format(.previewActionSlotA11y, primaryTitle),
                         accessibilityHint: RingLocalization.format(.previewActionSlotHint, primaryTitle, selected.index + 1)
                     ) {
@@ -165,6 +166,7 @@ struct SlotRingPreview: View {
                         foregroundColor: HTMLSpecs.textBodyMuted,
                         normalFill: HTMLSpecs.badgeBackground,
                         hoverFill: HTMLSpecs.hoverBackground,
+                        isCursorEnabled: !isPreviewAnimating,
                         accessibilityLabel: RingLocalization.text(.previewRemoveA11y),
                         accessibilityHint: RingLocalization.format(.previewRemoveHint, selected.index + 1)
                     ) {
@@ -202,6 +204,7 @@ private struct CenterHubCapsuleButton: View {
     let foregroundColor: Color
     let normalFill: Color
     let hoverFill: Color
+    var isCursorEnabled: Bool = true
     let accessibilityLabel: String
     let accessibilityHint: String
     let action: () -> Void
@@ -222,6 +225,7 @@ private struct CenterHubCapsuleButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointingHandCursor(enabled: isCursorEnabled)
         .onHover { isHovered = $0 }
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(accessibilityHint)

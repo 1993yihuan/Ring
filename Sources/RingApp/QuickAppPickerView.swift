@@ -272,6 +272,7 @@ struct QuickAppPickerView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointingHandCursor()
                 }
             }
             .padding(3)
@@ -293,6 +294,7 @@ struct QuickAppPickerView: View {
                     )
             }
             .buttonStyle(.plain)
+            .pointingHandCursor()
             .help(RingLocalization.text(.commonEscHelp))
         }
         .padding(.horizontal, 16)
@@ -344,6 +346,7 @@ struct QuickAppPickerView: View {
                         .foregroundStyle(HTMLSpecs.textTertiary)
                 }
                 .buttonStyle(.plain)
+                .pointingHandCursor()
             }
         }
         .padding(.horizontal, 16)
@@ -377,6 +380,7 @@ struct QuickAppPickerView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .font(.system(size: 11.5))
+                        .pointingHandCursor()
                         .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -434,6 +438,7 @@ struct QuickAppPickerView: View {
             .font(.system(size: 11.5, weight: .medium))
             .buttonStyle(.plain)
             .foregroundStyle(HTMLSpecs.accentBlue)
+            .pointingHandCursor()
             .help(RingLocalization.text(.appCustomAppHelp))
         }
         .padding(.horizontal, Self.footerHorizontalPadding)
@@ -467,12 +472,14 @@ struct QuickAppPickerView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
+                .pointingHandCursor()
 
                 Button(RingLocalization.text(.commonSave)) {
                     saveWebURL()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
+                .pointingHandCursor()
                 .disabled(urlDraft.form.resolvedNormalizedURL == nil)
             }
             .padding(.horizontal, Self.footerHorizontalPadding)

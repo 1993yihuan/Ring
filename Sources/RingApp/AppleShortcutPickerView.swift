@@ -81,6 +81,7 @@ struct AppleShortcutPickerView: View {
                         .foregroundStyle(HTMLSpecs.textTertiary)
                 }
                 .buttonStyle(.plain)
+                .pointingHandCursor()
             }
 
             if !candidates.isEmpty {
@@ -106,6 +107,7 @@ struct AppleShortcutPickerView: View {
                 .foregroundStyle(HTMLSpecs.accentBlue)
             }
             .buttonStyle(.plain)
+            .pointingHandCursor()
             .disabled(isLoading)
             .help(RingLocalization.text(.shortcutRefreshHelp))
         }
@@ -181,6 +183,7 @@ struct AppleShortcutPickerView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .pointingHandCursor()
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
@@ -199,6 +202,7 @@ struct AppleShortcutPickerView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .pointingHandCursor()
                 .padding(.top, 2)
             }
             .frame(maxWidth: .infinity)
@@ -273,6 +277,7 @@ struct AppleShortcutPickerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointingHandCursor()
         .onHover { inside in
             if inside {
                 hoveredCandidateID = candidate.id
@@ -326,6 +331,7 @@ struct AppleShortcutPickerView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .pointingHandCursor()
                     .disabled(!draft.isValid)
                 }
             }
@@ -431,6 +437,7 @@ struct SystemActionGridView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointingHandCursor()
                 .onHover { inside in
                     if inside {
                         hoveredKind = kind

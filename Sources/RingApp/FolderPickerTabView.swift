@@ -217,6 +217,7 @@ struct FolderPickerTabView: View {
                     )
             }
             .buttonStyle(.plain)
+            .pointingHandCursor()
             .help(RingLocalization.text(.folderIconHelp))
 
             TextField(
@@ -249,6 +250,7 @@ struct FolderPickerTabView: View {
                 )
             }
             .buttonStyle(.plain)
+            .pointingHandCursor()
             .help(RingLocalization.text(.folderIconButtonHelp))
 
             Text(RingLocalization.format(.folderCountRatio, folderItems.count, SlotFolder.maxItemCount))
@@ -345,6 +347,7 @@ struct FolderPickerTabView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
+                .pointingHandCursor()
             }
 
             if !canAddMoreItems {
@@ -398,6 +401,7 @@ struct FolderPickerTabView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .pointingHandCursor()
                 .disabled(addWebDraft.form.resolvedNormalizedURL == nil)
             }
         }
@@ -429,6 +433,7 @@ struct FolderPickerTabView: View {
                 )
         }
         .buttonStyle(.plain)
+        .pointingHandCursor()
     }
 
     private var inlineShortcutAdder: some View {
@@ -492,6 +497,7 @@ struct FolderPickerTabView: View {
             .foregroundStyle(HTMLSpecs.textBodyMuted)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
+            .pointingHandCursor()
 
             Button(RingLocalization.text(.folderSaveButton)) {
                 saveFolder()
@@ -505,6 +511,7 @@ struct FolderPickerTabView: View {
                 Capsule()
                     .fill(HTMLSpecs.accentBlue)
             )
+            .pointingHandCursor()
         }
         .padding(.horizontal, 16)
         .frame(height: 44)

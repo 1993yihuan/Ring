@@ -280,6 +280,7 @@ struct SettingsSegmentedControl<Option: Hashable>: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .pointingHandCursor()
                 .accessibilityLabel(accessibilityLabel(option))
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
@@ -342,6 +343,7 @@ struct SettingsToggleRow: View {
             .labelsHidden()
             .toggleStyle(.switch)
             .tint(HTMLSpecs.accentBlue)
+            .pointingHandCursor(enabled: !isDisabled)
             .disabled(isDisabled)
             .accessibilityLabel(title)
         }

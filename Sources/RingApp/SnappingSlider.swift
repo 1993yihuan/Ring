@@ -4,10 +4,27 @@ import SwiftUI
 
 // MARK: - 原生无刻度虚线 50ms 离散步进滑块（采用零刻度 AppKit 控件 + 精准 50ms 吸附与键盘/无障碍事件）
 
-final class SnappingSlider: NSSlider {
+final class SnappingSlider: NSSlider, InteractiveCursorProviding {
     var onEditingChanged: ((Bool) -> Void)?
     var onValueChanged: ((Double) -> Void)?
     var step: Double = 50
+    private var cursorTrackingArea: NSTrackingArea?
+    private var isPointerTrackedInside: Bool = false
+
+    var activeCursorForHost: NSCursor? {
+        isEnabled ? .pointingHand : nil
+    }
+
+    override var isEnabled: Bool {
+        didSet {
+            guard oldValue != isEnabled else { return }
+            InteractiveCursorCoordinator.handleStateChange(
+                for: self,
+                trackingArea: &cursorTrackingArea,
+                isPointerTrackedInside: &isPointerTrackedInside
+            )
+        }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -105,6 +122,80 @@ final class SnappingSlider: NSSlider {
         onEditingChanged?(false)
         return true
     }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        InteractiveCursorCoordinator.resetCursorRects(for: self)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        InteractiveCursorCoordinator.updateTrackingArea(for: self, storage: &cursorTrackingArea)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if !InteractiveCursorCoordinator.handleCursorUpdate(with: event, for: self) {
+            super.cursorUpdate(with: event)
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        InteractiveCursorCoordinator.handleMouseEntered(
+            with: event,
+            for: self,
+            isPointerTrackedInside: &isPointerTrackedInside
+        )
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        InteractiveCursorCoordinator.handleMouseExited(
+            with: event,
+            for: self,
+            isPointerTrackedInside: &isPointerTrackedInside
+        )
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        InteractiveCursorCoordinator.handleViewWillMove(
+            toWindow: newWindow,
+            for: self,
+            isPointerTrackedInside: &isPointerTrackedInside
+        )
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        InteractiveCursorCoordinator.handleViewDidMoveToWindow(
+            for: self,
+            trackingArea: &cursorTrackingArea,
+            isPointerTrackedInside: &isPointerTrackedInside
+        )
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = frame.size != newSize
+        super.setFrameSize(newSize)
+        if changed {
+            InteractiveCursorCoordinator.handleGeometryChange(
+                for: self,
+                isPointerTrackedInside: &isPointerTrackedInside
+            )
+        }
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        let changed = frame.origin != newOrigin
+        super.setFrameOrigin(newOrigin)
+        if changed {
+            InteractiveCursorCoordinator.handleGeometryChange(
+                for: self,
+                isPointerTrackedInside: &isPointerTrackedInside
+            )
+        }
+    }
 }
 
 struct NativeCleanSlider: NSViewRepresentable {
@@ -138,6 +229,10 @@ struct NativeCleanSlider: NSViewRepresentable {
     func updateNSView(_ nsView: SnappingSlider, context: Context) {
         if nsView.doubleValue != value {
             nsView.doubleValue = value
+        }
+        let envEnabled = context.environment.isEnabled
+        if nsView.isEnabled != envEnabled {
+            nsView.isEnabled = envEnabled
         }
     }
 }

@@ -61,6 +61,7 @@ struct QuickAppCandidateCell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointingHandCursor()
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { inside in
             isHovered = inside

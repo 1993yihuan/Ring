@@ -387,6 +387,7 @@ struct GeneralSettingsPage: View {
                                 model.revealConfiguration()
                             }
                             .controlSize(.small)
+                            .pointingHandCursor()
                         }
 
                         Rectangle()
@@ -460,6 +461,7 @@ struct GeneralSettingsPage: View {
                                         loginItem.openSystemSettingsLoginItems()
                                     }
                                     .controlSize(.small)
+                                    .pointingHandCursor()
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 8)

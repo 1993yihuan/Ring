@@ -192,6 +192,7 @@ struct WebURLFormView: View {
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(canFetchWebMetadata ? HTMLSpecs.accentBlue : HTMLSpecs.textQuaternary)
+                            .pointingHandCursor()
                             .disabled(!canFetchWebMetadata || urlForm.isFetchingMetadata)
 
                             Button {
@@ -206,6 +207,7 @@ struct WebURLFormView: View {
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(HTMLSpecs.accentBlue)
+                            .pointingHandCursor()
 
                             if urlForm.customIcon != nil {
                                 Button(RingLocalization.text(.webRestoreDefault)) {
@@ -214,6 +216,7 @@ struct WebURLFormView: View {
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(HTMLSpecs.textSecondary)
+                                .pointingHandCursor()
                             }
 
                             Spacer()
@@ -296,6 +299,7 @@ struct WebURLFormView: View {
                 .menuIndicator(.hidden)
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
+                .pointingHandCursor()
             }
         }
         .onAppear {

@@ -233,6 +233,7 @@ private struct RingMainCard: View {
                 .shadow(color: HTMLSpecs.cardShadowColor, radius: 1, x: 0, y: 1)
             }
             .buttonStyle(.plain)
+            .pointingHandCursor()
             .help(previewButtonHelp)
         }
         .frame(height: 28)
@@ -420,6 +421,7 @@ private struct RingMainCard: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(HTMLSpecs.accentBlue)
+                    .pointingHandCursor()
                     .accessibilityLabel(RingLocalization.text(.ringCenterLabelTitle))
                 }
                 .frame(maxWidth: .infinity)
