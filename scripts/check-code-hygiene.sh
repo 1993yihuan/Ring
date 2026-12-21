@@ -3,7 +3,8 @@
 #   1. RingCore framework boundary: only approved core frameworks are allowed, and
 #      AppKit usage is frozen to the existing 2-file allowlist (never SwiftUI).
 #   2. Single-file line-count limit: all Swift files under Sources/ and Tests/, plus
-#      shell/Python/Swift automation scripts under scripts/, stay <= 800 lines.
+#      shell/Python/Swift automation scripts under scripts/, stay <= 800 lines
+#      (and emit a non-fatal warning when > 750 lines).
 #   3. Shared ring material theme, appearance, settings controls & cache-pruner boundaries:
 #      light warm-ceramic and dark charcoal-ceramic plate palettes stay in RingMaterialTheme.swift,
 #      NSAppearance(named:) stays in AppearanceMode+AppKit.swift,
@@ -41,11 +42,18 @@ PACKAGE_PATH="${RING_PACKAGE_PATH:-$ROOT/Package.swift}"
 SCRIPTS_DIR="${RING_SCRIPTS_DIR:-$ROOT/scripts}"
 
 DEFAULT_MAX_LINES=800
+WARN_MAX_LINES=750
 violations=0
+warnings=0
 
 violation() {
     echo "代码卫生门禁失败：$1" >&2
     violations=$((violations + 1))
+}
+
+warning() {
+    echo "代码卫生预警：$1" >&2
+    warnings=$((warnings + 1))
 }
 
 # Approved frameworks for RingCore. AppKit is strictly frozen to the 2 legacy files below.
@@ -160,6 +168,8 @@ check_tree_sizes() {
         local rel="${prefix}/${file#"$dir"/}"
         if [ "$lines" -gt "$DEFAULT_MAX_LINES" ]; then
             violation "${rel} 共 ${lines} 行，超过上限 ${DEFAULT_MAX_LINES} 行（请拆分模块，不要继续往大文件堆砌）"
+        elif [ "$lines" -gt "$WARN_MAX_LINES" ]; then
+            warning "${rel} 共 ${lines} 行，接近上限 ${DEFAULT_MAX_LINES} 行（预警阈值 ${WARN_MAX_LINES} 行，建议尽快拆分）"
         fi
     done < <(wc -l "${files[@]}")
 }
@@ -474,4 +484,9 @@ if [ "$violations" -gt 0 ]; then
     exit 2
 fi
 
-echo "OK code hygiene: ${checked_files} Swift files + ${checked_scripts} scripts checked (imports, line-count, theme/appearance/settings/pruner, test-scratch/script-tmp, docs/i18n/website sync, StrictConcurrency, scanner & haptic guards clean)"
+warning_suffix=""
+if [ "$warnings" -gt 0 ]; then
+    warning_suffix=" (${warnings} line-count warnings > ${WARN_MAX_LINES})"
+fi
+
+echo "OK code hygiene: ${checked_files} Swift files + ${checked_scripts} scripts checked (imports, line-count, theme/appearance/settings/pruner, test-scratch/script-tmp, docs/i18n/website sync, StrictConcurrency, scanner & haptic guards clean)${warning_suffix}"

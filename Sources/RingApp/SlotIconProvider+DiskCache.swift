@@ -41,63 +41,94 @@ extension SlotIconProvider {
         return rasterized.cgImage
     }
 
-    func folderChildrenStamp(for previewItems: [FolderItem]) -> FileStamp {
-        var h1: UInt64 = 0xcbf2_9ce4_8422_2325
-        var h2: UInt64 = 0x8422_2325_cbf2_9ce4
+    private struct Hash128 {
+        private(set) var low: UInt64 = 0xcbf2_9ce4_8422_2325
+        private(set) var high: UInt64 = 0x8422_2325_cbf2_9ce4
+
         @inline(__always)
-        func mix(_ value: UInt64) {
-            h1 ^= value
-            h1 &*= 0x0000_0100_0000_01b3
-            h2 &+= value &+ 0x9e37_79b9_7f4a_7c15
-            h2 ^= h2 >> 30
-            h2 &*= 0xbf58_476d_1ce4_e5b9
+        mutating func mix(_ value: UInt64) {
+            low ^= value
+            low &*= 0x0000_0100_0000_01b3
+            high &+= value &+ 0x9e37_79b9_7f4a_7c15
+            high ^= high >> 30
+            high &*= 0xbf58_476d_1ce4_e5b9
         }
+
+        @inline(__always)
+        mutating func mix(_ value: Int) {
+            mix(UInt64(bitPattern: Int64(value)))
+        }
+
+        @inline(__always)
+        mutating func mix(stamp: FileStamp, includeInfoPlist: Bool) {
+            mix(stamp.inode)
+            mix(stamp.mtimeSec)
+            mix(stamp.mtimeNsec)
+            if includeInfoPlist {
+                mix(stamp.infoPlistMtimeSec)
+                mix(stamp.infoPlistMtimeNsec)
+            }
+        }
+
+        @inline(__always)
+        mutating func mix(utf8 text: String) {
+            for byte in text.utf8 {
+                mix(UInt64(byte))
+            }
+        }
+
+        var hexString: String {
+            String(format: "%016llx%016llx", low, high)
+        }
+    }
+
+    func folderChildrenStamp(for previewItems: [FolderItem]) -> FileStamp {
+        var hash = Hash128()
         for item in previewItems {
             switch item.action {
             case .app(let app):
                 if let s = Self.fileStamp(atPath: app.path, checkBundleInfoPlist: true) {
-                    mix(s.inode); mix(UInt64(bitPattern: Int64(s.mtimeSec))); mix(UInt64(bitPattern: Int64(s.mtimeNsec)))
-                    mix(UInt64(bitPattern: Int64(s.infoPlistMtimeSec))); mix(UInt64(bitPattern: Int64(s.infoPlistMtimeNsec)))
+                    hash.mix(stamp: s, includeInfoPlist: true)
                 } else {
-                    mix(0xDEAD_BEEF)
+                    hash.mix(0xDEAD_BEEF)
                 }
             case .file(let file):
                 if case .image(let fileName) = file.customIcon, CustomSlotIcon.isValidImageFileName(fileName) {
                     let p = customIconsDirectory.appendingPathComponent(fileName, isDirectory: false).path
                     if let s = Self.fileStamp(atPath: p, checkBundleInfoPlist: false) {
-                        mix(s.inode); mix(UInt64(bitPattern: Int64(s.mtimeSec))); mix(UInt64(bitPattern: Int64(s.mtimeNsec)))
+                        hash.mix(stamp: s, includeInfoPlist: false)
                     }
                 } else if let s = Self.fileStamp(atPath: file.path, checkBundleInfoPlist: false) {
-                    mix(s.inode); mix(UInt64(bitPattern: Int64(s.mtimeSec))); mix(UInt64(bitPattern: Int64(s.mtimeNsec)))
+                    hash.mix(stamp: s, includeInfoPlist: false)
                 } else {
-                    mix(0xDEAD_BEEF)
+                    hash.mix(0xDEAD_BEEF)
                 }
             case .webURL(let web):
                 if case .image(let fileName) = web.customIcon, CustomSlotIcon.isValidImageFileName(fileName) {
                     let p = customIconsDirectory.appendingPathComponent(fileName, isDirectory: false).path
                     if let s = Self.fileStamp(atPath: p, checkBundleInfoPlist: false) {
-                        mix(s.inode); mix(UInt64(bitPattern: Int64(s.mtimeSec))); mix(UInt64(bitPattern: Int64(s.mtimeNsec)))
+                        hash.mix(stamp: s, includeInfoPlist: false)
                     }
                 } else if let fileName = web.cachedIconFileName, !fileName.isEmpty {
                     let p = faviconCacheDirectory.appendingPathComponent(fileName, isDirectory: false).path
                     if let s = Self.fileStamp(atPath: p, checkBundleInfoPlist: false) {
-                        mix(s.inode); mix(UInt64(bitPattern: Int64(s.mtimeSec))); mix(UInt64(bitPattern: Int64(s.mtimeNsec)))
+                        hash.mix(stamp: s, includeInfoPlist: false)
                     }
                 }
             case .shortcut(let shortcut):
                 if case .image(let fileName) = shortcut.customIcon, CustomSlotIcon.isValidImageFileName(fileName) {
                     let p = customIconsDirectory.appendingPathComponent(fileName, isDirectory: false).path
                     if let s = Self.fileStamp(atPath: p, checkBundleInfoPlist: false) {
-                        mix(s.inode); mix(UInt64(bitPattern: Int64(s.mtimeSec))); mix(UInt64(bitPattern: Int64(s.mtimeNsec)))
+                        hash.mix(stamp: s, includeInfoPlist: false)
                     }
                 }
             case .systemAction:
-                mix(1)
+                hash.mix(1)
             }
         }
         return FileStamp(
-            inode: h1,
-            mtimeSec: Int(truncatingIfNeeded: Int64(bitPattern: h2)),
+            inode: hash.low,
+            mtimeSec: Int(truncatingIfNeeded: Int64(bitPattern: hash.high)),
             mtimeNsec: 0,
             infoPlistMtimeSec: previewItems.count,
             infoPlistMtimeNsec: 0
@@ -312,15 +343,8 @@ extension SlotIconProvider {
     }
 
     private static func hashKey128(_ text: String) -> String {
-        var h1: UInt64 = 0xcbf2_9ce4_8422_2325
-        var h2: UInt64 = 0x8422_2325_cbf2_9ce4
-        for byte in text.utf8 {
-            h1 ^= UInt64(byte)
-            h1 &*= 0x0000_0100_0000_01b3
-            h2 &+= UInt64(byte) &+ 0x9e37_79b9_7f4a_7c15
-            h2 ^= h2 >> 30
-            h2 &*= 0xbf58_476d_1ce4_e5b9
-        }
-        return String(format: "%016llx%016llx", h1, h2)
+        var hash = Hash128()
+        hash.mix(utf8: text)
+        return hash.hexString
     }
 }

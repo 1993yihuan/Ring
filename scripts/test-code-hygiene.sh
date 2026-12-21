@@ -683,6 +683,34 @@ cp "$f44/README.md" "$f48/README.md"
 cp "$f43/README.en.md" "$f48/README.en.md"
 expect_pass "GeneralSettingsPage 复用 SettingsToggleRow 且双语 README 全量同步" "$f48/Sources" "$f48/Tests" "$f48/README.md" "$ROOT/website/index.html" "$ROOT/Package.swift" "$f48/README.en.md"
 
+# 50. 单文件超过 750 行但未超 800 行 -> 放行（exit 0）且输出行数预警。
+f49="$WORK/near-limit-warning"
+mkdir -p "$f49/Sources/RingApp" "$f49/Tests/RingCoreTests"
+awk 'BEGIN { for (i=1; i<=760; i++) print "// line " i }' > "$f49/Sources/RingApp/NearLimitView.swift"
+set +e
+warn_out="$(RING_SOURCES_DIR="$f49/Sources" RING_TESTS_DIR="$f49/Tests" "$ROOT/scripts/check-code-hygiene.sh" 2>&1)"
+warn_code=$?
+set -e
+if [ "$warn_code" -eq 0 ] && printf '%s\n' "$warn_out" | grep -Fq '代码卫生预警：Sources/RingApp/NearLimitView.swift 共 760 行'; then
+    check "超过 750 行输出非阻断预警（exit=0）" 1 "$(printf '%s\n' "$warn_out" | grep -F '代码卫生预警：' | head -1)"
+else
+    check "超过 750 行输出非阻断预警（exit=0）" 0 "退出码 ${warn_code}，output=${warn_out}"
+fi
+
+# 51. 单文件未超过 750 行 -> 放行（exit 0）且无行数预警。
+f50="$WORK/under-warn-limit"
+mkdir -p "$f50/Sources/RingApp" "$f50/Tests/RingCoreTests"
+awk 'BEGIN { for (i=1; i<=740; i++) print "// line " i }' > "$f50/Sources/RingApp/CleanSizeView.swift"
+set +e
+clean_out="$(RING_SOURCES_DIR="$f50/Sources" RING_TESTS_DIR="$f50/Tests" "$ROOT/scripts/check-code-hygiene.sh" 2>&1)"
+clean_code=$?
+set -e
+if [ "$clean_code" -eq 0 ] && ! printf '%s\n' "$clean_out" | grep -Fq '代码卫生预警：'; then
+    check "未超过 750 行不触发行数预警（exit=0）" 1 "$clean_out"
+else
+    check "未超过 750 行不触发行数预警（exit=0）" 0 "退出码 ${clean_code}，output=${clean_out}"
+fi
+
 rm -rf "$WORK"
 
 if [ "$failures" -eq 0 ]; then

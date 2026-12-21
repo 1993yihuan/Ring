@@ -351,6 +351,104 @@ final class PerformanceOptimizationV2Tests: XCTestCase {
         XCTAssertNotNil(provider.generatedIconCache.object(forKey: "badge:return:64"))
     }
 
+    func testPrewarmDistinguishesCustomIconsForSameTarget() throws {
+        let scratch = testScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let sampleFile = scratch.appendingPathComponent("notes.txt")
+        try Data("hello".utf8).write(to: sampleFile)
+
+        let customDir = scratch.appendingPathComponent(CustomIconImageStore.directoryName, isDirectory: true)
+        try FileManager.default.createDirectory(at: customDir, withIntermediateDirectories: true)
+        let imgAName = "custom-a.png"
+        let imgBName = "custom-b.png"
+        for (fileName, color) in [(imgAName, NSColor.systemBlue), (imgBName, NSColor.systemRed)] {
+            let rep = try XCTUnwrap(NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: 32,
+                pixelsHigh: 32,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            color.setFill()
+            NSRect(x: 0, y: 0, width: 32, height: 32).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            try png.write(to: customDir.appendingPathComponent(fileName))
+        }
+
+        let provider = SlotIconProvider(dataDirectory: scratch)
+        let slots: [Slot] = [
+            Slot(action: .file(FileReference(
+                path: sampleFile.path,
+                displayName: "Notes A",
+                isDirectory: false,
+                customIcon: .symbol(name: "star.fill", color: .blue)
+            ))),
+            Slot(action: .file(FileReference(
+                path: sampleFile.path,
+                displayName: "Notes B",
+                isDirectory: false,
+                customIcon: .symbol(name: "bolt.fill", color: .orange)
+            ))),
+            Slot(action: .webURL(WebURLReference(
+                urlString: "https://example.com",
+                displayName: "Example A",
+                customIcon: .symbol(name: "globe", color: .teal)
+            ))),
+            Slot(action: .webURL(WebURLReference(
+                urlString: "https://example.com",
+                displayName: "Example B",
+                customIcon: .image(fileName: imgAName)
+            ))),
+            Slot(action: .shortcut(ShortcutReference(
+                shortcutName: "Daily Sync",
+                customIcon: .symbol(name: "wand.and.stars", color: .purple)
+            ))),
+            Slot(action: .shortcut(ShortcutReference(
+                shortcutName: "Daily Sync",
+                customIcon: .image(fileName: imgBName)
+            )))
+        ]
+
+        provider.prewarm(slots: slots, size: CGSize(width: 64, height: 64), isDark: false)
+        provider.prewarmQueue.sync {}
+
+        let expectedSymbolKeys = [
+            "custom-sym:star.fill:blue:64:light",
+            "custom-sym:bolt.fill:orange:64:light",
+            "custom-sym:globe:teal:64:light",
+            "custom-sym:wand.and.stars:purple:64:light"
+        ]
+        for key in expectedSymbolKeys {
+            let image = try XCTUnwrap(
+                provider.generatedIconCache.object(forKey: key as NSString),
+                "Expected prewarmed symbol icon for key \(key)"
+            )
+            XCTAssertTrue(provider.hasCachedCGImageForTesting(image))
+        }
+
+        for fileName in [imgAName, imgBName] {
+            let stamp = try XCTUnwrap(SlotIconProvider.fileStamp(
+                atPath: customDir.appendingPathComponent(fileName).path,
+                checkBundleInfoPlist: false
+            ))
+            let key = "custom-img:\(fileName):\(stamp.inode):\(stamp.mtimeSec):\(stamp.mtimeNsec):64:light" as NSString
+            let image = try XCTUnwrap(
+                provider.generatedIconCache.object(forKey: key),
+                "Expected prewarmed custom image icon for \(fileName)"
+            )
+            XCTAssertTrue(provider.hasCachedCGImageForTesting(image))
+        }
+    }
+
     func testLauncherWindowPIDSnapshotAvoidsSyncIPCWithinTTLAndExpiresCleanly() {
         let clock = TestClock(100)
         let counter = CounterBox()
