@@ -46,6 +46,8 @@ public enum RingMessageStringKey: String, RingLocalizableKey {
     case dispatchAppNotFound
     case dispatchInvalidURL
     case dispatchBrowserMissing
+    case browserTabSwitchFailed
+    case browserNewTabFailed
     case dispatchFileNotFound
     case dispatchLockScreenFailed
     case dispatchSystemActionFailed
@@ -273,6 +275,10 @@ public enum RingMessageStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "网址无效，无法打开：{0}", en: "Invalid URL, cannot open: {0}")
         case .dispatchBrowserMissing:
             return LocalizedPair(zh: "指定的浏览器「{0}」不存在或可能已卸载，请在设置中改用系统默认浏览器。", en: "Selected browser \"{0}\" was not found. Switch to the system default browser in Settings.")
+        case .browserTabSwitchFailed:
+            return LocalizedPair(zh: "切换浏览器标签失败，窗口或标签可能已关闭。", en: "Could not switch the browser tab. The window or tab may have closed.")
+        case .browserNewTabFailed:
+            return LocalizedPair(zh: "新建浏览器标签失败，窗口可能已关闭。", en: "Could not open a new browser tab. The window may have closed.")
         case .dispatchFileNotFound:
             return LocalizedPair(zh: "目标文件或文件夹不存在：{0}", en: "File or folder not found: {0}")
         case .dispatchLockScreenFailed:

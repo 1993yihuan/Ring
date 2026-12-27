@@ -38,6 +38,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     var subArcCachedShowAppBadges: Bool = LauncherConfiguration.defaultShowAppBadges
     var subArcCachedBadgeSnapshot: SlotBadgeSnapshot = .empty
     var subArcDebounceTask: Task<Void, Never>?
+    /// Browser-tab second ring: snapshots are keyed by main-ring slot and live for one ring round.
+    var browserTabSnapshots: [Int: BrowserTabSnapshot] = [:]
+    var browserTabUnavailable: Set<Int> = []
+    var browserTabProbeInFlight: Set<Int> = []
+    var browserTabProbeTasks: [Int: Task<Void, Never>] = [:]
+    var browserTabProbeGeneration: UInt64 = 0
+    var browserTabArcPresentationSnapshot: BrowserTabArcPresentationSnapshot?
     var latestPointerScreenLocation: CGPoint?
     var activeFrontmostIdentity: RunningAppIdentity?
     var activeBadgeSnapshot: SlotBadgeSnapshot = .empty

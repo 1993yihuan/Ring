@@ -104,7 +104,8 @@ public enum RingSubArcPointer {
                             ringCenter: CGPoint,
                             unit: CGFloat,
                             slots: [Slot],
-                            visibleSlotCount: Int) -> RingSubArcStepResult {
+                            visibleSlotCount: Int,
+                            browserTabs: [Int: BrowserTabSnapshot] = [:]) -> RingSubArcStepResult {
         let dx = cursor.x - ringCenter.x
         let dy = cursor.y - ringCenter.y
         let distance = hypot(dx, dy)
@@ -146,6 +147,7 @@ public enum RingSubArcPointer {
                                                   slotIndex: slotIndex,
                                                   distance: distance,
                                                   slots: slots,
+                                                  browserTabs: browserTabs,
                                                   priorPending: state.pendingFolderSlot)
                 }
 
@@ -191,6 +193,7 @@ public enum RingSubArcPointer {
                                               slotIndex: slotIndex,
                                               distance: distance,
                                               slots: slots,
+                                              browserTabs: browserTabs,
                                               priorPending: state.pendingFolderSlot)
             }
 
@@ -240,6 +243,7 @@ public enum RingSubArcPointer {
                                           slotIndex: slotIndex,
                                           distance: distance,
                                           slots: slots,
+                                          browserTabs: browserTabs,
                                           priorPending: state.pendingFolderSlot)
         }
 
@@ -247,10 +251,37 @@ public enum RingSubArcPointer {
                                       slotIndex: slotIndex,
                                       distance: distance,
                                       slots: slots,
+                                      browserTabs: browserTabs,
                                       priorPending: state.pendingFolderSlot)
     }
 
-    /// Commits a pending 40ms folder debounce expansion if `state.pendingFolderSlot == expectedFolderSlot`.
+    /// Number of items an anchor slot's second ring would show (folder items up to 6, or up to
+    /// 10 tabs for a supported browser slot with a loaded snapshot). Nil when the slot does not
+    /// expand, so the folder and browser-tab paths share one expansion rule.
+    public static func expandableItemCount(slotIndex: Int,
+                                           slots: [Slot],
+                                           browserTabs: [Int: BrowserTabSnapshot] = [:]) -> Int? {
+        guard slots.indices.contains(slotIndex),
+              let action = slots[slotIndex].action else {
+            return nil
+        }
+        switch action {
+        case .folder(let folder):
+            return folder.items.isEmpty ? nil : folder.items.count
+        case .app(let reference):
+            guard BrowserTabs.browser(for: reference) != nil,
+                  let snapshot = browserTabs[slotIndex],
+                  snapshot.visibleTabCount > 0 else {
+                return nil
+            }
+            // Numbered tabs followed by the final "New Tab" selection button.
+            return snapshot.visibleTabCount + 1
+        default:
+            return nil
+        }
+    }
+
+    /// Commits a pending 40ms sub-arc debounce expansion if `state.pendingFolderSlot == expectedFolderSlot`.
     public static func expandPendingFolder(state: RingSubArcState,
                                            expectedFolderSlot: Int,
                                            ringCenter: CGPoint,
@@ -258,19 +289,22 @@ public enum RingSubArcPointer {
                                            slots: [Slot],
                                            visibleSlotCount: Int,
                                            visibleFrame: CGRect?,
-                                           cursor: CGPoint? = nil) -> RingSubArcState {
+                                           cursor: CGPoint? = nil,
+                                           browserTabs: [Int: BrowserTabSnapshot] = [:]) -> RingSubArcState {
         guard state.pendingFolderSlot == expectedFolderSlot,
               expectedFolderSlot >= 0,
               expectedFolderSlot < visibleSlotCount,
-              slots.indices.contains(expectedFolderSlot),
-              case .folder(let folder)? = slots[expectedFolderSlot].action,
-              !folder.items.isEmpty,
+              let itemCount = expandableItemCount(slotIndex: expectedFolderSlot,
+                                                  slots: slots,
+                                                  browserTabs: browserTabs),
               let geometry = RingSubArcLayout.computeLayout(ringCenter: ringCenter,
                                                             unit: unit,
                                                             parentSlotIndex: expectedFolderSlot,
                                                             visibleSlotCount: visibleSlotCount,
-                                                            itemCount: folder.items.count,
-                                                            visibleFrame: visibleFrame) else {
+                                                            itemCount: itemCount,
+                                                            visibleFrame: visibleFrame,
+                                                            maxItemCount: subArcMaxItemCount(slotIndex: expectedFolderSlot,
+                                                                                             slots: slots)) else {
             return state
         }
 
@@ -311,7 +345,8 @@ public enum RingSubArcPointer {
                     ringCenter: ringCenter,
                     unit: unit,
                     slots: slots,
-                    visibleSlotCount: visibleSlotCount).state
+                    visibleSlotCount: visibleSlotCount,
+                    browserTabs: browserTabs).state
     }
 
     /// Computes remaining radial distance along the outward unit vector from `cursor` to the edge
@@ -355,20 +390,24 @@ public enum RingSubArcPointer {
                                      ringCenter: CGPoint,
                                      unit: CGFloat,
                                      slots: [Slot],
-                                     visibleSlotCount: Int) -> RingSubArcReleaseAction {
+                                     visibleSlotCount: Int,
+                                     browserTabs: [Int: BrowserTabSnapshot] = [:]) -> RingSubArcReleaseAction {
         let evaluated = step(state: state,
                              cursor: cursor,
                              ringCenter: ringCenter,
                              unit: unit,
                              slots: slots,
-                             visibleSlotCount: visibleSlotCount)
+                             visibleSlotCount: visibleSlotCount,
+                             browserTabs: browserTabs)
 
         if evaluated.zone == .outerArc,
            let folderSlot = evaluated.state.expandedFolderSlot,
            let itemIndex = evaluated.state.focusedItemIndex,
-           slots.indices.contains(folderSlot),
-           case .folder(let folder)? = slots[folderSlot].action,
-           folder.items.indices.contains(itemIndex) {
+           let itemCount = expandableItemCount(slotIndex: folderSlot,
+                                               slots: slots,
+                                               browserTabs: browserTabs),
+           itemIndex >= 0,
+           itemIndex < itemCount {
             return .launchSubArcItem(folderSlot: folderSlot, itemIndex: itemIndex)
         }
 
@@ -408,10 +447,21 @@ public enum RingSubArcPointer {
         return Int(((normalized + step / 2) / step).rounded(.down)) % slotCount
     }
 
+    private static func subArcMaxItemCount(slotIndex: Int, slots: [Slot]) -> Int {
+        guard slots.indices.contains(slotIndex), let action = slots[slotIndex].action else {
+            return SlotFolder.maxItemCount
+        }
+        if case .app(let reference) = action, BrowserTabs.browser(for: reference) != nil {
+            return BrowserTabs.maxTabArcItemCount
+        }
+        return SlotFolder.maxItemCount
+    }
+
     private static func handleCollapsedMainRing(state: RingSubArcState,
                                                 slotIndex: Int?,
                                                 distance: CGFloat,
                                                 slots: [Slot],
+                                                browserTabs: [Int: BrowserTabSnapshot],
                                                 priorPending: Int?) -> RingSubArcStepResult {
         var nextState = state
         nextState.expandedFolderSlot = nil
@@ -421,9 +471,9 @@ public enum RingSubArcPointer {
         nextState.anchorDistance = nil
 
         guard let slotIndex,
-              slots.indices.contains(slotIndex),
-              case .folder(let folder)? = slots[slotIndex].action,
-              !folder.items.isEmpty else {
+              expandableItemCount(slotIndex: slotIndex,
+                                  slots: slots,
+                                  browserTabs: browserTabs) != nil else {
             nextState.collapse()
             return RingSubArcStepResult(state: nextState,
                                         mainSlotIndex: slotIndex,

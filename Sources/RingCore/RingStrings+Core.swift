@@ -35,6 +35,13 @@ public enum RingCoreStringKey: String, RingLocalizableKey {
     case centerEmptyAction
     case centerEmptyFolder
     case centerFolderSubtitle
+    case centerBrowserTabSubtitle
+    case centerTabSwitchHold
+    case centerTabSwitchClick
+    case centerTabNewHold
+    case centerTabNewClick
+    case browserTabItemName
+    case browserNewTabItemName
     case centerHoldToLaunch
     case centerClickToLaunch
     case previousAppFallback
@@ -172,6 +179,20 @@ public enum RingCoreStringKey: String, RingLocalizableKey {
             return LocalizedPair(zh: "空文件夹", en: "Empty folder")
         case .centerFolderSubtitle:
             return LocalizedPair(zh: "{0} 项 · 向外滑选", en: "{0} items · Slide out")
+        case .centerBrowserTabSubtitle:
+            return LocalizedPair(zh: "{0} 个标签 · 向外滑选", en: "{0} tabs · Slide out")
+        case .centerTabSwitchHold:
+            return LocalizedPair(zh: "松手切换", en: "Release to switch")
+        case .centerTabSwitchClick:
+            return LocalizedPair(zh: "点击切换", en: "Click to switch")
+        case .centerTabNewHold:
+            return LocalizedPair(zh: "松手新建标签", en: "Release to open new tab")
+        case .centerTabNewClick:
+            return LocalizedPair(zh: "点击新建标签", en: "Click to open new tab")
+        case .browserTabItemName:
+            return LocalizedPair(zh: "标签 {0}", en: "Tab {0}")
+        case .browserNewTabItemName:
+            return LocalizedPair(zh: "新建标签", en: "New Tab")
         case .centerHoldToLaunch:
             return LocalizedPair(zh: "松手启动", en: "Release to open")
         case .centerClickToLaunch:

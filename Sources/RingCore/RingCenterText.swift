@@ -119,6 +119,49 @@ public enum RingCenter {
         return RingCenterText(title: title, action: subtitle)
     }
 
+    /// Copy shown in the ring center when hovering a browser slot whose second ring lists tabs.
+    public static func browserTabText(name: String,
+                                      tabCount: Int,
+                                      showCenterLabel: Bool = true) -> RingCenterText {
+        guard showCenterLabel else {
+            return RingCenterText(title: nil, action: nil)
+        }
+        let resolvedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let subtitle = RingLocalization.format(.centerBrowserTabSubtitle, max(0, tabCount))
+        return RingCenterText(title: resolvedName.isEmpty ? nil : resolvedName, action: subtitle)
+    }
+
+    /// Copy shown in the ring center when hovering a numbered tab slot on the second ring.
+    /// Uses the real browser tab title when known, falling back to "Tab N".
+    public static func browserTabItemText(tabNumber: Int,
+                                          tabTitle: String? = nil,
+                                          mode: RingInputMode,
+                                          showCenterLabel: Bool = true) -> RingCenterText {
+        guard showCenterLabel else {
+            return RingCenterText(title: nil, action: nil)
+        }
+        let resolvedTitle = tabTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = resolvedTitle.isEmpty
+            ? RingLocalization.format(.browserTabItemName, max(1, tabNumber))
+            : resolvedTitle
+        let actionCopy = mode == .holdToLaunch
+            ? RingLocalization.text(.centerTabSwitchHold)
+            : RingLocalization.text(.centerTabSwitchClick)
+        return RingCenterText(title: title, action: actionCopy)
+    }
+
+    /// Copy shown in the ring center when hovering the final "New Tab" button of the tab ring.
+    public static func browserNewTabItemText(mode: RingInputMode,
+                                             showCenterLabel: Bool = true) -> RingCenterText {
+        guard showCenterLabel else {
+            return RingCenterText(title: nil, action: nil)
+        }
+        let actionCopy = mode == .holdToLaunch
+            ? RingLocalization.text(.centerTabNewHold)
+            : RingLocalization.text(.centerTabNewClick)
+        return RingCenterText(title: RingLocalization.text(.browserNewTabItemName), action: actionCopy)
+    }
+
     /// Copy shown in the ring center when hovering a focused child item in the outer sub-arc.
     public static func subArcItemText(name: String,
                                       mode: RingInputMode,
