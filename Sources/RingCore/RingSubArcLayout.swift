@@ -115,7 +115,8 @@ public enum RingSubArcLayout {
                                      parentSlotIndex: Int,
                                      visibleSlotCount: Int,
                                      itemCount: Int,
-                                     visibleFrame: CGRect?) -> RingSubArcGeometry? {
+                                     visibleFrame: CGRect?,
+                                     maxItemCount: Int = SlotFolder.maxItemCount) -> RingSubArcGeometry? {
         guard visibleSlotCount > 0,
               parentSlotIndex >= 0,
               parentSlotIndex < visibleSlotCount,
@@ -123,7 +124,7 @@ public enum RingSubArcLayout {
             return nil
         }
 
-        let clampedCount = min(itemCount, SlotFolder.maxItemCount)
+        let clampedCount = min(itemCount, max(1, maxItemCount))
         let parentOffset = RingLayout.slotOffset(parentSlotIndex, count: visibleSlotCount)
         let parentAngle = atan2(parentOffset.y, parentOffset.x)
 

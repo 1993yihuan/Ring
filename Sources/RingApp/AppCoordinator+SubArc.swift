@@ -14,6 +14,15 @@ extension AppCoordinator {
         subArcCachedFrontmostIdentity = nil
         subArcCachedShowAppBadges = LauncherConfiguration.defaultShowAppBadges
         subArcCachedBadgeSnapshot = .empty
+        browserTabProbeGeneration &+= 1
+        for task in browserTabProbeTasks.values {
+            task.cancel()
+        }
+        browserTabProbeTasks.removeAll()
+        browserTabProbeInFlight.removeAll()
+        browserTabSnapshots.removeAll()
+        browserTabUnavailable.removeAll()
+        browserTabArcPresentationSnapshot = nil
         ringView?.overrideCenterText = nil
         subArcView?.resetAnimations()
         subArcPanel.orderOut(nil)
@@ -28,7 +37,8 @@ extension AppCoordinator {
             _ = hapticTracker.handleSubArcPointerUpdate(target: target,
                                                         slots: session.slots,
                                                         isRingVisible: true,
-                                                        isEnabled: false)
+                                                        isEnabled: false,
+                                                        browserTabs: browserTabSnapshots)
             ringView?.overrideCenterText = resolveOverrideCenterText(mainDecision: initialDecision)
         }
     }
@@ -45,7 +55,8 @@ extension AppCoordinator {
                                                 ringCenter: ringCenter,
                                                 unit: unit,
                                                 slots: session.slots,
-                                                visibleSlotCount: session.config.visibleSlotCount)
+                                                visibleSlotCount: session.config.visibleSlotCount,
+                                                browserTabs: browserTabSnapshots)
 
         if stepResult.shouldCancelPendingDebounce {
             subArcDebounceTask?.cancel()
@@ -57,6 +68,9 @@ extension AppCoordinator {
 
         if let debounceSlot = stepResult.shouldScheduleDebounceForSlot {
             scheduleFolderDebounce(forSlot: debounceSlot)
+        }
+        if stepResult.zone == .mainRing, let hoveredSlot = stepResult.mainSlotIndex {
+            requestBrowserTabProbeIfNeeded(slotIndex: hoveredSlot)
         }
 
         let effectiveDecision: RingPointerDecision?
@@ -74,7 +88,8 @@ extension AppCoordinator {
         if hapticTracker.handleSubArcPointerUpdate(target: target,
                                                    slots: session.slots,
                                                    isRingVisible: session.isVisible,
-                                                   isEnabled: allowHaptics && session.config.hapticFeedbackEnabled) {
+                                                   isEnabled: allowHaptics && session.config.hapticFeedbackEnabled,
+                                                   browserTabs: browserTabSnapshots) {
             hapticPerformer.performSelectionFeedback()
         }
     }
@@ -103,7 +118,8 @@ extension AppCoordinator {
                                                       ringCenter: ringCenter,
                                                       unit: unit,
                                                       slots: session.slots,
-                                                      visibleSlotCount: session.config.visibleSlotCount)
+                                                      visibleSlotCount: session.config.visibleSlotCount,
+                                                      browserTabs: browserTabSnapshots)
 
         switch release {
         case .launchSubArcItem(let folderSlot, let itemIndex):
@@ -148,7 +164,8 @@ extension AppCoordinator {
                 slots: self.session.slots,
                 visibleSlotCount: self.session.config.visibleSlotCount,
                 visibleFrame: visibleFrame,
-                cursor: self.latestPointerScreenLocation)
+                cursor: self.latestPointerScreenLocation,
+                browserTabs: self.browserTabSnapshots)
 
             let wasExpanded = self.subArcState.expandedFolderSlot != nil
             self.subArcState = nextState
@@ -168,7 +185,8 @@ extension AppCoordinator {
             if self.hapticTracker.handleSubArcPointerUpdate(target: target,
                                                             slots: self.session.slots,
                                                             isRingVisible: self.session.isVisible,
-                                                            isEnabled: self.session.config.hapticFeedbackEnabled) {
+                                                            isEnabled: self.session.config.hapticFeedbackEnabled,
+                                                            browserTabs: self.browserTabSnapshots) {
                 self.hapticPerformer.performSelectionFeedback()
             }
         }
@@ -182,22 +200,51 @@ extension AppCoordinator {
                                                     fallbackVisibleFrame: NSScreen.main?.visibleFrame)
     }
 
+    private func clearSubArcPanelPresentation() {
+        subArcPresentationSnapshot = nil
+        subArcCachedFolder = nil
+        browserTabArcPresentationSnapshot = nil
+        if subArcPanel.isVisible {
+            subArcView?.resetAnimations()
+            subArcPanel.orderOut(nil)
+        }
+    }
+
     private func syncSubArcPanelPresentation(wasExpanded: Bool) {
         guard session.isVisible,
-              let folderSlot = subArcState.expandedFolderSlot,
+              let anchorSlot = subArcState.expandedFolderSlot,
               let subGeometry = subArcState.geometry,
-              session.slots.indices.contains(folderSlot),
-              case .folder(let folder)? = session.slots[folderSlot].action,
-              !folder.items.isEmpty else {
-            subArcPresentationSnapshot = nil
-            subArcCachedFolder = nil
-            if subArcPanel.isVisible {
-                subArcView?.resetAnimations()
-                subArcPanel.orderOut(nil)
-            }
+              session.slots.indices.contains(anchorSlot),
+              let action = session.slots[anchorSlot].action else {
+            clearSubArcPanelPresentation()
             return
         }
 
+        switch action {
+        case .folder(let folder) where !folder.items.isEmpty:
+            syncFolderArcPresentation(folderSlot: anchorSlot,
+                                      folder: folder,
+                                      subGeometry: subGeometry,
+                                      wasExpanded: wasExpanded)
+        case .app(let reference) where BrowserTabs.browser(for: reference) != nil:
+            if let snapshot = browserTabSnapshots[anchorSlot], snapshot.visibleTabCount > 0 {
+                syncBrowserTabArcPresentation(slot: anchorSlot,
+                                              snapshot: snapshot,
+                                              geometry: subGeometry,
+                                              wasExpanded: wasExpanded)
+            } else {
+                clearSubArcPanelPresentation()
+            }
+        default:
+            clearSubArcPanelPresentation()
+        }
+    }
+
+    private func syncFolderArcPresentation(folderSlot: Int,
+                                           folder: SlotFolder,
+                                           subGeometry: RingSubArcGeometry,
+                                           wasExpanded: Bool) {
+        browserTabArcPresentationSnapshot = nil
         if SubArcPresentationSync.canFastUpdateFocus(
             isRingVisible: session.isVisible,
             wasExpanded: wasExpanded,
@@ -305,27 +352,56 @@ extension AppCoordinator {
     }
 
     private func resolveOverrideCenterText(mainDecision: RingPointerDecision?) -> RingCenterText? {
-        if let folderSlot = subArcState.expandedFolderSlot,
+        let showCenterLabel = session.config.showCenterLabelOnHover
+        if let anchorSlot = subArcState.expandedFolderSlot,
            let focusedIndex = subArcState.focusedItemIndex,
            subArcState.isCursorInOuterBand,
-           session.slots.indices.contains(folderSlot),
-           case .folder(let folder)? = session.slots[folderSlot].action,
-           folder.items.indices.contains(focusedIndex) {
-            let item = folder.items[focusedIndex]
-            let returnTarget = resolvedReturnTarget(for: item.action)
-            let hoverTitle = returnTarget.map { PreviousAppTracker.centerReturnLabel(for: $0) }
-            return RingCenter.subArcItemText(name: item.displayName,
-                                             mode: inputMode,
-                                             showCenterLabel: session.config.showCenterLabelOnHover,
-                                             hoverTitle: hoverTitle)
+           session.slots.indices.contains(anchorSlot),
+           let action = session.slots[anchorSlot].action {
+            switch action {
+            case .folder(let folder) where folder.items.indices.contains(focusedIndex):
+                let item = folder.items[focusedIndex]
+                let returnTarget = resolvedReturnTarget(for: item.action)
+                let hoverTitle = returnTarget.map { PreviousAppTracker.centerReturnLabel(for: $0) }
+                return RingCenter.subArcItemText(name: item.displayName,
+                                                 mode: inputMode,
+                                                 showCenterLabel: showCenterLabel,
+                                                 hoverTitle: hoverTitle)
+            case .app(let reference) where BrowserTabs.browser(for: reference) != nil:
+                if let snapshot = browserTabSnapshots[anchorSlot],
+                   focusedIndex >= 0, focusedIndex <= snapshot.visibleTabCount {
+                    if focusedIndex == snapshot.visibleTabCount {
+                        return RingCenter.browserNewTabItemText(mode: inputMode,
+                                                                showCenterLabel: showCenterLabel)
+                    }
+                    let tabNumber = focusedIndex + 1
+                    return RingCenter.browserTabItemText(tabNumber: tabNumber,
+                                                         tabTitle: snapshot.title(forTabNumber: tabNumber),
+                                                         mode: inputMode,
+                                                         showCenterLabel: showCenterLabel)
+                }
+            default:
+                break
+            }
         }
 
         if let mainSlot = mainDecision?.slot,
            session.slots.indices.contains(mainSlot),
-           case .folder(let folder)? = session.slots[mainSlot].action {
-            return RingCenter.folderText(name: folder.displayName,
-                                         itemCount: folder.items.count,
-                                         showCenterLabel: session.config.showCenterLabelOnHover)
+           let action = session.slots[mainSlot].action {
+            switch action {
+            case .folder(let folder):
+                return RingCenter.folderText(name: folder.displayName,
+                                             itemCount: folder.items.count,
+                                             showCenterLabel: showCenterLabel)
+            case .app(let reference) where BrowserTabs.browser(for: reference) != nil:
+                if let snapshot = browserTabSnapshots[mainSlot], snapshot.visibleTabCount > 0 {
+                    return RingCenter.browserTabText(name: session.slots[mainSlot].displayName,
+                                                     tabCount: snapshot.tabCount,
+                                                     showCenterLabel: showCenterLabel)
+                }
+            default:
+                break
+            }
         }
 
         return nil
@@ -353,17 +429,23 @@ extension AppCoordinator {
 
     private func selectSubArcItem(folderSlot: Int, itemIndex: Int, keepOverlayForRelease: Bool) {
         guard session.slots.indices.contains(folderSlot),
-              case .folder(let folder)? = session.slots[folderSlot].action,
-              folder.items.indices.contains(itemIndex) else {
+              let action = session.slots[folderSlot].action else {
             hidePanel(keepOverlayForRelease: keepOverlayForRelease)
             return
         }
-        let item = folder.items[itemIndex]
-        let returnTarget = resolvedReturnTarget(for: item.action)
-        switch session.click(leafAction: item.action, slotID: item.id) {
-        case .launch(let request):
-            executeLaunch(request, returnTarget: returnTarget, keepOverlayForRelease: keepOverlayForRelease)
-        case .emptySlot, .busy, .ignored:
+        switch action {
+        case .folder(let folder) where folder.items.indices.contains(itemIndex):
+            let item = folder.items[itemIndex]
+            let returnTarget = resolvedReturnTarget(for: item.action)
+            switch session.click(leafAction: item.action, slotID: item.id) {
+            case .launch(let request):
+                executeLaunch(request, returnTarget: returnTarget, keepOverlayForRelease: keepOverlayForRelease)
+            case .emptySlot, .busy, .ignored:
+                hidePanel(keepOverlayForRelease: keepOverlayForRelease)
+            }
+        case .app(let reference) where BrowserTabs.browser(for: reference) != nil:
+            selectBrowserTabArcItem(slot: folderSlot, itemIndex: itemIndex, keepOverlayForRelease: keepOverlayForRelease)
+        default:
             hidePanel(keepOverlayForRelease: keepOverlayForRelease)
         }
     }

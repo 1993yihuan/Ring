@@ -35,7 +35,8 @@ public struct RingHapticFeedbackState: Equatable, Sendable {
     public mutating func handleSubArcPointerUpdate(target: RingHapticTarget?,
                                                    slots: [Slot],
                                                    isRingVisible: Bool,
-                                                   isEnabled: Bool) -> Bool {
+                                                   isEnabled: Bool,
+                                                   browserTabs: [Int: BrowserTabSnapshot] = [:]) -> Bool {
         let validatedTarget: RingHapticTarget?
         switch target {
         case .mainSlot(let slot):
@@ -45,9 +46,9 @@ public struct RingHapticFeedbackState: Equatable, Sendable {
                 validatedTarget = nil
             }
         case .subArcItem(let folderSlot, let itemIndex):
-            if slots.indices.contains(folderSlot),
-               case .folder(let folder)? = slots[folderSlot].action,
-               folder.items.indices.contains(itemIndex) {
+            if RingSubArcPointer.expandableItemCount(slotIndex: folderSlot,
+                                                     slots: slots,
+                                                     browserTabs: browserTabs).map({ itemIndex >= 0 && itemIndex < $0 }) == true {
                 validatedTarget = .subArcItem(folderSlot: folderSlot, itemIndex: itemIndex)
             } else {
                 validatedTarget = nil

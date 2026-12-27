@@ -31,6 +31,8 @@
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Ring 需要控制浏览器来读取当前窗口的标签数量，并切换到你在第二环选中的标签。</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 1993yihuan</string>
 </dict>
